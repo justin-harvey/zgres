@@ -53,8 +53,13 @@ if [ -f "$QS_FILE" ] && has_var ZG_API_KEYS; then
 else
   TENANT="$(docker run --rm --entrypoint node "$IMAGE" -e 'console.log(crypto.randomUUID())')"
   KEY_OUT="$(docker run --rm "$IMAGE" scripts/api-key.ts "$TENANT" quickstart --admin)"
-  TOKEN="$(sed -n 's/^token.*: //p' <<<"$KEY_OUT")"
-  ENTRY="$(sed -n 's/^ZG_API_KEYS entry.*: *//p' <<<"$KEY_OUT")"
+  # [^:]* stops at the label's colon; the entry itself contains colons.
+  TOKEN="$(sed -n 's/^token[^:]*: *//p' <<<"$KEY_OUT")"
+  ENTRY="$(sed -n 's/^ZG_API_KEYS entry[^:]*: *//p' <<<"$KEY_OUT")"
+  if [ -z "$TOKEN" ] || [ -z "$ENTRY" ]; then
+    echo "could not read the key from scripts/api-key.ts output" >&2
+    exit 1
+  fi
   set_var ZG_API_KEYS "$ENTRY"
   umask 077
   printf 'ZG_TENANT=%s\nZG_TOKEN=%s\n' "$TENANT" "$TOKEN" >"$QS_FILE"
@@ -67,7 +72,9 @@ API="http://127.0.0.1:${ZG_API_PORT:-8787}"
 MCP="http://127.0.0.1:${ZG_MCP_PORT:-8788}/mcp"
 
 step "4/5 start (first run downloads the models; this waits for health)"
-"${COMPOSE[@]}" up -d --wait --wait-timeout 3600
+# The worker serves no HTTP, so it has no healthcheck to wait on.
+"${COMPOSE[@]}" up -d --wait --wait-timeout 3600 zettel-api zettel-mcp
+"${COMPOSE[@]}" up -d zettel-worker
 
 step "5/5 smoke test: ingest two notes, then recall"
 AUTH=(-H "authorization: Bearer $ZG_TOKEN" -H "content-type: application/json")
@@ -99,4 +106,5 @@ Claude Code:
   (after: source deploy/$QS_FILE)
 
 Stop: docker compose -f deploy/docker-compose.yml --profile app down   (data and models stay in volumes)
+Avoid `down -v`: it also deletes the shared zgres_models volume (a 2.6 GB re-download).
 EOF
