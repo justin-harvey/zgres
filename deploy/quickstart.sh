@@ -37,14 +37,15 @@ for v in POSTGRES_PASSWORD ZG_API_DB_PASSWORD ZG_WORKER_DB_PASSWORD; do
 done
 has_var ZG_DB_PORT || set_var ZG_DB_PORT 5432
 
-step "2/5 image (${ZG_IMAGE:-zgres:local})"
+IMAGE="${ZG_IMAGE:-zgres:local}"
+step "2/5 image ($IMAGE)"
+# Plain docker here: compose would insist on ZG_API_KEYS, which step 3 makes.
 if [ -n "${ZG_IMAGE:-}" ]; then
   set_var ZG_IMAGE "$ZG_IMAGE"
-  "${COMPOSE[@]}" pull zettel-api
+  docker pull "$IMAGE"
 else
-  "${COMPOSE[@]}" build zettel-api
+  docker build -f Dockerfile -t "$IMAGE" ..
 fi
-IMAGE="$("${COMPOSE[@]}" config --images | grep -m1 -v -e pgvector -e llama.cpp)"
 
 step "3/5 demo tenant and API key"
 if [ -f "$QS_FILE" ] && has_var ZG_API_KEYS; then
