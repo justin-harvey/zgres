@@ -8,6 +8,7 @@
  */
 import {
   type CriticalityTier,
+  type GateRule,
   HOP_ATTENUATION,
   MAX_FORKS,
   MAX_HOPS,
@@ -17,9 +18,11 @@ import {
   RECALL_MIN_SIMILARITY,
   type RecallNote,
   RRF_K,
+  SYSTEM_TENANT_ID,
   TRAVERSAL_WEIGHT_FLOOR,
 } from "@zgres/core";
 import { type Embedder, embedQuery, toVectorLiteral } from "@zgres/llm";
+import { loadGateRules } from "./governance.ts";
 import type { Db, TxContext, TxRunner } from "./tx.ts";
 
 export interface Anchor {
@@ -161,6 +164,7 @@ export async function traverse(
 
 interface NoteRow {
   id: string;
+  tenant_id: string;
   content: string;
   summary: string | null;
   ring: MemoryRing;
@@ -179,6 +183,8 @@ export interface RecallTrace {
 
 export interface RecallResult {
   anchors: Anchor[];
+  /** Output-scope rules active for this recall (ADR-0001 D16). */
+  rules: GateRule[];
   /** Anchors first (by RRF), then walked notes by composite weight. */
   notes: RecallNote[];
   trace: RecallTrace;
@@ -215,9 +221,10 @@ export async function recall(
     );
     const ids = walked.map((w) => w.note_id);
     const { rows } = await db.query<NoteRow>(
-      `SELECT id, content, summary, ring, effective_tier FROM atomic_notes WHERE id = ANY($1::uuid[])`,
+      `SELECT id, tenant_id, content, summary, ring, effective_tier FROM atomic_notes WHERE id = ANY($1::uuid[])`,
       [ids],
     );
+    const rules = await loadGateRules(db, ids);
     const execMs = performance.now() - t1;
     const byId = new Map(rows.map((r) => [r.id, r]));
     const anchorScore = new Map(anchors.map((a) => [a.id, a.rrf_score]));
@@ -236,6 +243,9 @@ export async function recall(
         depth: w.depth,
         weight: isAnchor ? (anchorScore.get(n.id) ?? 0) / top : w.weight,
         relation_type: w.relation_type,
+        edge_id: w.edge_id,
+        parent_id: w.path.length > 1 ? (w.path[w.path.length - 2] ?? null) : null,
+        system: n.tenant_id === SYSTEM_TENANT_ID,
       });
     }
     // Anchors lead in RRF order; walked notes follow by composite weight.
@@ -245,6 +255,7 @@ export async function recall(
     });
     return {
       anchors,
+      rules,
       notes,
       trace: {
         anchors_identified: anchors.length,

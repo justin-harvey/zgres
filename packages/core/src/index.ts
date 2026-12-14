@@ -194,4 +194,5 @@ export function assignRing(
     : { ring: "core", action: "persisted_new" };
 }
 
+export * from "./governance.ts";
 export * from "./recall.ts";

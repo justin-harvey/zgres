@@ -2,7 +2,7 @@
 
 Relational graph-memory engine for small local LLMs: a PostgreSQL + pgvector Zettelkasten with tiered governance, offline sleep-cycle consolidation, and REST + MCP interfaces.
 
-Status: **M3 (hybrid recall, multi-hop traversal, synthesis stream)**. See [BUILD-PLAN.md](BUILD-PLAN.md), [BACKLOG.md](BACKLOG.md), the specs in [docs/spec](docs/spec), and the decisions that override them in [docs/adr](docs/adr).
+Status: **M4 (post-check governance gate and async reinforcement)**. See [BUILD-PLAN.md](BUILD-PLAN.md), [BACKLOG.md](BACKLOG.md), the specs in [docs/spec](docs/spec), and the decisions that override them in [docs/adr](docs/adr).
 
 ## Quick start (development)
 
@@ -25,7 +25,7 @@ pnpm db:embed-seed                                  # embed the constitution (ad
 pnpm api:key <tenant uuid> <actor>                  # prints a token and a ZG_API_KEYS entry
 export ZG_CHAT_URL=http://127.0.0.1:8082
 ZG_API_KEYS=<entry> ZG_DB_ROLE=zg_api pnpm api      # http://127.0.0.1:8787
-ZG_DB_ROLE=zg_worker pnpm worker                    # retries ingests whose embedding failed
+ZG_DB_ROLE=zg_worker pnpm worker                    # retries failed ingests, applies recall touches
 
 curl -s http://127.0.0.1:8787/v1/memories/ingest -H "authorization: Bearer <token>" \
   -H 'content-type: application/json' -d '{"content":"...","ring_hint":"core"}'
@@ -44,7 +44,11 @@ curl -s "http://127.0.0.1:8787/v1/graph/neighborhood/<note id>?depth=2" -H "auth
 
 `POST /v1/memories/recall` embeds the question, finds anchor notes with hybrid search (vector plus full text, fused by RRF), walks the graph from them (`max_hops`, `max_forks`, cycle guard, weight floor), packs the best notes into `token_budget`, and streams the answer as Server-Sent Events: `traversal_trace`, then `delta` tokens, then `complete` with the cited note ids. If the embedder is down recall runs on full text only; if the chat model fails the stream ends with an `error` event and still lists the context notes. `GET /v1/graph/neighborhood/{note_id}` returns the local graph for inspection. Details are in ADR-0001 D15.
 
-Benchmarks (`docs/bench/M3.md`): `pnpm bench:corpus` builds a 100k-note synthetic corpus in a separate `zg_bench` database, `pnpm bench:recall` measures traversal and search latency against it, and `ZG_CHAT_URL=... pnpm bench:ttft` measures the chat model's time to first token.
+## Governance gate at a glance
+
+Every recall answer passes the post-check gate before it reaches the client (doc 05 §5). Model text is released a sentence at a time; Tier 0 regex rules mask secrets and personal data inline (`[REDACTED_SECRET_TOKEN]`, `[REDACTED_PII]`), citations that do not point into the context become `[UNVERIFIED_CITATION]`, and a harmful-instruction match stops the draft and redrafts once under a strict prompt, falling back to a refusal. Tier 1 rules that fire append a `> [Governance Disclosure]` line and queue a `friction_flag`. A `governance_status` event before `complete` reports the outcome, and anything the gate did is written to the hash-chained audit log. After the first chunk the API queues a touch event; the worker applies doc 02 Query C (cited edges strengthen, ignored ones weaken). Details are in ADR-0001 D16.
+
+Benchmarks (`docs/bench/M3.md`, `docs/bench/M4.md`): `pnpm bench:corpus` builds a 100k-note synthetic corpus in a separate `zg_bench` database, `pnpm bench:recall` measures traversal and search latency against it, `ZG_CHAT_URL=... pnpm bench:ttft` measures the chat model's time to first token, `pnpm bench:touch` measures what touch publishing and processing cost recall, and `ZG_CHAT_URL=... pnpm bench:citations` measures the chat model's citation rate and whether the gate holds when the model repeats secrets from its context.
 
 ## Database at a glance
 

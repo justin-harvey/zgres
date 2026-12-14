@@ -304,7 +304,9 @@ test("recall SSE: trace, deltas, cited complete; budget honoured", { skip }, asy
     const events = parseSse(r.body);
     const names = events.map((e) => e.event);
     assert.equal(names[0], "traversal_trace");
-    assert.ok(names.slice(1, -1).every((n) => n === "delta") && names.length > 3);
+    // M4: deltas, then the gate's verdict, then complete.
+    assert.equal(names.at(-2), "governance_status");
+    assert.ok(names.slice(1, -2).every((n) => n === "delta") && names.length > 4);
     const trace = events[0]?.data as Record<string, number | string>;
     assert.ok((trace.anchors_identified as number) >= 1);
     assert.equal(trace.semantic, "ok");
@@ -320,7 +322,7 @@ test("recall SSE: trace, deltas, cited complete; budget honoured", { skip }, asy
     assert.ok((done.context_note_ids as string[]).includes(b));
     assert.equal(done.model, "stub-extractive-v1");
     assert.equal(typeof done.ttft_ms, "number");
-    assert.equal(done.queue_touch_id, null);
+    assert.match(String(done.queue_touch_id), /^\d+$/);
 
     // A tight budget drops notes rather than overrun.
     const tight = parseSse(
@@ -370,7 +372,7 @@ test(
       const failed = await recallOnce({ chat: broken }, "narwhalindex sourdough");
       assert.deepEqual(
         failed.map((e) => e.event),
-        ["traversal_trace", "error", "complete"],
+        ["traversal_trace", "error", "governance_status", "complete"],
       );
       const done = failed.at(-1)?.data as { finish_reason: string; context_note_ids: string[] };
       assert.equal(done.finish_reason, "synthesis_error");

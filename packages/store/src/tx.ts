@@ -16,6 +16,12 @@ export interface TxContext {
   role?: string;
   /** Sets zettel.governance_override; only takes effect for a real admin role. */
   adminOverride?: boolean;
+  /**
+   * SET LOCAL synchronous_commit = off: the commit returns before its WAL is
+   * flushed. Only for telemetry a crash may lose without harm (touch events,
+   * ADR-0001 D16); never for audit rows or notes.
+   */
+  asyncCommit?: boolean;
 }
 
 export type TxRunner = <T>(ctx: TxContext, fn: (db: Db) => Promise<T>) => Promise<T>;
@@ -30,6 +36,7 @@ async function applyContext(db: Db, ctx: TxContext): Promise<void> {
     if (!ROLE_RE.test(ctx.role)) throw new TypeError(`bad role name: ${ctx.role}`);
     await db.query(`SET LOCAL ROLE ${ctx.role}`);
   }
+  if (ctx.asyncCommit) await db.query("SET LOCAL synchronous_commit = off");
   await db.query(
     `SELECT set_config('app.current_tenant_id', $1, true),
             set_config('app.current_actor_id', $2, true),
