@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Status** | V1 Lean MVP: milestones M0 to M5 are merged to `main`; M6 (MCP server, `zg` admin CLI, container image, `v0.1.0`) is built on branch `m6-mcp` |
+| **Status** | V1 Lean MVP: milestones M0 to M5 are merged to `main`; M6 (MCP server, `zg` admin CLI, container image) is merged; the `v0.1.0` tag is pending |
 | **Stack** | TypeScript on Node 24 (pnpm workspaces), Fastify + zod, PostgreSQL 16 + pgvector, llama.cpp (CPU by default) |
 | **Interfaces** | REST `/v1/...` with Server-Sent Events, and an MCP server (stdio or Streamable HTTP) with a tool per endpoint ([docs/mcp.md](docs/mcp.md)) |
 | **Specs** | [docs/spec](docs/spec) (docs 00 to 05), with the decisions that override them in [docs/adr](docs/adr) |
@@ -438,7 +438,7 @@ zgres/
 | M3 | Hybrid recall, multi-hop traversal, SSE synthesis | Done |
 | M4 | Post-check governance gate, hash-chained audit, async reinforcement | Done |
 | M5 | Sleep cycle V1, teacher ladder (ADR-0002), governance audit API | Done |
-| M6 | MCP server (memory and sleep-agent profiles), `zg` admin CLI (doc 05 procedures), container image and GHCR workflow, quick start, Supabase hardening, `v0.1.0` | **Built on `m6-mcp`**; merge and tag pending |
+| M6 | MCP server (memory and sleep-agent profiles), `zg` admin CLI (doc 05 procedures), container image and GHCR workflow, quick start, Supabase hardening, `v0.1.0` | Merged; `v0.1.0` tag pending |
 | M7 | V2 topology: ring migration, interactive decision-tree routing, two-tier online cascade, tag hygiene, the 15% human ground-truth floor | Planned |
 | M8 | Multi-hop benchmark against flat RAG, nightly drift suite, audit dashboard, OpenTelemetry and Prometheus, Merkle checkpoints, security review, `v1.0.0` | Planned |
 
