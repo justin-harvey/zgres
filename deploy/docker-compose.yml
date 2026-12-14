@@ -1,0 +1,22 @@
+# Zettel-Gress local stack. M0: database only. Later milestones add
+# llm-embed, llm-chat (CPU by default, `gpu` profile opt-in), zettel-api, zettel-sleep-worker.
+name: zgres
+services:
+  zettel-db:
+    # Pinned digest (pgvector 1.0.0 on PostgreSQL 16), ADR-0001 D9.
+    image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+    environment:
+      POSTGRES_DB: zettel_gress
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+    ports:
+      - "127.0.0.1:${ZG_DB_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d zettel_gress"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  pgdata:
