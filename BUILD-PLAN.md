@@ -23,7 +23,7 @@ The specs' own V1/V2 split (doc 04 §3.1) is kept. **V1 Lean MVP = M0 to M6.** V
 | API | Fastify + zod schemas, SSE | Lightweight, streaming-friendly, schemas reused by MCP |
 | MCP | Official `@modelcontextprotocol/sdk`, stdio + Streamable HTTP | Doc 04: every endpoint maps to a `tool_*` |
 | DB migrations | Plain SQL files + a tiny runner (or `dbmate`) | DDL is spec'd as raw SQL, triggers and RLS must stay readable |
-| DB tests | pgTAP in a `pgvector/pgvector:pg16` container | Tier 0 invariants are enforced in SQL, so test them in SQL |
+| DB tests | `node:test` + `pg` against a `pgvector/pgvector:pg16` container, each case in a rolled-back transaction (pgTAP is not in the image, ADR D13) | Tier 0 invariants are enforced in SQL, so test them against real roles |
 | Inference | llama.cpp server, **two containers** (chat + embeddings) | One server process serves one model; `LLAMA_ARG_MODEL_EMBED` in doc 04 is not a real llama.cpp setting |
 | Default hardware profile | **CPU** (this box: 12 cores, 31 GB RAM, no NVIDIA GPU) with an optional `gpu` compose profile | Doc 04's compose assumes CUDA |
 | Teacher model | Pluggable: external API (cross-family, e.g. Claude) by default, local llama.cpp optional | Qwen3-30B-A3B is the same family as the Qwen3 embedder and is also listed as the online escalation model, which violates `anchor:prefer_cross_family_teacher`; a 30B local model is also tight in 31 GB RAM |
@@ -51,7 +51,7 @@ The five docs disagree in places. These get decided once, in writing, before cod
 zgres/
   db/migrations/      0001_extensions.sql ... (idempotent, forward-only)
   db/seed/            tier0_tier1_constitution.sql (doc 05 §4)
-  db/tests/           pgTAP
+  db/tests/           node:test DB suites
   packages/core/      shared types, zod schemas, RuleExpression, config
   packages/api/       Fastify zettel-api (REST + SSE)
   packages/mcp/       MCP server wrapping the same handlers
@@ -79,7 +79,7 @@ Each milestone ships as one or more PRs to `main`, with CI green and an exit gat
 - Triggers: tag Tier 0 protection, `atomic_notes.content` append-only, Tier 0 note undeletable, quarantine-grace guard, no-self-escalation (role-based: `zg_api`, `zg_worker`, `zg_admin`; override GUC only honoured for `zg_admin`).
 - RLS on every table keyed by `app.current_tenant_id`, default deny.
 - Doc 05 seed: 10 Tier 0 axioms + 9 Tier 1 anchors as both `tags.rule_expression` and human-verified `atomic_notes`, linked via `note_tags`.
-- **Exit:** pgTAP covers doc 04 Test Case 1 (UPDATE and DELETE on a Tier 0 note both raise `ERR-T0-IMMUTABLE` and roll back), worker role cannot elevate, cross-tenant SELECT returns 0 rows, seed is idempotent.
+- **Exit:** DB tests cover doc 04 Test Case 1 (UPDATE and DELETE on a Tier 0 note both raise `ERR-T0-IMMUTABLE` and roll back), worker role cannot elevate, cross-tenant SELECT returns 0 rows, seed is idempotent.
 
 ### M2. Embeddings and capture-first ingest (Phase 1b)
 - `packages/llm`: embedding client for llama.cpp (Qwen3-Embedding-0.6B, 1024-d) + deterministic stub for CI.

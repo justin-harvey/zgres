@@ -92,3 +92,29 @@ export function reinforceCited(w: number): number {
 export function nudgeIgnored(w: number): number {
   return Math.max(0.05, w - 0.015 * w);
 }
+
+/** Reserved tenant that owns the doc 05 constitution (ADR-0001 D13). */
+export const SYSTEM_TENANT_ID = "00000000-0000-0000-0000-000000000000";
+
+/** SQLSTATE raised by every database guardrail (ADR-0001 D4). */
+export const GUARDRAIL_SQLSTATE = "ZG000";
+
+/** Message prefixes on guardrail errors; the text after ": " is the reason. */
+export const GUARDRAIL_CODES = [
+  "ERR-T0-IMMUTABLE",
+  "ERR-APPEND-ONLY",
+  "ERR-NO-ESCALATION",
+  "ERR-GRACE",
+  "ERR-LIFECYCLE-EXEMPT",
+  "ERR-TENANT",
+  "ERR-AUDIT-APPEND-ONLY",
+] as const;
+export type GuardrailCode = (typeof GUARDRAIL_CODES)[number];
+
+/** Returns the guardrail code of a database error, or undefined if it is not one. */
+export function guardrailCode(err: unknown): GuardrailCode | undefined {
+  if (typeof err !== "object" || err === null) return undefined;
+  const { code, message } = err as { code?: unknown; message?: unknown };
+  if (code !== GUARDRAIL_SQLSTATE || typeof message !== "string") return undefined;
+  return GUARDRAIL_CODES.find((c) => message.startsWith(`${c}:`));
+}

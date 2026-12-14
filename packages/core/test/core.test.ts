@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   DEFAULT_TIER_RULES,
   defeasiblePriority,
+  guardrailCode,
   nudgeIgnored,
   RELATION_TYPES,
   reinforceCited,
@@ -30,4 +31,17 @@ test("reinforcement stays within [0.05, 1]", () => {
 
 test("topical_association is an allowed relation type (ADR-0001 D2)", () => {
   assert.ok(RELATION_TYPES.includes("topical_association"));
+});
+
+test("guardrailCode reads ZG000 errors and ignores others", () => {
+  assert.equal(
+    guardrailCode({
+      code: "ZG000",
+      message: "ERR-T0-IMMUTABLE: Mutation prohibited by system guardrail",
+    }),
+    "ERR-T0-IMMUTABLE",
+  );
+  assert.equal(guardrailCode({ code: "ZG000", message: "ERR-GRACE: wait" }), "ERR-GRACE");
+  assert.equal(guardrailCode({ code: "42501", message: "ERR-GRACE: wait" }), undefined);
+  assert.equal(guardrailCode(new Error("boom")), undefined);
 });
