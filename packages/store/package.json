@@ -1,0 +1,14 @@
+{
+  "name": "@zgres/store",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@zgres/core": "workspace:*",
+    "@zgres/llm": "workspace:*",
+    "pg": "^8.13.0"
+  }
+}

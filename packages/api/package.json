@@ -1,0 +1,20 @@
+{
+  "name": "@zgres/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/server.ts"
+  },
+  "scripts": {
+    "start": "node src/main.ts"
+  },
+  "dependencies": {
+    "@zgres/core": "workspace:*",
+    "@zgres/llm": "workspace:*",
+    "@zgres/store": "workspace:*",
+    "fastify": "^5.12.9",
+    "pg": "^8.13.0",
+    "zod": "^4.6.7"
+  }
+}

@@ -12,12 +12,20 @@
     "format": "biome format --write .",
     "test": "node --test \"packages/*/test/**/*.test.ts\"",
     "db:migrate": "node scripts/migrate.ts",
-    "test:db": "node --test --test-concurrency=1 \"db/tests/**/*.test.ts\""
+    "test:db": "node --test --test-concurrency=1 \"db/tests/**/*.test.ts\"",
+    "db:embed-seed": "node scripts/embed-seed.ts",
+    "api": "node packages/api/src/main.ts",
+    "api:key": "node scripts/api-key.ts",
+    "worker": "node packages/worker/src/main.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.3.8",
     "@types/node": "^24.0.0",
     "@types/pg": "^8.11.0",
+    "@zgres/api": "workspace:*",
+    "@zgres/core": "workspace:*",
+    "@zgres/llm": "workspace:*",
+    "@zgres/store": "workspace:*",
     "pg": "^8.13.0",
     "typescript": "^5.9.0"
   }

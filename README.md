@@ -2,7 +2,7 @@
 
 Relational graph-memory engine for small local LLMs: a PostgreSQL + pgvector Zettelkasten with tiered governance, offline sleep-cycle consolidation, and REST + MCP interfaces.
 
-Status: **M1 (schema and guardrails)**. See [BUILD-PLAN.md](BUILD-PLAN.md), [BACKLOG.md](BACKLOG.md), the specs in [docs/spec](docs/spec), and the decisions that override them in [docs/adr](docs/adr).
+Status: **M2 (embeddings and capture-first ingest)**. See [BUILD-PLAN.md](BUILD-PLAN.md), [BACKLOG.md](BACKLOG.md), the specs in [docs/spec](docs/spec), and the decisions that override them in [docs/adr](docs/adr).
 
 ## Quick start (development)
 
@@ -16,6 +16,25 @@ export DATABASE_URL=postgresql://postgres:<password>@127.0.0.1:5432/zettel_gress
 pnpm db:migrate
 pnpm lint && pnpm typecheck && pnpm test && pnpm test:db
 ```
+
+Compose also starts `llm-embed` (llama.cpp, Qwen3-Embedding-0.6B, CPU; the first start downloads about 640 MB into the `models` volume). Without `ZG_EMBED_URL` every component falls back to a deterministic stub embedder, which is what CI uses.
+
+```sh
+export ZG_EMBED_URL=http://127.0.0.1:8081
+pnpm db:embed-seed                                  # embed the constitution (admin session)
+pnpm api:key <tenant uuid> <actor>                  # prints a token and a ZG_API_KEYS entry
+ZG_API_KEYS=<entry> ZG_DB_ROLE=zg_api pnpm api      # http://127.0.0.1:8787
+ZG_DB_ROLE=zg_worker pnpm worker                    # retries ingests whose embedding failed
+
+curl -s http://127.0.0.1:8787/v1/memories/ingest -H "authorization: Bearer <token>" \
+  -H 'content-type: application/json' -d '{"content":"...","ring_hint":"core"}'
+```
+
+`ZG_DB_ROLE` makes each transaction `SET LOCAL ROLE` so RLS applies when you connect as an admin in development; in production connect as login users that are members of `zg_api` and `zg_worker` and leave it unset.
+
+## Ingest at a glance
+
+`POST /v1/memories/ingest` saves the raw note first and commits, then embeds it, runs the 33% likeness gate, assigns a ring and adds provisional `topical_association` edges. If the model is down the answer is still 201 with `"enrichment": "queued"` and the worker finishes the job later. Details and the deviations from the specs are in ADR-0001 D14.
 
 ## Database at a glance
 

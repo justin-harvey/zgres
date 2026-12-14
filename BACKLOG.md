@@ -3,8 +3,8 @@
 Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file holds what is still open across milestones.
 
 ## Next up
-- **M1 follow-up: FIXED on branch `m2-ingest`** (migration 0008, test `db/tests/execute_lockdown.test.ts`). PUBLIC no longer executes any SECURITY DEFINER helper; `zg_audit_override` is zg_admin-only and refuses calls outside a trigger; new functions default to no PUBLIC EXECUTE, so every later migration must grant explicitly. Residual, accepted: `zg_note_true_tier` and `zg_tag_info` stay executable by the app roles (the invoker-run guards need them); they only return a tier and tag tenant for a known uuid.
-- **M2:** embeddings and capture-first ingest (BUILD-PLAN.md M2). M1 merged as c9c4f3f.
+- **M2: built on branch `m2-ingest`** (PR pending review). Exit criteria met: doc 04 Test Case 2 first half, embed failure persists and retries, likeness-gate unit and parity tests. M1 audit-forgery fix (migration 0008) rides on the same branch.
+- **M3:** hybrid recall, traversal, SSE (BUILD-PLAN.md M3). Use Qwen3's query instruction prefix for recall queries only, never for stored notes.
 
 ## Open decisions
 - LICENSE for the public repo (MIT, Apache-2.0, or source-available). Not added yet.
@@ -12,9 +12,16 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 - Whether to adopt ADR-0002 (Supabase hosting + agent-run sleep cycle as the interim before a local teacher). Decide before M5.
 - Whether GHCR images publish on every `main` push or only on tags (M6).
 
+## Carried forward from M2
+- **Likeness calibration (M8, earlier if core fills wrongly):** with Qwen3-Embedding the doc 02 0.50 cosine floor diverts same-topic new facts (cosine ~0.72) and contradictions (~0.73) from core (ADR D14). Build a labelled pair set, then tune the floor (make it a `system_config` key) and `core_likeness_threshold`. `bench/likeness-calibration.ts` is the starting harness.
+- **Re-embedding after a model change** needs an admin session for constitution notes (Tier 0 embeddings fill once, ADR D13) and a migration path for tenant notes. Each note records `metadata.embedding_model`.
+- **Embedding throughput on CPU:** ~0.8 s per 300-character note with 6 threads (`ZG_EMBED_THREADS`); batches scale linearly. Fine for interactive ingest; bulk imports should go through the worker. Re-measure with the M3 bench corpus.
+- **API keys** live in `ZG_API_KEYS` (hashes only). Rotation means editing the env and restarting. A keys table with revocation can come with the MCP server (M6).
+- **Parked ingest jobs** (`next_attempt_at = 'infinity'`) need an operator command to re-queue them (`zg` CLI, M6).
+- **Login roles:** deployments still need real login users that are members of `zg_api` / `zg_worker` (or connect as an admin and set `ZG_DB_ROLE`). Document in the M6 compose quick start.
+
 ## Carried forward from M1
-- **M2:** the embed worker must fill `embedding` on the 19 constitution notes. Tier 0 allows a NULL embedding to be filled once, but not changed afterwards (ADR D13). Re-embedding after a model change needs an admin session.
-- **M2/M3:** the API must set `app.current_tenant_id` (and `app.current_actor_id`) per request from the authenticated caller. Connect as a login role that is a member of `zg_api`; the worker connects as a member of `zg_worker`.
+- **M2 (DONE):** constitution embeddings fill via `pnpm db:embed-seed` (admin session); the API sets tenant and actor GUCs per request from the bearer key.
 - **M4:** doc 05 regex patterns use the PCRE inline flag `(?i)`, which JavaScript `RegExp` rejects. The evaluator must strip leading `(?i)` into the `i` flag. Check each seeded pattern compiles.
 - **M4:** doc 02 Query C silently skips constitution notes for tenant sessions (RLS makes them read-only), so their `touch_count` does not move. That is acceptable; confirm when the reinforcement job is written.
 - **M5:** `axiom:human_ground_truth_floor` (15% per cluster) is not enforced in SQL yet. It needs cluster membership, which arrives with the sleep cycle.

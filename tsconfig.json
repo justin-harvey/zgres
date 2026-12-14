@@ -1,4 +1,11 @@
 {
   "files": [],
-  "references": [{ "path": "packages/core" }, { "path": "scripts" }]
+  "references": [
+    { "path": "packages/core" },
+    { "path": "packages/llm" },
+    { "path": "packages/store" },
+    { "path": "packages/api" },
+    { "path": "packages/worker" },
+    { "path": "scripts" }
+  ]
 }
