@@ -3,7 +3,7 @@
 Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file holds what is still open across milestones.
 
 ## Next up
-- **M1 follow-up (fix first in M2):** internal SECURITY DEFINER helpers keep the default EXECUTE grant to PUBLIC. Confirmed: `zg_api` can call `zg_audit_override(...)` and write a forged `governance_override:*` row into another tenant's audit trail. Fix: revoke EXECUTE from PUBLIC on `zg_audit_override`, `zg_sync_effective_tier`, `zg_audit_head`, `zg_tag_info`, `zg_note_true_tier`; let triggers reach them through definer trigger functions; add a DB test that the app roles cannot call them.
+- **M1 follow-up: FIXED on branch `m2-ingest`** (migration 0008, test `db/tests/execute_lockdown.test.ts`). PUBLIC no longer executes any SECURITY DEFINER helper; `zg_audit_override` is zg_admin-only and refuses calls outside a trigger; new functions default to no PUBLIC EXECUTE, so every later migration must grant explicitly. Residual, accepted: `zg_note_true_tier` and `zg_tag_info` stay executable by the app roles (the invoker-run guards need them); they only return a tier and tag tenant for a known uuid.
 - **M2:** embeddings and capture-first ingest (BUILD-PLAN.md M2). M1 merged as c9c4f3f.
 
 ## Open decisions
