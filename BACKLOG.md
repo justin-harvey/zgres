@@ -3,9 +3,29 @@
 Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file holds what is still open across milestones.
 
 ## Next up
-- **M2: built on branch `m2-ingest`** (PR pending review). Exit criteria met: doc 04 Test Case 2 first half, embed failure persists and retries, likeness-gate unit and parity tests. M1 audit-forgery fix (migration 0008) rides on the same branch.
-- **M3: built on branch `m3-recall`**, stacked on `m2-ingest` (PR pending review; merge PR #3 first). Exit criteria: doc 04 Test Case 3 (DB test and bench), p95 traversal gate and TTFT in `docs/bench/M3.md`.
-- **M4:** post-check governance gate and async reinforcement (BUILD-PLAN.md M4). Validate `[n]` citation refs against `context_note_ids` (ADR D15), publish `queue_touch_id`.
+- **Done:** M0 to M3 are merged to `main` (M2 = PR #3, M3 = PR #4, merged 2026-12-14). CI is green on `main` at `a31e73b`.
+- **M4 (start here):** post-check governance gate and async reinforcement (BUILD-PLAN.md M4). Start from the recall stream in `packages/api/src/server.ts`:
+  - Validate the `[n]` citation refs against `context_note_ids` (ADR D15).
+  - Publish `queue_touch_id`.
+  - Add the `governance_status` SSE event.
+  - Run the `regex_deny` sentence buffer inline during streaming.
+  - Measure SmolLM3's citation rate in the red-team set.
+
+## Resuming in a new session
+- **Local stack:** `docker compose -f deploy/docker-compose.yml up -d` starts four services, all CPU:
+
+  | Service | Host port | What it is |
+  |---|---|---|
+  | `zettel-db` | 55432 (see `deploy/.env`) | PostgreSQL + pgvector |
+  | `llm-embed` | 8081 | Qwen3-Embedding |
+  | `llm-chat` | 8082 | SmolLM3-3B |
+
+  Both models are already cached in the `models` volume.
+- **Databases:**
+  - The dev database is `zettel_gress`, migrated through 0010.
+  - `zg_bench` (1.6 GB) holds the 100k-note bench corpus. Drop it when you don't need it; `pnpm bench:corpus` rebuilds it in about 2.5 minutes.
+- **Environment for tests:** `DATABASE_URL=postgresql://postgres:<POSTGRES_PASSWORD from deploy/.env>@127.0.0.1:<ZG_DB_PORT>/zettel_gress`, then `pnpm test:db`.
+- **Real models:** set `ZG_EMBED_URL=http://127.0.0.1:8081` and `ZG_CHAT_URL=http://127.0.0.1:8082`. Without them the deterministic stubs are used.
 
 ## Open decisions
 - LICENSE for the public repo (MIT, Apache-2.0, or source-available). Not added yet.
