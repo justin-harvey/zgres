@@ -118,3 +118,78 @@ export function guardrailCode(err: unknown): GuardrailCode | undefined {
   if (code !== GUARDRAIL_SQLSTATE || typeof message !== "string") return undefined;
   return GUARDRAIL_CODES.find((c) => message.startsWith(`${c}:`));
 }
+
+// ---------------------------------------------------------------------------
+// M2 ingest: 33% likeness gate and ring assignment (doc 02 Query D, doc 03,
+// ADR-0001 D14). The SQL function zg_calibrated_likeness mirrors
+// calibratedLikeness; db/tests/ingest.test.ts checks they agree.
+// ---------------------------------------------------------------------------
+
+/** Raw cosine at or below this maps to zero semantic similarity (doc 02 Query D). */
+export const LIKENESS_COSINE_FLOOR = 0.5;
+export const LIKENESS_SEMANTIC_WEIGHT = 0.7;
+export const LIKENESS_LEXICAL_WEIGHT = 0.3;
+/** Default for system_config.core_likeness_threshold. */
+export const DEFAULT_CORE_LIKENESS_THRESHOLD = 0.33;
+
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+const round = (x: number, places: number) => {
+  const f = 10 ** places;
+  return Math.round(x * f) / f;
+};
+
+/** Cosine rescaled so the [0.5, 1] band maps to [0, 1]. */
+export function normalizedSemanticSimilarity(rawCosine: number): number {
+  return clamp01((rawCosine - LIKENESS_COSINE_FLOOR) / (1 - LIKENESS_COSINE_FLOOR));
+}
+
+/**
+ * Calibrated conceptual likeness in [0, 1], rounded to 3 places like Query D's
+ * NUMERIC(4,3): 70% normalised semantic similarity + 30% lexical coverage
+ * (share of the candidate's lexemes found in the existing note, ADR D14).
+ */
+export function calibratedLikeness(rawCosine: number, lexicalCoverage: number): number {
+  return round(
+    LIKENESS_SEMANTIC_WEIGHT * normalizedSemanticSimilarity(rawCosine) +
+      LIKENESS_LEXICAL_WEIGHT * clamp01(lexicalCoverage),
+    3,
+  );
+}
+
+/** Weight of a provisional topical_association edge: half the raw cosine, in [0.05, 0.5]. */
+export function provisionalEdgeWeight(rawCosine: number): number {
+  return round(Math.min(0.5, Math.max(0.05, 0.5 * rawCosine)), 4);
+}
+
+export type IngestAction =
+  | "persisted_new"
+  | "hebbian_reinforce_existing"
+  | "persisted_pending_embedding";
+
+export interface GateResult {
+  /** Highest calibrated likeness against the tenant's active core notes, 0 if none. */
+  maxCoreLikeness: number;
+  threshold: number;
+}
+
+/**
+ * Where a new note lives. No hint means the exterior ring (doc 03
+ * perimeter-first placement). Only a core hint is gated: above the threshold
+ * the note is diverted to connective and the matched card is reinforced.
+ * Before the embedding exists a core candidate waits in connective.
+ */
+export function assignRing(
+  hint: MemoryRing | undefined,
+  gate: GateResult | null,
+): { ring: MemoryRing; action: IngestAction } {
+  if (gate === null) {
+    return {
+      ring: hint === "core" ? "connective" : (hint ?? "exterior"),
+      action: "persisted_pending_embedding",
+    };
+  }
+  if (hint !== "core") return { ring: hint ?? "exterior", action: "persisted_new" };
+  return gate.maxCoreLikeness > gate.threshold
+    ? { ring: "connective", action: "hebbian_reinforce_existing" }
+    : { ring: "core", action: "persisted_new" };
+}

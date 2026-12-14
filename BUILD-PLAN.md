@@ -53,6 +53,7 @@ zgres/
   db/seed/            tier0_tier1_constitution.sql (doc 05 §4)
   db/tests/           node:test DB suites
   packages/core/      shared types, zod schemas, RuleExpression, config
+  packages/store/     DB access shared by api and worker (tx runner, ingest pipeline)
   packages/api/       Fastify zettel-api (REST + SSE)
   packages/mcp/       MCP server wrapping the same handlers
   packages/worker/    sleep-cycle jobs + reconsolidation consumer

@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "outDir": "../../.tsbuild/worker", "rootDir": "." },
+  "include": ["src"],
+  "references": [{ "path": "../llm" }, { "path": "../store" }]
+}

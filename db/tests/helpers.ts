@@ -16,6 +16,8 @@ export const T1_NOTE = "c0000000-0000-0000-0000-000000000003";
 export type Role = "zg_api" | "zg_worker" | "zg_admin" | "superuser" | (string & {});
 
 export interface Session {
+  /** The raw client, for code under test that takes a pg client (e.g. savepointTx). */
+  client: pg.Client;
   q: pg.Client["query"];
   /** Switch role, tenant and override for the rest of the transaction. */
   as(role: Role, tenant?: string | null, override?: boolean): Promise<void>;
@@ -33,6 +35,7 @@ export async function inTx(fn: (s: Session) => Promise<void>): Promise<void> {
   await c.connect();
   let sp = 0;
   const s: Session = {
+    client: c,
     q: c.query.bind(c) as pg.Client["query"],
     async as(role, tenant = null, override = false) {
       await c.query("RESET ROLE");

@@ -1,5 +1,5 @@
-# Zettel-Gress local stack. M0: database only. Later milestones add
-# llm-embed, llm-chat (CPU by default, `gpu` profile opt-in), zettel-api, zettel-sleep-worker.
+# Zettel-Gress local stack. M2: database + embeddings. Later milestones add
+# llm-chat (CPU by default, `gpu` profile opt-in), zettel-api, zettel-sleep-worker.
 name: zgres
 services:
   zettel-db:
@@ -18,5 +18,39 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+  llm-embed:
+    # llama.cpp server, CPU build, pinned digest (build 13258). One model per
+    # process (ADR-0001 D10): Qwen3-Embedding-0.6B, 1024-d, last-token pooling.
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:9547102e04ebb17443c8251ee0dd7fddfe4ecfe5a770d8a8dfba6ad12abc84b0
+    command:
+      - --hf-repo
+      - Qwen/Qwen3-Embedding-0.6B-GGUF:Q8_0
+      - --embedding
+      - --pooling
+      - last
+      - --ctx-size
+      - "8192"
+      - --ubatch-size
+      - "8192"
+      - --threads
+      - "${ZG_EMBED_THREADS:-6}"
+      - --threads-batch
+      - "${ZG_EMBED_THREADS:-6}"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+    environment:
+      LLAMA_CACHE: /models
+    ports:
+      - "127.0.0.1:${ZG_EMBED_PORT:-8081}:8080"
+    volumes:
+      - models:/models
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 60
 volumes:
   pgdata:
+  models:

@@ -1,5 +1,22 @@
 {
   "extends": "../tsconfig.base.json",
-  "compilerOptions": { "outDir": "../.tsbuild/scripts", "rootDir": ".." },
-  "include": ["./*.ts", "../db/tests/**/*.ts"]
+  "compilerOptions": {
+    "outDir": "../.tsbuild/scripts",
+    "rootDir": ".."
+  },
+  "include": ["./*.ts", "../db/tests/**/*.ts", "../bench/**/*.ts"],
+  "references": [
+    {
+      "path": "../packages/core"
+    },
+    {
+      "path": "../packages/llm"
+    },
+    {
+      "path": "../packages/store"
+    },
+    {
+      "path": "../packages/api"
+    }
+  ]
 }
