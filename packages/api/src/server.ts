@@ -1,6 +1,8 @@
 /**
  * zettel-api (doc 04 §1). M2: POST /v1/memories/ingest. M3: POST
- * /v1/memories/recall (SSE) and GET /v1/graph/neighborhood/{note_id}.
+ * /v1/memories/recall (SSE) and GET /v1/graph/neighborhood/{note_id}. M5:
+ * POST /v1/workers/sleep-cycle/trigger, GET /v1/workers/sleep-cycle/{id},
+ * GET /v1/governance/audit, POST /v1/governance/audit/{id}/resolve.
  */
 import { randomUUID } from "node:crypto";
 import {
@@ -21,14 +23,21 @@ import {
 } from "@zgres/core";
 import { type ChatModel, type Embedder, StubChat } from "@zgres/llm";
 import {
+  AuditResolveError,
+  DEFAULT_SLEEP_JOBS,
   type FrictionFlag,
   finishRecall,
+  getSleepRun,
   ingestNote,
+  listAudit,
   NEIGHBORHOOD_MAX_DEPTH,
   NEIGHBORHOOD_MAX_NODES,
   neighborhood,
   openTouch,
   recall,
+  requestSleepRun,
+  resolveAudit,
+  SLEEP_JOBS,
   type TxRunner,
   UUID_RE,
 } from "@zgres/store";
@@ -91,6 +100,37 @@ export const NeighborhoodQuery = z.strictObject({
     .min(1)
     .max(NEIGHBORHOOD_MAX_NODES)
     .default(NEIGHBORHOOD_MAX_NODES),
+});
+
+export const SleepTriggerRequest = z.strictObject({
+  jobs: z
+    .array(z.enum(SLEEP_JOBS))
+    .min(1)
+    .max(SLEEP_JOBS.length)
+    .transform((j) => [...new Set(j)])
+    .default(DEFAULT_SLEEP_JOBS),
+  dry_run: z.boolean().default(false),
+  // The cycle is always incremental (watermark batching); false is refused
+  // rather than silently ignored.
+  incremental: z.literal(true).optional(),
+  batch_limit: z.number().int().min(1).max(10_000).optional(),
+  confidence_threshold: z.number().min(0).max(1).optional(),
+});
+
+export const AuditListQuery = z.strictObject({
+  status: z.enum(["open", "resolved", "all"]).default("open"),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  before: z
+    .string()
+    .regex(/^[0-9]{1,18}$/)
+    .optional(),
+});
+
+export const AuditResolveRequest = z.strictObject({
+  action: z.enum(["approve_mutation", "reject_mutation", "acknowledge"]),
+  reason: z.string().trim().min(1).max(2000),
+  // Recorded for doc 04 compatibility; the actor is always the key's actor.
+  reviewer_id: z.string().max(128).optional(),
 });
 
 export interface ServerDeps {
@@ -484,6 +524,105 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
       }
     },
   );
+
+  app.post("/v1/workers/sleep-cycle/trigger", async (req, reply) => {
+    const caller = deps.authenticate(req.headers.authorization);
+    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    const parsed = SleepTriggerRequest.safeParse(req.body ?? {});
+    if (!parsed.success) return reply.code(400).send(invalid(parsed.error));
+    try {
+      const { run, sleep_lag_minutes } = await requestSleepRun(
+        deps.tx,
+        { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole },
+        parsed.data,
+      );
+      // Queued for the worker, which claims runs between passes.
+      return reply.code(202).send({
+        job_id: run.id,
+        status: run.status,
+        jobs: run.jobs,
+        dry_run: run.dry_run,
+        sleep_lag_minutes,
+        requested_at: run.created_at,
+      });
+    } catch (err) {
+      req.log.error({ err }, "sleep trigger failed");
+      return reply.code(503).send({ error: "sleep_unavailable" });
+    }
+  });
+
+  app.get<{ Params: { id: string } }>("/v1/workers/sleep-cycle/:id", async (req, reply) => {
+    const caller = deps.authenticate(req.headers.authorization);
+    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    if (!UUID_RE.test(req.params.id)) return reply.code(400).send({ error: "invalid_job_id" });
+    try {
+      const run = await getSleepRun(
+        deps.tx,
+        { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole },
+        req.params.id.toLowerCase(),
+      );
+      if (!run) return reply.code(404).send({ error: "not_found" });
+      const { id, tenant_id: _t, ...rest } = run;
+      return { job_id: id, ...rest };
+    } catch (err) {
+      req.log.error({ err }, "sleep status read failed");
+      return reply.code(503).send({ error: "sleep_unavailable" });
+    }
+  });
+
+  app.get<{ Querystring: Record<string, string> }>("/v1/governance/audit", async (req, reply) => {
+    const caller = deps.authenticate(req.headers.authorization);
+    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    const q = AuditListQuery.safeParse(req.query);
+    if (!q.success) return reply.code(400).send(invalid(q.error));
+    try {
+      const items = await listAudit(
+        deps.tx,
+        { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole },
+        q.data,
+      );
+      const last = items.at(-1);
+      return {
+        status: q.data.status,
+        // doc 04 field name; holds every row matching `status`.
+        pending_escalations: items.map((a) => ({
+          ...a,
+          conflicted_note_id: a.target_table === "atomic_notes" ? a.target_id : null,
+        })),
+        next_before: items.length === q.data.limit && last ? last.audit_id : null,
+      };
+    } catch (err) {
+      req.log.error({ err }, "audit list failed");
+      return reply.code(503).send({ error: "audit_unavailable" });
+    }
+  });
+
+  app.post<{ Params: { id: string } }>("/v1/governance/audit/:id/resolve", async (req, reply) => {
+    const caller = deps.authenticate(req.headers.authorization);
+    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    if (!caller.admin) return reply.code(403).send({ error: "admin_scope_required" });
+    if (!/^[0-9]{1,18}$/.test(req.params.id))
+      return reply.code(400).send({ error: "invalid_audit_id" });
+    const parsed = AuditResolveRequest.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send(invalid(parsed.error));
+    try {
+      const r = await resolveAudit(
+        deps.tx,
+        { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole },
+        req.params.id,
+        parsed.data.action,
+        parsed.data.reason,
+      );
+      return reply.code(201).send({ ...r, reviewer: caller.actor });
+    } catch (err) {
+      if (err instanceof AuditResolveError)
+        return reply
+          .code(err.code === "not_found" ? 404 : 409)
+          .send({ error: err.code, message: err.message });
+      req.log.error({ err }, "audit resolve failed");
+      return reply.code(503).send({ error: "audit_unavailable" });
+    }
+  });
 
   return app;
 }

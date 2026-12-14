@@ -17,6 +17,51 @@ test("api keys: entries parse, tokens map to their tenant, junk is rejected", ()
   assert.throws(() => parseApiKeys(`${TENANT}:a b:${"0".repeat(64)}`));
 });
 
+test("api keys: the optional admin scope parses; any other scope is rejected", () => {
+  const { token, entry } = newApiKey(TENANT, "reviewer", { admin: true });
+  assert.ok(entry.endsWith(":admin"));
+  assert.deepEqual(bearerAuth(parseApiKeys(entry))(`Bearer ${token}`), {
+    tenant: TENANT,
+    actor: "reviewer",
+    admin: true,
+  });
+  assert.throws(() => parseApiKeys(`${TENANT}:a:${"0".repeat(64)}:root`));
+  assert.throws(() => parseApiKeys(`${TENANT}:a:${"0".repeat(64)}:admin:x`));
+});
+
+test("sleep trigger and audit routes validate input before touching the database", async () => {
+  const { token, entry } = newApiKey(TENANT, "agent-1");
+  const tx = (async () => {
+    throw new Error("database must not be reached");
+  }) as unknown as TxRunner;
+  const app = buildServer({
+    tx,
+    embedder: new StubEmbedder(),
+    authenticate: bearerAuth(parseApiKeys(entry)),
+  });
+  const headers = { authorization: `Bearer ${token}` };
+  const bad = [
+    ["POST", "/v1/workers/sleep-cycle/trigger", { jobs: ["dream"] }],
+    ["POST", "/v1/workers/sleep-cycle/trigger", { incremental: false }],
+    ["POST", "/v1/workers/sleep-cycle/trigger", { confidence_threshold: 2 }],
+    ["GET", "/v1/workers/sleep-cycle/not-a-uuid", undefined],
+    ["GET", "/v1/governance/audit?status=pending", undefined],
+  ] as const;
+  for (const [method, url, payload] of bad) {
+    const r = await app.inject({ method, url, headers, payload });
+    assert.equal(r.statusCode, 400, `${method} ${url}: ${r.body}`);
+  }
+  const notAdmin = await app.inject({
+    method: "POST",
+    url: "/v1/governance/audit/1/resolve",
+    headers,
+    payload: { action: "acknowledge", reason: "ok" },
+  });
+  assert.equal(notAdmin.statusCode, 403);
+  const noAuth = await app.inject({ method: "GET", url: "/v1/governance/audit" });
+  assert.equal(noAuth.statusCode, 401);
+});
+
 function appWith(tx: TxRunner) {
   const { token, entry } = newApiKey(TENANT, "agent-1");
   const app = buildServer({
