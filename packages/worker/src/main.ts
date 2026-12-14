@@ -1,13 +1,17 @@
 /**
  * zettel worker. M2: retries ingest jobs whose embedding step failed. M4:
- * applies reconsolidation touches (doc 02 Query C). The sleep-cycle jobs join
- * this process in M5.
+ * applies reconsolidation touches (doc 02 Query C). M5: the sleep cycle
+ * (doc 03 §4): queues a cron run per tenant every ZG_SLEEP_INTERVAL_MIN and
+ * claims queued runs, including ones the API requested.
  *
  * Env: DATABASE_URL (login role in zg_worker), ZG_EMBED_URL, ZG_DB_ROLE,
- * ZG_WORKER_INTERVAL_MS (default 5000). `--once` runs a single pass.
+ * ZG_WORKER_INTERVAL_MS (default 5000), ZG_SLEEP_INTERVAL_MIN (default 240,
+ * 0 disables the sleep cycle), teachers per teachersFromEnv (ZG_TEACHER_API,
+ * ZG_TEACHER_MODEL, ZG_TEACHER_EFFORT, ZG_TEACHER_LOCAL_URL,
+ * ZG_TEACHER_LOCAL_MODEL). `--once` runs a single pass.
  */
-import { embedderFromEnv } from "@zgres/llm";
-import { applyPendingTouches, poolTx, retryDueIngestJobs } from "@zgres/store";
+import { embedderFromEnv, teachersFromEnv } from "@zgres/llm";
+import { applyPendingTouches, poolTx, retryDueIngestJobs, runSleepPass } from "@zgres/store";
 import pg from "pg";
 
 const url = process.env.DATABASE_URL;
@@ -18,6 +22,15 @@ const deps = {
   embedder: embedderFromEnv(),
 };
 const interval = Number(process.env.ZG_WORKER_INTERVAL_MS ?? 5000);
+const sleepInterval = Number(process.env.ZG_SLEEP_INTERVAL_MIN ?? 240);
+const teachers = teachersFromEnv();
+console.log(
+  JSON.stringify({
+    job: "startup",
+    sleep_interval_min: sleepInterval,
+    teachers: { api: teachers.api?.model ?? null, local: teachers.local?.model ?? null },
+  }),
+);
 const once = process.argv.includes("--once");
 
 let stopping = false;
@@ -39,6 +52,14 @@ do {
     if (t.applied || t.abandoned || t.failed) console.log(JSON.stringify({ job: "touches", ...t }));
   } catch (err) {
     console.error(JSON.stringify({ job: "touches", error: (err as Error).message }));
+  }
+  if (sleepInterval > 0) {
+    try {
+      const sp = await runSleepPass({ tx: deps.tx, teachers }, { intervalMinutes: sleepInterval });
+      for (const r of sp.runs) console.log(JSON.stringify({ job: "sleep_run", ...r }));
+    } catch (err) {
+      console.error(JSON.stringify({ job: "sleep", error: (err as Error).message }));
+    }
   }
   if (!once && !stopping) await new Promise((r) => setTimeout(r, interval));
 } while (!once && !stopping);

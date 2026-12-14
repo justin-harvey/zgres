@@ -21,7 +21,9 @@
     "bench:recall": "node bench/recall-latency.ts",
     "bench:ttft": "node bench/ttft.ts",
     "bench:touch": "node bench/touch-overhead.ts",
-    "bench:citations": "node bench/citation-rate.ts"
+    "bench:citations": "node bench/citation-rate.ts",
+    "sleep:tenant": "node scripts/sleep-tenant.ts",
+    "bench:sleep": "node bench/sleep-cycle.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.3.8",

@@ -25,7 +25,7 @@ pnpm db:embed-seed                                  # embed the constitution (ad
 pnpm api:key <tenant uuid> <actor>                  # prints a token and a ZG_API_KEYS entry
 export ZG_CHAT_URL=http://127.0.0.1:8082
 ZG_API_KEYS=<entry> ZG_DB_ROLE=zg_api pnpm api      # http://127.0.0.1:8787
-ZG_DB_ROLE=zg_worker pnpm worker                    # retries failed ingests, applies recall touches
+ZG_DB_ROLE=zg_worker pnpm worker                    # retries failed ingests, applies recall touches, runs the sleep cycle
 
 curl -s http://127.0.0.1:8787/v1/memories/ingest -H "authorization: Bearer <token>" \
   -H 'content-type: application/json' -d '{"content":"...","ring_hint":"core"}'
@@ -48,7 +48,9 @@ curl -s "http://127.0.0.1:8787/v1/graph/neighborhood/<note id>?depth=2" -H "auth
 
 Every recall answer passes the post-check gate before it reaches the client (doc 05 §5). Model text is released a sentence at a time; Tier 0 regex rules mask secrets and personal data inline (`[REDACTED_SECRET_TOKEN]`, `[REDACTED_PII]`), citations that do not point into the context become `[UNVERIFIED_CITATION]`, and a harmful-instruction match stops the draft and redrafts once under a strict prompt, falling back to a refusal. Tier 1 rules that fire append a `> [Governance Disclosure]` line and queue a `friction_flag`. A `governance_status` event before `complete` reports the outcome, and anything the gate did is written to the hash-chained audit log. After the first chunk the API queues a touch event; the worker applies doc 02 Query C (cited edges strengthen, ignored ones weaken). Details are in ADR-0001 D16.
 
-Benchmarks (`docs/bench/M3.md`, `docs/bench/M4.md`): `pnpm bench:corpus` builds a 100k-note synthetic corpus in a separate `zg_bench` database, `pnpm bench:recall` measures traversal and search latency against it, `ZG_CHAT_URL=... pnpm bench:ttft` measures the chat model's time to first token, `pnpm bench:touch` measures what touch publishing and processing cost recall, and `ZG_CHAT_URL=... pnpm bench:citations` measures the chat model's citation rate and whether the gate holds when the model repeats secrets from its context.
+Sleep cycle (M5): every tenant starts with the API teacher, no consent and `shadow` stage, so nothing leaves the host and nothing changes until an admin climbs the ladder in `docs/runbooks/sleep-cycle-tenant-onboarding.md` with `pnpm sleep:tenant` (ADR-0002). Set `ZG_TEACHER_API=anthropic` (or `stub`) on the worker for the API teacher, `ZG_TEACHER_LOCAL_URL` for a local one. Escalations are listed at `GET /v1/governance/audit` and resolved with an admin key (`pnpm api:key <tenant> <actor> --admin`).
+
+Benchmarks (`docs/bench/M3.md`, `docs/bench/M4.md`, `docs/bench/M5.md`): `pnpm bench:corpus` builds a 100k-note synthetic corpus in a separate `zg_bench` database, `pnpm bench:recall` measures traversal and search latency against it, `ZG_CHAT_URL=... pnpm bench:ttft` measures the chat model's time to first token, `pnpm bench:touch` measures what touch publishing and processing cost recall, `ZG_CHAT_URL=... pnpm bench:citations` measures the chat model's citation rate and whether the gate holds when the model repeats secrets from its context, and `pnpm bench:sleep` measures a 10,000-note consolidation under ingest load and doc 04 Test Case 4 in its own `zg_sleep_bench` database.
 
 ## Database at a glance
 

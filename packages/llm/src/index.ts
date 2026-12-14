@@ -201,3 +201,4 @@ export function embedderFromEnv(env: NodeJS.ProcessEnv = process.env): Embedder 
 }
 
 export * from "./chat.ts";
+export * from "./teacher.ts";

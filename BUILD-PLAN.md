@@ -107,8 +107,8 @@ Each milestone ships as one or more PRs to `main`, with CI green and an exit gat
 
 ### M5. Sleep cycle V1 and governance audit API (Phase 4)
 - Worker framework: watermark batching (`last_consolidated_at`), `sleep_max_batch_size`, `sleep_lag_minutes` metric, short atomic transactions, cron (`0 */4 * * *`) + `POST /v1/workers/sleep-cycle/trigger` with `dry_run`.
-- Teacher client (external cross-family by default) with JSON-schema-validated verdicts only; any prose rewrite is rejected. ADR-0002 (Proposed) describes an interim alternative: a scheduled agent on a Supabase-hosted database submitting verdicts through a restricted role.
-- Jobs: 1 dedupe (cos >= 0.92 + teacher verdict, `duplicate_of`, superseded), 4 decay + edge pruning to `memory_edges_history`, 5 contradictions (T2 vs T2 auto-supersede, anything touching T1/T0 escalates with `requires_review`), quarantine lifecycle (14-day grace, pruned, 90-day archive move).
+- Teacher client (external cross-family by default) with JSON-schema-validated verdicts only; any prose rewrite is rejected. ADR-0002 (Accepted at M5) makes the verdict seam the standard per-tenant ladder: teacher mode `none`/`api`/`agent`/`local`, consent before text leaves, `shadow` then `supervised`, Tier 0/1 always escalates. Operator steps in `docs/runbooks/sleep-cycle-tenant-onboarding.md`.
+- Jobs: 1 dedupe (cos >= 0.92 + teacher verdict, `duplicate_of`, superseded), 2 noise (moved in from M7 for Test Case 4, ADR-0001 D17), 4 decay + edge pruning to `memory_edges_history`, 5 contradictions (T2 vs T2 auto-supersede, anything touching T1/T0 escalates with `requires_review`), quarantine lifecycle (14-day grace, pruned, 90-day archive move).
 - `GET /v1/governance/audit`, `POST /v1/governance/audit/{id}/resolve`.
 - **Exit:** doc 04 Test Case 2 second half (contradiction quarantined or low-confidence with full audit trace); 10,000 pending notes consolidate within one window while ingest stays up; Test Case 4 (500-note corpus, 10 cycles, 100% Tier 1 retention, F1 delta <1%).
 
@@ -123,7 +123,7 @@ Each milestone ships as one or more PRs to `main`, with CI green and an exit gat
 - Job 6 ring migration (exterior -> connective -> core promotion, stale core demotion, 20% core cap and 60% exterior alerts).
 - Interactive decision-tree routing: `branch_ambiguity_margin`, `route_sessions` (15 min TTL, HTTP 410 on expiry), `qualifying_question` SSE event, `selected_branch_id` resume, `interactive=false` auto-pick.
 - Two-tier online cascade: escalate when contradictions > 0, hops == 3, or ambiguity high; escalation model must be a different family from the teacher.
-- Job 2 noise pruning (zero degree, zero touch, age, density percentile) and Job 3 tag hygiene (synonym canonicalisation at cos >= 0.88, hub tags over 15% flagged for split).
+- Job 3 tag hygiene (synonym canonicalisation at cos >= 0.88, hub tags over 15% flagged for split).
 - 15% human ground-truth floor enforced per cluster (pauses pruning, logs escalation).
 - **Exit:** ring telemetry stable over a 10-cycle run; route-session tests incl. TTL expiry; floor breach pauses pruning in a test cluster.
 
