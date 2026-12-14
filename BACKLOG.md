@@ -3,9 +3,9 @@
 Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file holds what is still open across milestones.
 
 ## Next up
-- **Done:** M0 to M3 are merged to `main` (M2 = PR #3, M3 = PR #4, merged 2026-12-14). CI is green on `main` at `a31e73b`.
-- **M4 (built 2026-12-14, branch `m4-post-check`, awaiting review):** post-check gate, governance_status, hash-chained audit rows, touch queue + worker Query C, migration 0011 (amended Tier 0 secret/PII/harm rules). Exit evidence in `docs/bench/M4.md`; decisions in ADR-0001 D16. Handoff: `HANDOFF-2026-12-14-m4.md`.
-- **M5 (next):** sleep cycle V1 and the governance audit API. Decide ADR-0002 (interim Claude-agent sleep cycle on Supabase) and the teacher provider first; the teacher is also the natural `SemanticVerifier` for `anchor:api_contract_stability` (M4 reports it as skipped).
+- **Done:** M0 to M4 are merged to `main` (M2 = PR #3, M3 = PR #4; M4 merged directly without a PR at `375791c`, 2026-12-14, at Justin's request).
+- **M4 (done):** post-check gate, governance_status, hash-chained audit rows, touch queue + worker Query C, migration 0011 (amended Tier 0 secret/PII/harm rules). Exit evidence in `docs/bench/M4.md`; decisions in ADR-0001 D16. Handoff: `HANDOFF-2026-12-14-m4.md`.
+- **M5 (start here):** sleep cycle V1 and the governance audit API (BUILD-PLAN.md M5). Decide ADR-0002 (interim Claude-agent sleep cycle on Supabase) and the teacher provider first; the teacher is also the natural `SemanticVerifier` for `anchor:api_contract_stability` (M4 reports it as skipped).
 
 ## Resuming in a new session
 - **Local stack:** `docker compose -f deploy/docker-compose.yml up -d` starts four services, all CPU:
