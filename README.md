@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| **Status** | V1 Lean MVP in progress: milestones M0 to M5 are merged to `main`; M6 (MCP server and `v0.1.0`) is next |
+| **Status** | V1 Lean MVP: milestones M0 to M5 are merged to `main`; M6 (MCP server, `zg` admin CLI, container image, `v0.1.0`) is built on branch `m6-mcp` |
 | **Stack** | TypeScript on Node 24 (pnpm workspaces), Fastify + zod, PostgreSQL 16 + pgvector, llama.cpp (CPU by default) |
-| **Interfaces** | REST `/v1/...` with Server-Sent Events today; every endpoint gets a 1:1 MCP tool in M6 |
+| **Interfaces** | REST `/v1/...` with Server-Sent Events, and an MCP server (stdio or Streamable HTTP) with a tool per endpoint ([docs/mcp.md](docs/mcp.md)) |
 | **Specs** | [docs/spec](docs/spec) (docs 00 to 05), with the decisions that override them in [docs/adr](docs/adr) |
 | **Plan** | [BUILD-PLAN.md](BUILD-PLAN.md) (milestones), [BACKLOG.md](BACKLOG.md) (everything still open) |
 
@@ -209,6 +209,17 @@ Step-by-step instructions, including how to reproduce the whole flow for another
 
 ## Quick start
 
+### Run it (Docker only)
+
+```sh
+git clone https://github.com/justin-harvey/zgres && cd zgres
+deploy/quickstart.sh
+```
+
+The script needs Docker with Compose v2, `curl` and `openssl`. It writes `deploy/.env` (random database passwords and an API key hash), builds the image, starts the database, both models, the API, the MCP server and the worker, then ingests two notes and answers a question from them. The first run downloads about 2.6 GB of models; later runs start in seconds. It prints the REST and MCP URLs and a `claude mcp add` line. The demo tenant and its admin token are in `deploy/.quickstart.env`. Set `ZG_IMAGE=ghcr.io/justin-harvey/zgres:<version>` to use a published image instead of building.
+
+### Develop
+
 Requires Node 24+, pnpm (via `corepack enable`), and Docker.
 
 ```sh
@@ -251,7 +262,9 @@ curl -N http://127.0.0.1:8787/v1/memories/recall -H "authorization: Bearer <toke
 curl -s "http://127.0.0.1:8787/v1/graph/neighborhood/<note id>?depth=2" -H "authorization: Bearer <token>"
 ```
 
-`ZG_DB_ROLE` makes each transaction run `SET LOCAL ROLE`, so RLS applies even when you connect as an admin in development. In production, connect as login users that are members of `zg_api` and `zg_worker`, and leave `ZG_DB_ROLE` unset.
+`ZG_DB_ROLE` makes each transaction run `SET LOCAL ROLE`, so RLS applies even when you connect as an admin in development. In production, connect as the `zgres_api` and `zgres_worker` logins that `pnpm db:logins` creates, and leave `ZG_DB_ROLE` unset. The compose `app` profile does this for you.
+
+MCP over stdio from a checkout: see [docs/mcp.md](docs/mcp.md).
 
 ## API reference
 
@@ -267,6 +280,8 @@ All endpoints take `authorization: Bearer <token>`. The key decides the tenant a
 | `GET /v1/workers/sleep-cycle/{id}` | Read a run's status and report | | `200` |
 | `GET /v1/governance/audit` | List escalations and audit rows | `status` (`open`, `resolved` or `all`; default `open`), `limit` (≤ 200), `before` (cursor) | `200` |
 | `POST /v1/governance/audit/{id}/resolve` | Resolve an escalation (**admin key**) | `action` (`approve_mutation`, `reject_mutation` or `acknowledge`), `reason` | `201` with the reviewer |
+
+Every endpoint is also an MCP tool (`tool_memory_ingest`, `tool_memory_recall`, `tool_graph_neighborhood`, `tool_sleep_cycle_trigger`, `tool_sleep_cycle_status`, `tool_governance_list_audit`, and `tool_governance_resolve_audit` for admin keys), with the same schemas and the same pipeline. See [docs/mcp.md](docs/mcp.md).
 
 `interactive`, `route_session_id` and `selected_branch_id` are accepted on recall but take effect only with interactive routing in M7. `tag_hygiene` is accepted as a sleep job name; the job itself arrives in M7.
 
@@ -287,7 +302,12 @@ All endpoints take `authorization: Bearer <token>`. The key decides the tenant a
 | `ZG_TEACHER_API` | worker | `anthropic` for the Claude teacher, `stub` for tests | no API teacher |
 | `ZG_TEACHER_MODEL`, `ZG_TEACHER_EFFORT` | worker | API teacher model and effort | `claude-opus-5-5`, `high` |
 | `ZG_TEACHER_LOCAL_URL`, `ZG_TEACHER_LOCAL_MODEL` | worker | Local llama.cpp teacher (both required together) | unset |
-| `ZG_ADMIN_DATABASE_URL` | `sleep:tenant` | Admin connection for the operator CLI | `DATABASE_URL` |
+| `ZG_MCP_TOKEN` | mcp (stdio) | The caller's plain API token | required for stdio |
+| `ZG_MCP_PROFILE` | mcp | `memory` or `sleep-agent` | `memory` |
+| `ZG_MCP_ALLOWED_HOSTS` | mcp (HTTP) | Extra `Host` names accepted | loopback only |
+| `ZG_ADMIN_DATABASE_URL`, `ZG_ADMIN_ROLE` | `zg`, `sleep:tenant` | Admin connection for the operator CLIs, and an optional `SET LOCAL ROLE` | `DATABASE_URL`, unset |
+| `ZG_API_DB_PASSWORD`, `ZG_WORKER_DB_PASSWORD` | `db:logins`, compose | Passwords of the service logins | required |
+| `ZG_IMAGE`, `ZG_API_PORT`, `ZG_MCP_PORT` | compose | App image and host ports | `zgres:local`, 8787, 8788 |
 | `ZG_DB_PORT`, `ZG_EMBED_PORT`, `ZG_CHAT_PORT`, `ZG_EMBED_THREADS` | compose | Host ports and embedder threads | 5432, 8081, 8082, 6 |
 
 The Claude teacher authenticates the way the Anthropic SDK does: run `ant auth login` on the worker host, or set `ANTHROPIC_API_KEY`.
@@ -298,6 +318,13 @@ The Claude teacher authenticates the way the Anthropic SDK does: run `ant auth l
 |---|---|
 | `pnpm db:migrate` | Applies `db/migrations` in order, once each. Migrations are checksummed, so editing an applied one is refused |
 | `pnpm db:embed-seed` | Embeds the constitution notes (admin session) |
+| `pnpm db:logins` | Creates or rotates the `zgres_api` and `zgres_worker` service logins |
+| `pnpm mcp` | MCP server on stdio (`--http` for Streamable HTTP) |
+| `pnpm zg audit list/resolve/verify` | Doc 05 Procedure C: escalations, and the hash-chain check |
+| `pnpm zg verdicts list/apply` | Applies an approved sleep verdict that touches a Tier 0/1 note (never automatic) |
+| `pnpm zg axiom list/upsert` | Doc 05 Procedure B: add or amend a Tier 0 axiom |
+| `pnpm zg anchor promote` | Doc 05 Procedure A: promote a corroborated Tier 2 note to a Tier 1 anchor |
+| `pnpm zg ingest parked/requeue` | Lists and re-queues ingest jobs that exhausted their retries |
 | `pnpm api:key <tenant> <actor> [--admin]` | Mints an API key and prints the token once, with its `ZG_API_KEYS` entry |
 | `pnpm sleep:tenant status <tenant>` | Shows the tenant's teacher mode, consent, stage, pending count and recent runs |
 | `pnpm sleep:tenant policy <tenant> --mode none/api/agent/local [--max-verdicts N] [--max-supersedes N] [--enable/--disable]` | Sets teacher mode, caps, and whether the cycle runs |
@@ -307,7 +334,7 @@ The Claude teacher authenticates the way the Anthropic SDK does: run `ant auth l
 | `pnpm sleep:tenant agent-provision <tenant> <name> --model M` | Creates a `zg_agent_*` login. The password is printed once; only its SCRAM verifier is sent to Postgres |
 | `pnpm sleep:tenant agent-revoke <name>` | Removes an agent login |
 
-Every command that writes requires `--actor`, and each change is recorded in the audit log.
+Every command that writes requires `--actor`, and each change is recorded in the audit log. `zg` writes also need `--yes`. See [the governance procedures runbook](docs/runbooks/governance-procedures.md).
 
 ## Database design
 
@@ -381,19 +408,22 @@ The sleep bench runs on stub embeddings and a stub teacher, so it measures orche
 
 ```
 zgres/
-  db/migrations/      0001 to 0012, plain SQL, forward-only, checksummed
+  db/migrations/      0001 to 0014, plain SQL, forward-only, checksummed
   db/tests/           node:test database suites
   packages/core/      shared types, governance evaluator, red-team fixtures
   packages/store/     database access: ingest, recall, governance, sleep
   packages/llm/       llama.cpp, Anthropic, local and stub clients
-  packages/api/       Fastify zettel-api
+  packages/api/       Fastify zettel-api and the shared recall pipeline
+  packages/mcp/       MCP server (memory and sleep-agent profiles)
+  packages/cli/       zg admin CLI (doc 05 procedures)
   packages/worker/    background worker
-  scripts/            migrate, embed-seed, api-key, sleep-tenant
+  scripts/            migrate, db-logins, embed-seed, api-key, sleep-tenant
   bench/              corpus generator and benchmarks
-  deploy/             docker-compose.yml and .env.example
+  deploy/             Dockerfile, docker-compose.yml, quickstart.sh, .env.example
   docs/spec/          the five source specs and architecture diagrams
-  docs/adr/           ADR-0001 (spec reconciliation, D1 to D17), ADR-0002 (teacher ladder)
-  docs/runbooks/      tenant onboarding, agent prompt
+  docs/adr/           ADR-0001 (spec reconciliation, D1 to D18), ADR-0002 (teacher ladder)
+  docs/runbooks/      tenant onboarding, agent prompt, governance procedures, Supabase
+  docs/mcp.md         MCP tools and client setup
   docs/bench/         measured results per milestone
   BUILD-PLAN.md  BACKLOG.md  HANDOFF-*.md
 ```
@@ -408,7 +438,7 @@ zgres/
 | M3 | Hybrid recall, multi-hop traversal, SSE synthesis | Done |
 | M4 | Post-check governance gate, hash-chained audit, async reinforcement | Done |
 | M5 | Sleep cycle V1, teacher ladder (ADR-0002), governance audit API | Done |
-| M6 | MCP server (`tool_memory_ingest`, `tool_memory_recall`, `tool_graph_neighborhood`, `tool_sleep_cycle_trigger`, `tool_governance_list_audit`, `tool_governance_resolve_audit`), Dockerfiles and GHCR images, `zg` admin CLI, `v0.1.0` | **Next** |
+| M6 | MCP server (memory and sleep-agent profiles), `zg` admin CLI (doc 05 procedures), container image and GHCR workflow, quick start, Supabase hardening, `v0.1.0` | **Built on `m6-mcp`**; merge and tag pending |
 | M7 | V2 topology: ring migration, interactive decision-tree routing, two-tier online cascade, tag hygiene, the 15% human ground-truth floor | Planned |
 | M8 | Multi-hop benchmark against flat RAG, nightly drift suite, audit dashboard, OpenTelemetry and Prometheus, Merkle checkpoints, security review, `v1.0.0` | Planned |
 
@@ -422,7 +452,8 @@ These are tracked in [BACKLOG.md](BACKLOG.md) and stated here so nobody over-rea
 - **The live Claude teacher has only been exercised against a fake client.** End-to-end runs so far used the stub teacher. Run one shadow cycle with real credentials before promoting a tenant.
 - **Likeness and similarity thresholds** rest on small checks with Qwen3. A labelled calibration set is planned for M8.
 - **"20%+ F1 over flat RAG" is a hypothesis** until M8 measures it. A negative result will be reported as negative.
-- **API keys live in an environment variable,** so rotation means a restart. A keys table with revocation is planned.
+- **API keys live in an environment variable,** so rotation means a restart. A keys table with revocation is planned. Supabase Auth JWTs are not accepted yet.
+- **The Supabase profile has not been run against a live project.** It is tested against a simulated Supabase role setup only.
 
 ## Documentation index
 
@@ -433,9 +464,12 @@ These are tracked in [BACKLOG.md](BACKLOG.md) and stated here so nobody over-rea
 | [docs/spec/03 Tag Criticality, Post-Process Pruning & Sleep Cycle](docs/spec) | Tiers and the six sleep jobs |
 | [docs/spec/04 Developer Implementation Roadmap, API & Local Stack](docs/spec) | API contract, compose stack, test cases |
 | [docs/spec/05 Seed Tier 0 & Tier 1 Ruleset & Governance Playbook](docs/spec) | The constitution and procedures A to C |
-| [ADR-0001](docs/adr/0001-spec-reconciliation.md) | Every place the code deliberately differs from the specs, D1 to D17 |
+| [ADR-0001](docs/adr/0001-spec-reconciliation.md) | Every place the code deliberately differs from the specs, D1 to D18 |
 | [ADR-0002](docs/adr/0002-interim-agent-sleep-cycle.md) | The per-tenant teacher ladder |
 | [Tenant onboarding runbook](docs/runbooks/sleep-cycle-tenant-onboarding.md) | Reproducing the sleep-cycle setup for a new organization |
+| [MCP server](docs/mcp.md) | Tools, profiles, Claude Code setup |
+| [Governance procedures runbook](docs/runbooks/governance-procedures.md) | Doc 05 Procedures A to C with the `zg` CLI |
+| [Supabase runbook](docs/runbooks/supabase.md) | Running on Supabase as managed Postgres |
 | [Benchmarks](docs/bench) | Methods and raw results for M3, M4 and M5 |
 
 ## Contributing and license

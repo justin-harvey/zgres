@@ -1,6 +1,17 @@
-# Zettel-Gress local stack. M3: database, embeddings, chat. Later milestones add
-# a `gpu` profile (opt-in), zettel-api and zettel-sleep-worker containers.
+# Zettel-Gress local stack.
+#   default:        zettel-db, llm-embed (Qwen3-Embedding), llm-chat (SmolLM3-3B)
+#   --profile app:  zettel-migrate (one-shot: migrations, service logins,
+#                   constitution embeddings), zettel-api, zettel-worker,
+#                   zettel-mcp (Streamable HTTP)
+# Quick start: deploy/quickstart.sh (README). A `gpu` profile is M7.
 name: zgres
+x-app: &app
+  image: ${ZG_IMAGE:-zgres:local}
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  profiles: [app]
+  restart: unless-stopped
 services:
   zettel-db:
     # Pinned digest (pgvector 1.0.0 on PostgreSQL 16), ADR-0001 D9.
@@ -90,6 +101,68 @@ services:
       retries: 30
       # The first start downloads about 1.9 GB; failures do not count until then.
       start_period: 60m
+  zettel-migrate:
+    <<: *app
+    restart: "no"
+    entrypoint: ["sh", "-c"]
+    command:
+      - node scripts/migrate.ts && node scripts/db-logins.ts && node scripts/embed-seed.ts
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-}@zettel-db:5432/zettel_gress
+      ZG_API_DB_PASSWORD: ${ZG_API_DB_PASSWORD:-}
+      ZG_WORKER_DB_PASSWORD: ${ZG_WORKER_DB_PASSWORD:-}
+      ZG_EMBED_URL: http://llm-embed:8080
+    depends_on:
+      zettel-db: { condition: service_healthy }
+      llm-embed: { condition: service_healthy }
+    healthcheck: { disable: true }
+  zettel-api:
+    <<: *app
+    environment:
+      DATABASE_URL: postgresql://zgres_api:${ZG_API_DB_PASSWORD:-}@zettel-db:5432/zettel_gress
+      ZG_API_KEYS: ${ZG_API_KEYS:-}
+      ZG_EMBED_URL: http://llm-embed:8080
+      ZG_CHAT_URL: http://llm-chat:8080
+      HOST: 0.0.0.0
+      PORT: "8787"
+    ports:
+      - "127.0.0.1:${ZG_API_PORT:-8787}:8787"
+    depends_on: &app-deps
+      zettel-migrate: { condition: service_completed_successfully }
+      llm-embed: { condition: service_healthy }
+      llm-chat: { condition: service_healthy }
+  zettel-mcp:
+    <<: *app
+    command: ["packages/mcp/src/main.ts", "--http"]
+    environment:
+      DATABASE_URL: postgresql://zgres_api:${ZG_API_DB_PASSWORD:-}@zettel-db:5432/zettel_gress
+      ZG_API_KEYS: ${ZG_API_KEYS:-}
+      ZG_EMBED_URL: http://llm-embed:8080
+      ZG_CHAT_URL: http://llm-chat:8080
+      HOST: 0.0.0.0
+      PORT: "8788"
+    ports:
+      - "127.0.0.1:${ZG_MCP_PORT:-8788}:8788"
+    depends_on: *app-deps
+  zettel-worker:
+    <<: *app
+    command: ["packages/worker/src/main.ts"]
+    environment:
+      DATABASE_URL: postgresql://zgres_worker:${ZG_WORKER_DB_PASSWORD:-}@zettel-db:5432/zettel_gress
+      ZG_EMBED_URL: http://llm-embed:8080
+      ZG_SLEEP_INTERVAL_MIN: ${ZG_SLEEP_INTERVAL_MIN:-240}
+      # Optional teachers (ADR-0002). Unset = deterministic jobs only.
+      ZG_TEACHER_API: ${ZG_TEACHER_API:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ZG_TEACHER_LOCAL_URL: ${ZG_TEACHER_LOCAL_URL:-}
+      ZG_TEACHER_LOCAL_MODEL: ${ZG_TEACHER_LOCAL_MODEL:-}
+    depends_on:
+      zettel-migrate: { condition: service_completed_successfully }
+      llm-embed: { condition: service_healthy }
+    healthcheck: { disable: true }
 volumes:
   pgdata:
   models:
+    # Shared by every checkout on this host so models download once
+    # (about 2.6 GB). Matches the volume name older checkouts created.
+    name: ${ZG_MODELS_VOLUME:-zgres_models}

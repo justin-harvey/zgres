@@ -1,0 +1,17 @@
+{
+  "name": "@zgres/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/commands.ts"
+  },
+  "bin": {
+    "zg": "./src/main.ts"
+  },
+  "dependencies": {
+    "@zgres/core": "workspace:*",
+    "@zgres/store": "workspace:*",
+    "pg": "^8.13.0"
+  }
+}

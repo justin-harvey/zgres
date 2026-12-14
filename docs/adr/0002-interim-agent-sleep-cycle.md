@@ -75,12 +75,10 @@ The agent rung is for a scheduled coding agent that connects to the database its
 - **Scheduling:** an admin runs `zg_sleep_cron_tick`, the pg_cron entry point. It enqueues due tenants and applies pending verdicts, so a deployment with only pg_cron and an agent behaves like one with the Node worker.
 - **What the agent never gets:** the Supabase `service_role` key, the `postgres` role, `zg_admin`, or any account or management token. It gets one connection string for its own role, stored as a secret in whatever runs it.
 
-### 4. Deferred to M6
+### 4. Deferred to M6 (done at M6, ADR-0001 D18)
 
-- the two sleep MCP tools (`tool_sleep_candidates`, `tool_sleep_submit_verdicts`) that wrap the agent functions;
-- the Supabase deploy profile: move the schema out of `public`, revoke `anon` and `authenticated`, use the pooler connection and pg_cron jobs, and map a JWT claim to `app.current_tenant_id`.
-
-Until then the agent rung works over a direct Postgres connection. The runbook lists the Supabase steps that must be done first.
+- the sleep MCP tools: the `sleep-agent` MCP profile serves `tool_sleep_verdict_contract`, `tool_sleep_candidates` and `tool_sleep_submit_verdicts` over the agent's own login (docs/mcp.md);
+- the Supabase deploy profile (docs/runbooks/supabase.md): instead of moving the schema out of `public`, migration 0014 revokes every privilege from `anon`, `authenticated` and `service_role` and the migrator re-applies it after each run; pooler connections and the pg_cron tick are documented. Mapping a Supabase Auth JWT claim to the tenant is not built (BACKLOG).
 
 ## Risks and what handles each
 
@@ -88,7 +86,7 @@ Until then the agent rung works over a direct Postgres connection. The runbook l
 |---|---|
 | **Prompt injection.** Notes are untrusted text, read by a model whose output becomes writes. | The system prompt treats notes as data. Verdicts are JSON only, validated in the database, and limited to the candidate's own notes. Tier 0/1 changes always escalate. The worst case is a wrong Tier 2 supersede within the cap, which stays reversible: no content is deleted, and the 14-day grace still applies. |
 | **Privacy.** Tenant memory leaves the host for a third-party model. | Consent per tenant, default off. Text is masked before it leaves, and masking fails closed. `local` keeps the text on the host. The deployment owner accepts the provider's terms. |
-| **Supabase exposes `public` through PostgREST.** | Required before any Supabase deploy (M6 profile, runbook step 0). |
+| **Supabase exposes `public` through PostgREST.** | Migration 0014 revokes the API roles' privileges after every migration (docs/runbooks/supabase.md). Not yet run on a live project. |
 | **Drift between runs or teachers.** | Shadow comes first. Every verdict records its model and run. The confidence floor and caps apply in the database. The 15% ground-truth floor arrives in M7. |
 | **Cost and availability of the teacher.** | Deterministic jobs run without it. If the teacher is down, semantic jobs wait and the watermark backlog shows up as `sleep_lag_minutes`. |
 

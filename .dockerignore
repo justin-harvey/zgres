@@ -1,0 +1,16 @@
+**/node_modules
+.tsbuild
+*.tsbuildinfo
+.git
+.github
+models
+*.gguf
+deploy/.env
+**/.env
+**/.session-tokens.env
+docs
+bench
+db/tests
+packages/*/test
+HANDOFF-*.md
+**/.quickstart.env

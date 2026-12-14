@@ -1,0 +1,282 @@
+/**
+ * zg admin commands (doc 05 §6 Procedures A to C, M6). Each command is one
+ * human admin transaction: tenant and actor set LOCAL, the governance
+ * override on, and a zg_is_admin() check before anything runs. The SQL
+ * functions in migration 0013 hold the rules; this module validates input
+ * the database cannot (JavaScript regex syntax, structural predicate names)
+ * and shapes the output.
+ */
+import { compilePattern, type RuleExpression, STRUCTURAL_PREDICATES } from "@zgres/core";
+import { type Db, type TxRunner, UUID_RE } from "@zgres/store";
+
+export const SYSTEM_TENANT = "00000000-0000-0000-0000-000000000000";
+export const ACTOR_RE = /^[A-Za-z0-9._@-]{1,64}$/;
+
+export class CliError extends Error {}
+
+export interface AdminCtx {
+  tx: TxRunner;
+  actor: string;
+  /** SET LOCAL ROLE for the admin session (e.g. zg_admin when the login is a superuser). */
+  role?: string;
+}
+
+/** One admin transaction for `tenant` (null = no tenant, for chain checks). */
+export async function asAdmin<T>(
+  a: AdminCtx,
+  tenant: string | null,
+  fn: (db: Db) => Promise<T>,
+): Promise<T> {
+  if (!ACTOR_RE.test(a.actor)) throw new CliError("--actor must be 1 to 64 of A-Z a-z 0-9 . _ @ -");
+  if (tenant !== null && !UUID_RE.test(tenant)) throw new CliError("tenant must be a uuid");
+  return a.tx(
+    { tenant: tenant?.toLowerCase() ?? null, actor: a.actor, role: a.role, adminOverride: true },
+    async (db) => {
+      const ok = await db.query<{ ok: boolean }>("SELECT zg_is_admin() AS ok");
+      if (!ok.rows[0]?.ok)
+        throw new CliError(
+          "this login is not a human admin: use a superuser, or a zg_admin member that is not in zg_api or zg_worker",
+        );
+      return fn(db);
+    },
+  );
+}
+
+/**
+ * Checks a rule expression before it reaches the database: the shape the
+ * tags CHECK constraint enforces, plus what only the gate can tell (does the
+ * regex compile in JavaScript, is the structural predicate one it knows).
+ */
+export function validateRule(rule: unknown, tier: 0 | 1): RuleExpression {
+  if (typeof rule !== "object" || rule === null || Array.isArray(rule))
+    throw new CliError("the rule must be a JSON object");
+  const r = rule as Record<string, unknown>;
+  if (typeof r.version !== "number") throw new CliError("rule.version must be a number");
+  const checks =
+    tier === 0
+      ? ["regex_deny", "sql_invariant", "structural_check"]
+      : ["regex_deny", "semantic_veto", "structural_check"];
+  if (!checks.includes(String(r.check_type)))
+    throw new CliError(`Tier ${tier} rule.check_type must be one of ${checks.join(", ")}`);
+  if (!["output", "ingest", "sleep_cycle", "db_write"].includes(String(r.scope)))
+    throw new CliError("rule.scope must be output, ingest, sleep_cycle or db_write");
+  if (!["veto", "friction"].includes(String(r.severity)))
+    throw new CliError("rule.severity must be veto or friction");
+  if (tier === 0 && r.severity !== "veto") throw new CliError("Tier 0 rules are vetoes");
+  if (typeof r.fallback_instruction !== "string" || !r.fallback_instruction.trim())
+    throw new CliError("rule.fallback_instruction is required");
+  if (r.check_type === "regex_deny") {
+    if (typeof r.pattern !== "string" || !r.pattern)
+      throw new CliError("regex_deny needs rule.pattern");
+    try {
+      compilePattern(r.pattern);
+    } catch (err) {
+      throw new CliError(
+        `rule.pattern does not compile as a JavaScript RegExp: ${(err as Error).message}`,
+      );
+    }
+    if (r.on_match !== undefined && r.on_match !== "mask" && r.on_match !== "block")
+      throw new CliError("rule.on_match must be mask or block");
+  }
+  if (r.check_type === "structural_check" && !STRUCTURAL_PREDICATES.has(String(r.predicate)))
+    throw new CliError(
+      `structural_check predicate must be one of ${[...STRUCTURAL_PREDICATES].join(", ")}`,
+    );
+  return r as unknown as RuleExpression;
+}
+
+const requireReason = (reason: string | undefined) => {
+  if (!reason?.trim()) throw new CliError("--reason is required (it goes in the audit log)");
+  return reason.trim();
+};
+
+// --- Procedure C: governance audit -----------------------------------------
+
+export interface AuditRow {
+  audit_id: string;
+  created_at: string;
+  actor: string;
+  action: string;
+  target_table: string;
+  target_id: string | null;
+  reason: string | null;
+  new_state: unknown;
+  resolved_by: string | null;
+}
+
+export async function auditList(
+  a: AdminCtx,
+  tenant: string,
+  opts: { status?: "open" | "resolved" | "all"; limit?: number } = {},
+): Promise<AuditRow[]> {
+  const status = opts.status ?? "open";
+  return asAdmin(a, tenant, async (db) => {
+    const { rows } = await db.query<AuditRow>(
+      `SELECT a.id::text AS audit_id, a.created_at, a.actor, a.action, a.target_table,
+              a.target_id::text, a.reason, a.new_state, r.id::text AS resolved_by
+       FROM governance_audit_log a
+       LEFT JOIN governance_audit_log r ON r.resolves_audit_id = a.id
+       WHERE a.tenant_id = $1 AND a.requires_review
+         AND ($2 = 'all' OR ($2 = 'open') = (r.id IS NULL))
+       ORDER BY a.id DESC LIMIT $3`,
+      [tenant, status, Math.min(Math.max(opts.limit ?? 50, 1), 500)],
+    );
+    return rows;
+  });
+}
+
+export async function auditResolve(
+  a: AdminCtx,
+  tenant: string,
+  auditId: string,
+  action: string,
+  reason: string | undefined,
+) {
+  if (!/^[0-9]{1,18}$/.test(auditId)) throw new CliError("audit id must be a number");
+  if (!["approve_mutation", "reject_mutation", "acknowledge"].includes(action))
+    throw new CliError("--action must be approve_mutation, reject_mutation or acknowledge");
+  const why = requireReason(reason);
+  return asAdmin(a, tenant, async (db) => {
+    const { rows } = await db.query<{ id: string; resolves_audit_id: string; action: string }>(
+      "SELECT id::text, resolves_audit_id::text, action FROM zg_resolve_audit($1, $2, $3)",
+      [auditId, action, why],
+    );
+    const r = rows[0] as { id: string; resolves_audit_id: string; action: string };
+    return {
+      resolution_audit_id: r.id,
+      resolves_audit_id: r.resolves_audit_id,
+      action: r.action,
+      reviewer: a.actor,
+    };
+  });
+}
+
+/** Verifies the global audit hash chain; null means intact. */
+export async function auditVerify(a: AdminCtx) {
+  return asAdmin(a, null, async (db) => {
+    const { rows } = await db.query<{ bad: string | null; n: string }>(
+      "SELECT zg_verify_audit_chain()::text AS bad, (SELECT count(*) FROM governance_audit_log)::text AS n",
+    );
+    const r = rows[0] as { bad: string | null; n: string };
+    return { intact: r.bad === null, first_bad_audit_id: r.bad, rows: Number(r.n) };
+  });
+}
+
+// --- Approved Tier 0/1 sleep verdicts ---------------------------------------
+
+export async function verdictList(a: AdminCtx, tenant: string, status = "approved") {
+  return asAdmin(a, tenant, async (db) => {
+    const { rows } = await db.query(
+      `SELECT v.id::text AS verdict_id, v.job, v.status, v.teacher_mode, v.teacher_model,
+              v.verdict, v.audit_id::text, c.note_a, c.note_b,
+              least(na.effective_tier, nb.effective_tier) AS min_tier
+       FROM sleep_verdicts v
+       JOIN sleep_candidates c ON c.id = v.candidate_id
+       LEFT JOIN atomic_notes na ON na.id = c.note_a
+       LEFT JOIN atomic_notes nb ON nb.id = c.note_b
+       WHERE v.tenant_id = $1 AND ($2 = 'all' OR v.status = $2)
+       ORDER BY v.id`,
+      [tenant, status],
+    );
+    return rows;
+  });
+}
+
+export async function verdictApply(
+  a: AdminCtx,
+  tenant: string,
+  verdictId: string,
+  reason: string | undefined,
+) {
+  if (!/^[0-9]{1,18}$/.test(verdictId)) throw new CliError("verdict id must be a number");
+  const why = requireReason(reason);
+  return asAdmin(a, tenant, async (db) => {
+    const { rows } = await db.query<{ r: Record<string, unknown> }>(
+      "SELECT zg_admin_apply_verdict($1, $2) AS r",
+      [verdictId, why],
+    );
+    return rows[0]?.r;
+  });
+}
+
+// --- Procedure B: Tier 0 axioms ---------------------------------------------
+
+export async function axiomList(a: AdminCtx) {
+  return asAdmin(a, SYSTEM_TENANT, async (db) => {
+    const { rows } = await db.query(
+      `SELECT id::text AS tag_id, name, rule_expression FROM tags
+       WHERE tenant_id = $1 AND criticality_tier = 0 ORDER BY name`,
+      [SYSTEM_TENANT],
+    );
+    return rows;
+  });
+}
+
+export async function axiomUpsert(
+  a: AdminCtx,
+  name: string,
+  rule: unknown,
+  reason: string | undefined,
+) {
+  const r = validateRule(rule, 0);
+  const why = requireReason(reason);
+  return asAdmin(a, SYSTEM_TENANT, async (db) => {
+    const { rows } = await db.query<{ r: Record<string, unknown> }>(
+      "SELECT zg_admin_upsert_axiom($1, $2::jsonb, $3) AS r",
+      [name, JSON.stringify(r), why],
+    );
+    return rows[0]?.r;
+  });
+}
+
+// --- Procedure A: Tier 1 anchors --------------------------------------------
+
+export async function anchorPromote(
+  a: AdminCtx,
+  tenant: string,
+  noteId: string,
+  tag: string,
+  opts: { rule?: unknown; reason?: string; force?: boolean },
+) {
+  if (!UUID_RE.test(noteId)) throw new CliError("note id must be a uuid");
+  const rule = opts.rule === undefined ? null : validateRule(opts.rule, 1);
+  const why = requireReason(opts.reason);
+  return asAdmin(a, tenant, async (db) => {
+    const { rows } = await db.query<{ r: Record<string, unknown> }>(
+      "SELECT zg_admin_promote_anchor($1, $2, $3::jsonb, $4, $5) AS r",
+      [
+        noteId.toLowerCase(),
+        tag,
+        rule === null ? null : JSON.stringify(rule),
+        why,
+        opts.force === true,
+      ],
+    );
+    return rows[0]?.r;
+  });
+}
+
+// --- Parked ingest jobs -----------------------------------------------------
+
+export async function ingestParked(a: AdminCtx, tenant: string) {
+  return asAdmin(a, tenant, async (db) => {
+    const { rows } = await db.query(
+      `SELECT j.note_id::text, j.attempts, j.last_error, j.created_at
+       FROM ingest_jobs j
+       WHERE j.tenant_id = $1 AND j.completed_at IS NULL AND j.next_attempt_at = 'infinity'::timestamptz
+       ORDER BY j.id`,
+      [tenant],
+    );
+    return rows;
+  });
+}
+
+export async function ingestRequeue(a: AdminCtx, tenant: string, noteId?: string) {
+  if (noteId !== undefined && !UUID_RE.test(noteId)) throw new CliError("--note must be a uuid");
+  return asAdmin(a, tenant, async (db) => {
+    const { rows } = await db.query<{ n: number }>("SELECT zg_admin_requeue_ingest($1) AS n", [
+      noteId?.toLowerCase() ?? null,
+    ]);
+    return { requeued: rows[0]?.n ?? 0 };
+  });
+}

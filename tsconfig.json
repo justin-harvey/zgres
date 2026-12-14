@@ -6,6 +6,8 @@
     { "path": "packages/store" },
     { "path": "packages/api" },
     { "path": "packages/worker" },
+    { "path": "packages/mcp" },
+    { "path": "packages/cli" },
     { "path": "scripts" }
   ]
 }
