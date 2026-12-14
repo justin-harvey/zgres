@@ -193,3 +193,5 @@ export function assignRing(
     ? { ring: "connective", action: "hebbian_reinforce_existing" }
     : { ring: "core", action: "persisted_new" };
 }
+
+export * from "./recall.ts";

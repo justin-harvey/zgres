@@ -68,3 +68,59 @@ test("ingest: a database outage before persistence is a 503, not a 201", async (
   });
   assert.equal(r.statusCode, 503);
 });
+
+test("recall: 401 without a key and 400 on bad input, before any database work", async () => {
+  const { app, headers } = appWith(neverTx);
+  const unauth = await app.inject({
+    method: "POST",
+    url: "/v1/memories/recall",
+    payload: { query: "x" },
+  });
+  assert.equal(unauth.statusCode, 401);
+  for (const payload of [
+    { query: "" },
+    { query: "a\u0000b" },
+    { query: "x".repeat(4001) },
+    { query: "x", max_hops: 1.5 },
+    { query: "x", token_budget: 20_000 },
+  ]) {
+    const r = await app.inject({ method: "POST", url: "/v1/memories/recall", headers, payload });
+    assert.equal(r.statusCode, 400, JSON.stringify(payload).slice(0, 80));
+  }
+});
+
+test("recall: a database failure before streaming is a 503, not a broken stream", async () => {
+  const failing: TxRunner = async () => {
+    throw new Error("connection refused");
+  };
+  const { app, headers } = appWith(failing);
+  const r = await app.inject({
+    method: "POST",
+    url: "/v1/memories/recall",
+    headers,
+    payload: { query: "anything" },
+  });
+  assert.equal(r.statusCode, 503);
+  assert.deepEqual(r.json(), { error: "recall_unavailable" });
+});
+
+test("neighborhood: 401, bad ids and bad params are rejected before the database", async () => {
+  const { app, headers } = appWith(neverTx);
+  const id = "aaaaaaaa-0000-4000-8000-0000000000ff";
+  assert.equal((await app.inject({ url: `/v1/graph/neighborhood/${id}` })).statusCode, 401);
+  for (const url of [
+    "/v1/graph/neighborhood/not-a-uuid",
+    `/v1/graph/neighborhood/${id}?depth=0`,
+    `/v1/graph/neighborhood/${id}?depth=4`,
+    `/v1/graph/neighborhood/${id}?max_nodes=1000`,
+    `/v1/graph/neighborhood/${id}?unknown=1`,
+  ]) {
+    assert.equal((await app.inject({ url, headers })).statusCode, 400, url);
+  }
+});
+
+test("healthz names the embedder and chat model", async () => {
+  const { app } = appWith(neverTx);
+  const r = await app.inject({ url: "/healthz" });
+  assert.deepEqual(r.json(), { ok: true, embedder: "stub-hash-v1", chat: "stub-extractive-v1" });
+});
