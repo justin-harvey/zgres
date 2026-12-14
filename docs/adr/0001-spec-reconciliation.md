@@ -83,3 +83,19 @@ Hard gates (any hardware): p95 DB traversal < 45 ms at 3 hops on the 100k synthe
 ## D12. Audit log integrity
 
 `governance_audit_log` gains `prev_hash BYTEA`, `row_hash BYTEA` (SHA-256 over canonical JSON of the row plus `prev_hash`), written by trigger, with UPDATE/DELETE revoked from all app roles. A Merkle checkpoint (RFC 9162 style) is added in M8, because a plain hash chain cannot detect a truncate-and-rechain.
+
+## D13. M1 refinements (added at M1)
+
+Decisions made while building the schema, where the specs and D1 to D12 left a gap.
+
+- **System tenant.** The constitution lives in reserved tenant `00000000-0000-0000-0000-000000000000`. Every tenant can read it, and only `zg_admin` can write it. Edges and tag links stay inside one tenant (composite foreign keys on `(note_id, tenant_id)`), but any tenant's notes may carry constitution tags.
+- **Tenant identity is asserted, not verified.** RLS keys on `app.current_tenant_id`, which any session can set. The API and worker set it from the authenticated caller, and app roles must never be reachable any other way. If tenants ever get direct database access, they need one database role per tenant.
+- **Tier 0 freeze has a telemetry carve-out.** D4 said "no UPDATE of any column". That would make doc 02 Query C abort whenever an answer cites a constitution note, and it would stop M2 from embedding the seed. Tier 0 notes may still change `touch_count`, `last_touched_at` and `last_consolidated_at`, may have a NULL `embedding` filled once, and may have `effective_tier` re-derived. Every other column is frozen. `content`, `source_uri`, `created_at` and `tenant_id` are frozen for every note, admin included.
+- **Escalation covers Tier 1 and ground truth.** Without the admin override, a session cannot create, promote, change or delete a Tier 0 or Tier 1 tag. It also cannot link or unlink one (that changes the note's tier), set `effective_tier` directly, or set `human_verified`. Tier 1 notes are exempt from automated status changes and deletion (doc 03).
+- **Override check.** `zg_is_admin()` needs the GUC and a role that is a superuser, or a member of `zg_admin` that is not also a member of `zg_api` or `zg_worker`. A mistaken `GRANT zg_admin TO zg_worker` therefore does not elevate the worker. Every mutation that succeeds only because of the override writes a `governance_override:*` audit row.
+- **Quarantine expiry is set by the database.** Entering quarantine sets `quarantine_expires_at` to now plus `quarantine_grace_days`, or later if the caller asks. Leaving quarantine clears it. Only an admin can edit it. Pruning requires `quarantined` status with the expiry passed, and only `pruned` Tier 2 notes may be deleted (the M5 archive move).
+- **Audit resolution is a new row.** Doc 02's mutable `resolved_at` is replaced by `resolves_audit_id`, so the hash chain stays append-only. The chain is global, serialised by an advisory lock, and the id is re-drawn under the lock so that id order is chain order. `created_at` is set by the trigger.
+- **Rule expressions are JSONB**, checked for doc 05 §5 shape. Tier 0 rules cannot be `semantic_veto` (doc 05 Procedure B).
+- **Seed fix.** The AWS key prefix in `axiom:no_secret_exfiltration` is `akia`; doc 05 had `akias`, which never matches a real key. Doc 05 seeded notes for 3 rules; M1 seeds all 19, keeping doc 05's three ids and texts.
+- **Avoid `ON CONFLICT` with guarded tables.** BEFORE INSERT triggers, and the audit rows they write, fire even when `ON CONFLICT DO NOTHING` then skips the row. Seeds and idempotent writes use `NOT EXISTS`.
+- **DB tests use `node:test`, not pgTAP.** The pinned pgvector image does not ship pgTAP. Tests drive real role, tenant and override combinations through `pg` inside transactions that are always rolled back.
