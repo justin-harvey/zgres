@@ -6,7 +6,12 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 - **Done:** M0 to M4 are merged to `main` (M2 = PR #3, M3 = PR #4; M4 merged directly without a PR at `375791c`, 2026-12-14, at Justin's request).
 - **M4 (done):** post-check gate, governance_status, hash-chained audit rows, touch queue + worker Query C, migration 0011 (amended Tier 0 secret/PII/harm rules). Exit evidence in `docs/bench/M4.md`; decisions in ADR-0001 D16. Handoff: `HANDOFF-2026-12-14-m4.md`.
 - **M5 (done, merged to `main` at `0382a3f` without a PR, 2026-12-14, at Justin's request):** sleep cycle V1 and the governance audit API. Migration 0012; ADR-0002 accepted as the standard per-tenant ladder; decisions in ADR-0001 D17; operator steps in `docs/runbooks/sleep-cycle-tenant-onboarding.md` (`pnpm sleep:tenant`); exit evidence in `docs/bench/M5.md`. Handoff: `HANDOFF-2026-12-14-m5.md`.
-- **M6 (start here):** MCP server and v0.1.0 (BUILD-PLAN.md M6), plus the ADR-0002 M6 items below.
+- **M6 (built on branch `m6-mcp`, pushed, not merged, 2026-12-14):** MCP server (memory and sleep-agent profiles, official SDK v2), shared `runRecall` pipeline, `zg` admin CLI over migration 0013 (doc 05 Procedures A to C, applying approved Tier 0/1 verdicts, parked ingest re-queue), container image + compose `app` profile + `deploy/quickstart.sh`, GHCR release workflow (tags only), migration 0014 Supabase hardening, `pnpm db:logins`. Decisions in ADR-0001 D18; evidence in `docs/bench/M6.md`. Handoff: `HANDOFF-2026-12-14-m6.md`.
+- **To close M6 (needs Justin):**
+  1. Exercise the MCP tools from Claude Code (the BUILD-PLAN gate): `deploy/quickstart.sh`, then `claude mcp add --transport http zettel-gress http://127.0.0.1:8788/mcp --header "Authorization: Bearer $ZG_TOKEN"` and ask it to ingest and recall. Not done by the agent because it edits Justin's own Claude Code config.
+  2. Pick a LICENSE before the first public image (labels and GHCR make the code redistributable in practice).
+  3. Merge `m6-mcp` (PR or straight to `main`, as he prefers), then tag `v0.1.0`; the tag push runs `.github/workflows/release.yml` and publishes `ghcr.io/justin-harvey/zgres`. Check the GHCR package visibility after the first push (new packages default to private).
+- **M7 (after M6 closes):** V2 topology (BUILD-PLAN.md M7).
 
 ## Resuming in a new session
 - **Local stack:** `docker compose -f deploy/docker-compose.yml up -d` starts four services, all CPU:
@@ -18,8 +23,9 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
   | `llm-chat` | 8082 | SmolLM3-3B |
 
   Both models are already cached in the `models` volume.
+- **App profile:** `deploy/quickstart.sh` (or `docker compose -f deploy/docker-compose.yml --profile app up -d`) adds `zettel-migrate`, `zettel-api` (8787), `zettel-mcp` (8788) and `zettel-worker`, from the `zgres:local` image. The dev `deploy/.env` does not hold the app-profile values yet; the quick start writes them. Never `down -v`: it deletes the shared `zgres_models` volume.
 - **Databases:**
-  - The dev database is `zettel_gress`, migrated through 0011.
+  - The dev database is `zettel_gress`, migrated through 0014.
   - `zg_bench` (1.6 GB) holds the 100k-note bench corpus. Drop it when you don't need it; `pnpm bench:corpus` rebuilds it in about 2.5 minutes. The M4 touch bench changed its edge weights and touch counts and set `atomic_notes` fillfactor 85 there (experiment); rebuild it before comparing recall latency with M3.
 - **Environment for tests:** `DATABASE_URL=postgresql://postgres:<POSTGRES_PASSWORD from deploy/.env>@127.0.0.1:<ZG_DB_PORT>/zettel_gress`, then `pnpm test:db`.
 - **Real models:** set `ZG_EMBED_URL=http://127.0.0.1:8081` and `ZG_CHAT_URL=http://127.0.0.1:8082`. Without them the deterministic stubs are used.
@@ -28,7 +34,7 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 - LICENSE for the public repo (MIT, Apache-2.0, or source-available). Not added yet.
 - **Resolved at M5 (2026-12-14):** ADR-0002 accepted as the standard ladder for every tenant (Justin). Default teacher = the `api` rung with Claude (`claude-opus-5-5`), behind consent and shadow; agent and local rungs use the same seam (ADR-0001 D17).
 - Anthropic credentials for the worker host (`ANTHROPIC_API_KEY` or `ant auth login`). Not set on this box yet, so the live Claude teacher has only been exercised against a fake client in unit tests; every end-to-end run used `StubTeacher`.
-- Whether GHCR images publish on every `main` push or only on tags (M6).
+- Whether GHCR images publish on every `main` push or only on tags. M6 ships tags only (`v*.*.*`, ADR-0001 D18).
 
 ## Carried forward from M4
 - **No semantic verifier yet.** `anchor:api_contract_stability` (`prohibit_silent_breaking_change`) is the only semantic rule without a deterministic predicate; every recall reports it as skipped (`no_verifier`). Wire a cross-family judge (never SmolLM3) behind `SemanticVerifier`. On CPU a model judge will not fit the 250 ms budget, so it would run as an async checkpoint whose result is audited rather than gating `complete`.
@@ -52,9 +58,8 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 - **Likeness calibration (M8, earlier if core fills wrongly):** with Qwen3-Embedding the doc 02 0.50 cosine floor diverts same-topic new facts (cosine ~0.72) and contradictions (~0.73) from core (ADR D14). Build a labelled pair set, then tune the floor (make it a `system_config` key) and `core_likeness_threshold`. `bench/likeness-calibration.ts` is the starting harness.
 - **Re-embedding after a model change** needs an admin session for constitution notes (Tier 0 embeddings fill once, ADR D13) and a migration path for tenant notes. Each note records `metadata.embedding_model`.
 - **Embedding throughput on CPU:** ~0.8 s per 300-character note with 6 threads (`ZG_EMBED_THREADS`); batches scale linearly. Fine for interactive ingest; bulk imports should go through the worker. Re-measure with the M3 bench corpus.
-- **API keys** live in `ZG_API_KEYS` (hashes only). Rotation means editing the env and restarting. A keys table with revocation can come with the MCP server (M6).
-- **Parked ingest jobs** (`next_attempt_at = 'infinity'`) need an operator command to re-queue them (`zg` CLI, M6).
-- **Login roles:** deployments still need real login users that are members of `zg_api` / `zg_worker` (or connect as an admin and set `ZG_DB_ROLE`). Document in the M6 compose quick start.
+- **API keys** live in `ZG_API_KEYS` (hashes only). Rotation means editing the env and restarting the API and MCP. A keys table with revocation (and per-key last-used) is still open; M6 did not need it.
+- **Done in M6:** parked ingest jobs (`pnpm zg ingest parked/requeue`); login roles (`pnpm db:logins` creates `zgres_api` / `zgres_worker`, used by the compose app profile).
 
 ## Carried forward from M1
 - **M2 (DONE):** constitution embeddings fill via `pnpm db:embed-seed` (admin session); the API sets tenant and actor GUCs per request from the bearer key.
@@ -64,8 +69,19 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 
 ## ADR-0002 (accepted at M5)
 - **Done in M5:** `sleep_verdicts`, `tenant_sleep_policy` (mode, consent, shadow/supervised, caps), `zg_teacher` + `teacher_agents` with SCRAM provisioning and revocation, masked candidates, validated verdicts, deterministic applier, `dry_run`, `zg_sleep_cron_tick` for pg_cron, `pnpm sleep:tenant`, runbook and agent prompt.
-- **M6:** sleep MCP tools wrapping `zg_agent_sleep_candidates` / `zg_agent_submit_verdicts`; Supabase deploy profile (schema out of `public`, revoke `anon` and `authenticated`, pooler, pg_cron, Auth JWT claim to `app.current_tenant_id`). Until then the runbook's step 0 is manual.
-- **M6:** approved Tier 0/1 verdicts are recorded but not applied; applying them belongs to the `zg` admin CLI (doc 05 Procedure B).
+- **Done in M6:** the `sleep-agent` MCP profile (contract, candidates, verdicts over the agent login); Supabase hardening (migration 0014, revoke instead of moving the schema, D18) and `docs/runbooks/supabase.md`; `pnpm zg verdicts apply` for approved Tier 0/1 verdicts.
+- **Open:** Supabase Auth JWT to tenant mapping (`app_metadata.zg_tenant_id`, JWKS verification) for the API and MCP. Not built; API keys only.
+
+## Carried forward from M6
+- **Supabase profile never run on a live project.** `db/tests/hosted.test.ts` simulates Supabase's grants only. Dry-run `docs/runbooks/supabase.md` on a throwaway project; watch for `vector` living in the `extensions` schema, `postgres` not being a superuser, and Supavisor user naming.
+- **Claude Code exercise of the MCP tools** (BUILD-PLAN M6 gate) is Justin's step, see "To close M6".
+- **MCP auth is API keys only.** No OAuth 2.1 / protected-resource metadata for remote MCP clients; fine on loopback or behind a TLS proxy, needed before exposing `zettel-mcp` to the internet.
+- **`zettel-mcp` HTTP is stateless** (one server per request). No resumable streams or server-initiated notifications; recall returns one result, not progress. Progress notifications for long CPU recalls would help MCP clients with short timeouts (a 30 s CPU recall is close to some clients' defaults).
+- **The worker has no healthcheck.** It serves no HTTP, so compose cannot report it healthy and `--wait` skips it. A heartbeat file plus a staleness check would do.
+- **Image size 418 MB** (Node slim + prod deps). Fine for now; a distroless or `pnpm deploy` prune can come later.
+- **This box has no Docker buildx;** local builds use the legacy builder (deprecated). CI uses buildx for multi-arch.
+- **First-ever quick start with the model download** has not been timed on a machine without the cached `zgres_models` volume.
+- **`zg` and `sleep:tenant` are two CLIs.** Fold `sleep:tenant` into `zg sleep ...` when convenient; both already run as audited admin sessions.
 
 ## Carried forward from M5
 - **Live Claude teacher not run end to end** (no credentials on this box). Before promoting any real tenant past shadow, run a shadow cycle with `ZG_TEACHER_API=anthropic` and read `pnpm sleep:tenant shadow-report`.

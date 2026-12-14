@@ -118,6 +118,7 @@ Each milestone ships as one or more PRs to `main`, with CI green and an exit gat
 - Dockerfiles, GHCR publish workflow on tag, `docker compose up` quick start with a model-download script.
 - README quick start, API reference, governance runbook (doc 05 §6 procedures A to C as `zg` CLI commands).
 - **Exit:** clean clone to working recall in one documented command sequence on a CPU box; MCP tools exercised from Claude Code against the local stack; `v0.1.0` tagged, images on GHCR.
+- **As built (2026-12-14, ADR-0001 D18):** MCP SDK v2 (`@modelcontextprotocol/server`), plus `tool_sleep_cycle_status` and a `sleep-agent` profile; one `zgres` image instead of three, migrations run by a one-shot compose service; `zg` procedures live in SQL (migration 0013); Supabase hardening by revoke (migration 0014). Clean-clone recall passed (`docs/bench/M6.md`); the Claude Code exercise and the `v0.1.0` tag wait on Justin.
 
 ### M7. V2 topology
 - Job 6 ring migration (exterior -> connective -> core promotion, stale core demotion, 20% core cap and 60% exterior alerts).

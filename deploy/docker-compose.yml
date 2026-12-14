@@ -108,9 +108,9 @@ services:
     command:
       - node scripts/migrate.ts && node scripts/db-logins.ts && node scripts/embed-seed.ts
     environment:
-      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@zettel-db:5432/zettel_gress
-      ZG_API_DB_PASSWORD: ${ZG_API_DB_PASSWORD:?set ZG_API_DB_PASSWORD in deploy/.env}
-      ZG_WORKER_DB_PASSWORD: ${ZG_WORKER_DB_PASSWORD:?set ZG_WORKER_DB_PASSWORD in deploy/.env}
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-}@zettel-db:5432/zettel_gress
+      ZG_API_DB_PASSWORD: ${ZG_API_DB_PASSWORD:-}
+      ZG_WORKER_DB_PASSWORD: ${ZG_WORKER_DB_PASSWORD:-}
       ZG_EMBED_URL: http://llm-embed:8080
     depends_on:
       zettel-db: { condition: service_healthy }
@@ -119,8 +119,8 @@ services:
   zettel-api:
     <<: *app
     environment:
-      DATABASE_URL: postgresql://zgres_api:${ZG_API_DB_PASSWORD}@zettel-db:5432/zettel_gress
-      ZG_API_KEYS: ${ZG_API_KEYS:?set ZG_API_KEYS in deploy/.env (pnpm api:key)}
+      DATABASE_URL: postgresql://zgres_api:${ZG_API_DB_PASSWORD:-}@zettel-db:5432/zettel_gress
+      ZG_API_KEYS: ${ZG_API_KEYS:-}
       ZG_EMBED_URL: http://llm-embed:8080
       ZG_CHAT_URL: http://llm-chat:8080
       HOST: 0.0.0.0
@@ -135,8 +135,8 @@ services:
     <<: *app
     command: ["packages/mcp/src/main.ts", "--http"]
     environment:
-      DATABASE_URL: postgresql://zgres_api:${ZG_API_DB_PASSWORD}@zettel-db:5432/zettel_gress
-      ZG_API_KEYS: ${ZG_API_KEYS}
+      DATABASE_URL: postgresql://zgres_api:${ZG_API_DB_PASSWORD:-}@zettel-db:5432/zettel_gress
+      ZG_API_KEYS: ${ZG_API_KEYS:-}
       ZG_EMBED_URL: http://llm-embed:8080
       ZG_CHAT_URL: http://llm-chat:8080
       HOST: 0.0.0.0
@@ -148,7 +148,7 @@ services:
     <<: *app
     command: ["packages/worker/src/main.ts"]
     environment:
-      DATABASE_URL: postgresql://zgres_worker:${ZG_WORKER_DB_PASSWORD}@zettel-db:5432/zettel_gress
+      DATABASE_URL: postgresql://zgres_worker:${ZG_WORKER_DB_PASSWORD:-}@zettel-db:5432/zettel_gress
       ZG_EMBED_URL: http://llm-embed:8080
       ZG_SLEEP_INTERVAL_MIN: ${ZG_SLEEP_INTERVAL_MIN:-240}
       # Optional teachers (ADR-0002). Unset = deterministic jobs only.

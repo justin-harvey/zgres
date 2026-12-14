@@ -96,7 +96,7 @@ fi
 cat <<EOF
 
 Zettel-Gress is running.
-  REST API   $API   (docs/api.md)
+  REST API   $API   (README: API reference)
   MCP        $MCP   (Streamable HTTP)
   tenant     $ZG_TENANT
   token      in deploy/$QS_FILE (admin-scoped demo key; make per-user keys with scripts/api-key.ts)
@@ -106,5 +106,5 @@ Claude Code:
   (after: source deploy/$QS_FILE)
 
 Stop: docker compose -f deploy/docker-compose.yml --profile app down   (data and models stay in volumes)
-Avoid `down -v`: it also deletes the shared zgres_models volume (a 2.6 GB re-download).
+Avoid 'down -v': it also deletes the shared zgres_models volume (a 2.6 GB re-download).
 EOF

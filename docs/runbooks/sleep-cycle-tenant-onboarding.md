@@ -27,11 +27,7 @@ The output shows the effective policy, the last five runs, verdict counts by sta
 
 ## Step 0 (Supabase only): close the default exposure
 
-Supabase exposes the `public` schema through PostgREST and grants `anon` and `authenticated` on new objects. Until the M6 Supabase profile automates this, do it by hand before the first tenant:
-
-- revoke `anon` and `authenticated` on every zgres table, sequence and function;
-- remove `public` from the API's exposed schemas, or move the zgres objects to a schema that is not exposed;
-- connect the worker, the API and any agent through the Supavisor pooler, each with its own login.
+Supabase exposes the `public` schema through PostgREST and grants `anon`, `authenticated` and `service_role` on new objects. Since M6, `pnpm db:migrate` revokes all of it after every run (migration 0014, `zg_harden_api_roles()`). Follow `docs/runbooks/supabase.md` once per project: `vector` in the `public` schema, `public` removed from the exposed schemas, the service logins from `pnpm db:logins`, and the pooler for the API, worker and agents, each with its own login.
 
 Never hand a teacher the `service_role` key, the `postgres` role, `zg_admin`, or any Supabase account or management token.
 
@@ -162,7 +158,7 @@ curl -X POST http://127.0.0.1:8787/v1/governance/audit/<id>/resolve \
   -d '{"action": "approve_mutation", "reason": "checked against the vendor docs"}'
 ```
 
-`approve_mutation` or `reject_mutation` records a resolving audit row and marks the linked verdict approved or rejected; `acknowledge` closes the row without deciding a verdict. An approved Tier 2 change, such as the demotion of a human-verified note, applies on the next pass. An approved change to a Tier 0/1 note is recorded but not applied: Tier 0/1 changes follow doc 05 Procedure B, through the `zg` admin CLI in M6.
+`approve_mutation` or `reject_mutation` records a resolving audit row and marks the linked verdict approved or rejected; `acknowledge` closes the row without deciding a verdict. An approved Tier 2 change, such as the demotion of a human-verified note, applies on the next pass. An approved change to a Tier 0/1 note is recorded but never applied automatically: a human admin applies it with `pnpm zg verdicts apply <tenant> <verdict_id> --reason ... --actor <you> --yes` (see `governance-procedures.md`).
 
 The API answers 403 for a non-admin key, 404 for a row in another tenant or one that does not exist, and 409 if the row is already resolved.
 
