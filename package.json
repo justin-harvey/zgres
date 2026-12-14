@@ -27,11 +27,14 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.3.8",
+    "@modelcontextprotocol/client": "2.5.0",
+    "@modelcontextprotocol/server": "2.5.0",
     "@types/node": "^24.0.0",
     "@types/pg": "^8.11.0",
     "@zgres/api": "workspace:*",
     "@zgres/core": "workspace:*",
     "@zgres/llm": "workspace:*",
+    "@zgres/mcp": "workspace:*",
     "@zgres/store": "workspace:*",
     "pg": "^8.13.0",
     "typescript": "^5.9.0"
