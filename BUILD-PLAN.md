@@ -106,7 +106,7 @@ Each milestone ships as one or more PRs to `main`, with CI green and an exit gat
 
 ### M5. Sleep cycle V1 and governance audit API (Phase 4)
 - Worker framework: watermark batching (`last_consolidated_at`), `sleep_max_batch_size`, `sleep_lag_minutes` metric, short atomic transactions, cron (`0 */4 * * *`) + `POST /v1/workers/sleep-cycle/trigger` with `dry_run`.
-- Teacher client (external cross-family by default) with JSON-schema-validated verdicts only; any prose rewrite is rejected.
+- Teacher client (external cross-family by default) with JSON-schema-validated verdicts only; any prose rewrite is rejected. ADR-0002 (Proposed) describes an interim alternative: a scheduled agent on a Supabase-hosted database submitting verdicts through a restricted role.
 - Jobs: 1 dedupe (cos >= 0.92 + teacher verdict, `duplicate_of`, superseded), 4 decay + edge pruning to `memory_edges_history`, 5 contradictions (T2 vs T2 auto-supersede, anything touching T1/T0 escalates with `requires_review`), quarantine lifecycle (14-day grace, pruned, 90-day archive move).
 - `GET /v1/governance/audit`, `POST /v1/governance/audit/{id}/resolve`.
 - **Exit:** doc 04 Test Case 2 second half (contradiction quarantined or low-confidence with full audit trace); 10,000 pending notes consolidate within one window while ingest stays up; Test Case 4 (500-note corpus, 10 cycles, 100% Tier 1 retention, F1 delta <1%).

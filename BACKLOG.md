@@ -3,12 +3,13 @@
 Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file holds what is still open across milestones.
 
 ## Next up
-- **M1** in review (PR #2): schema, guardrails, RLS, constitution seed, 18 DB tests.
-- **M2** after merge: embeddings and capture-first ingest (BUILD-PLAN.md M2).
+- **M1 follow-up (fix first in M2):** internal SECURITY DEFINER helpers keep the default EXECUTE grant to PUBLIC. Confirmed: `zg_api` can call `zg_audit_override(...)` and write a forged `governance_override:*` row into another tenant's audit trail. Fix: revoke EXECUTE from PUBLIC on `zg_audit_override`, `zg_sync_effective_tier`, `zg_audit_head`, `zg_tag_info`, `zg_note_true_tier`; let triggers reach them through definer trigger functions; add a DB test that the app roles cannot call them.
+- **M2:** embeddings and capture-first ingest (BUILD-PLAN.md M2). M1 merged as c9c4f3f.
 
 ## Open decisions
 - LICENSE for the public repo (MIT, Apache-2.0, or source-available). Not added yet.
-- Default external teacher provider for the sleep cycle (ADR-0001 D10). Needs a key at M5.
+- Default external teacher provider for the sleep cycle (ADR-0001 D10). Needs a key at M5. Candidate interim answer: Claude as a scheduled agent submitting verdicts (ADR-0002, Proposed).
+- Whether to adopt ADR-0002 (Supabase hosting + agent-run sleep cycle as the interim before a local teacher). Decide before M5.
 - Whether GHCR images publish on every `main` push or only on tags (M6).
 
 ## Carried forward from M1
@@ -20,6 +21,11 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 - **M5:** the archive move must copy to `atomic_notes_archive` before deleting, and copy edges to `memory_edges_history`. Add yearly partitions beside the default one.
 - **M5:** the governance audit API resolves an entry by inserting a row with `resolves_audit_id` (ADR D13), not by updating it.
 - **M8:** the audit chain is global and serialised by an advisory lock taken on every audit insert. Measure contention under load, then add the Merkle checkpoint (ADR D12).
+
+## If ADR-0002 is adopted
+- Before any Supabase deploy: move the schema out of `public` (exposed by PostgREST), revoke `anon` and `authenticated` (Supabase grants them access to new objects by default), never give an agent the `service_role` key (BYPASSRLS) or a Supabase account token.
+- M5: `sleep_verdicts` table, `zg_teacher` role, `zg_sleep_candidates` / `zg_submit_verdicts`, deterministic applier as `zg_worker`, per-run caps, `dry_run`.
+- M6: sleep MCP tools, Supabase deploy profile (pooler, pg_cron, Auth JWT claim to `app.current_tenant_id`).
 
 ## Known gaps / notes
 - pgvector in the pinned image is 1.0.0, newer than the 0.8.x the specs target. Re-check `hnsw.iterative_scan` behaviour in M3.
