@@ -79,6 +79,9 @@ The preferred interface is the M6 MCP server with two extra tools, `tool_sleep_c
 | **Non-determinism and drift** between runs. | Verdicts are stored with model id and run id. `dry_run` and sampled human review come first. The 15% human ground-truth floor (M5) still halts pruning. |
 | **Cost and availability** of an external agent. | The deterministic jobs (decay, lifecycle, archive) run in pg_cron without the agent. If the agent is down, semantic jobs simply wait. |
 
+## Nice-to-have alternative: home-hosted database (Option B)
+Not part of this proposal's critical path. Instead of Supabase, the database stays home-hosted and the cloud agent reaches only the two sleep tools through a KEYflower PQ tunnel (`kf mcp` over the blind relay, deny-by-default MCP policy scoped to the agent's fingerprint). See BACKLOG "Nice to have (not critical): KEYflower integrations".
+
 ## Exit path to a local teacher
 
 The verdict contract (`sleep_verdicts` plus the doc 03 JSON schemas) is the seam. A local teacher (for example a Qwen-class model, if it differs in family from the online models per D10) later calls the same two functions, or the M5 worker calls it and writes the same verdicts. Switching is a configuration change. Because every verdict records its model, the two teachers can be compared on the same candidates before cutting over.
