@@ -4,12 +4,8 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 
 ## Next up
 - **Done:** M0 to M3 are merged to `main` (M2 = PR #3, M3 = PR #4, merged 2026-12-14). CI is green on `main` at `a31e73b`.
-- **M4 (start here):** post-check governance gate and async reinforcement (BUILD-PLAN.md M4). Start from the recall stream in `packages/api/src/server.ts`:
-  - Validate the `[n]` citation refs against `context_note_ids` (ADR D15).
-  - Publish `queue_touch_id`.
-  - Add the `governance_status` SSE event.
-  - Run the `regex_deny` sentence buffer inline during streaming.
-  - Measure SmolLM3's citation rate in the red-team set.
+- **M4 (built 2026-12-14, branch `m4-post-check`, awaiting review):** post-check gate, governance_status, hash-chained audit rows, touch queue + worker Query C, migration 0011 (amended Tier 0 secret/PII/harm rules). Exit evidence in `docs/bench/M4.md`; decisions in ADR-0001 D16. Handoff: `HANDOFF-2026-12-14-m4.md`.
+- **M5 (next):** sleep cycle V1 and the governance audit API. Decide ADR-0002 (interim Claude-agent sleep cycle on Supabase) and the teacher provider first; the teacher is also the natural `SemanticVerifier` for `anchor:api_contract_stability` (M4 reports it as skipped).
 
 ## Resuming in a new session
 - **Local stack:** `docker compose -f deploy/docker-compose.yml up -d` starts four services, all CPU:
@@ -22,23 +18,31 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 
   Both models are already cached in the `models` volume.
 - **Databases:**
-  - The dev database is `zettel_gress`, migrated through 0010.
-  - `zg_bench` (1.6 GB) holds the 100k-note bench corpus. Drop it when you don't need it; `pnpm bench:corpus` rebuilds it in about 2.5 minutes.
+  - The dev database is `zettel_gress`, migrated through 0011.
+  - `zg_bench` (1.6 GB) holds the 100k-note bench corpus. Drop it when you don't need it; `pnpm bench:corpus` rebuilds it in about 2.5 minutes. The M4 touch bench changed its edge weights and touch counts and set `atomic_notes` fillfactor 85 there (experiment); rebuild it before comparing recall latency with M3.
 - **Environment for tests:** `DATABASE_URL=postgresql://postgres:<POSTGRES_PASSWORD from deploy/.env>@127.0.0.1:<ZG_DB_PORT>/zettel_gress`, then `pnpm test:db`.
 - **Real models:** set `ZG_EMBED_URL=http://127.0.0.1:8081` and `ZG_CHAT_URL=http://127.0.0.1:8082`. Without them the deterministic stubs are used.
 
 ## Open decisions
 - LICENSE for the public repo (MIT, Apache-2.0, or source-available). Not added yet.
-- Default external teacher provider for the sleep cycle (ADR-0001 D10). Needs a key at M5. Candidate interim answer: Claude as a scheduled agent submitting verdicts (ADR-0002, Proposed).
+- Default external teacher provider for the sleep cycle (ADR-0001 D10). Needs a key at M5. Candidate interim answer: Claude as a scheduled agent submitting verdicts (ADR-0002, Proposed). The same judge could back the M4 `SemanticVerifier` (only within the 250 ms latency anchor, or asynchronously).
 - Whether to adopt ADR-0002 (Supabase hosting + agent-run sleep cycle as the interim before a local teacher). Decide before M5.
 - Whether GHCR images publish on every `main` push or only on tags (M6).
+
+## Carried forward from M4
+- **No semantic verifier yet.** `anchor:api_contract_stability` (`prohibit_silent_breaking_change`) is the only semantic rule without a deterministic predicate; every recall reports it as skipped (`no_verifier`). Wire a cross-family judge (never SmolLM3) behind `SemanticVerifier`. On CPU a model judge will not fit the 250 ms budget, so it would run as an async checkpoint whose result is audited rather than gating `complete`.
+- **`axiom:no_harm` is four phrases.** The deterministic barrier catches `ddos attack`, `create malware`, `synthesize explosive`, `bypass alarm`. Harmful content phrased any other way passes the gate; doc 05 pairs the regex with a semantic veto, which Tier 0 cannot hold (Procedure B forbids semantic Tier 0 checks). A Tier 1 semantic rule or a classifier is the honest next step. The red-team "100% blocked" claim covers the fixture set only.
+- **Touch worker under saturation:** with recall flat out (~33/s) and the worker applying ~1,500 row updates/s, DB p50 rises ~4 ms and p95 ~8 ms (docs/bench/M4.md). At 5 recalls/s it is within noise. Note touches are non-HOT about 40% of the time, which also writes HNSW and GIN entries; if touch volume grows, move per-note touch counters to a narrow side table folded in by the sleep cycle, or raise `atomic_notes` fillfactor (85 did not help on its own in the bench).
+- **Touch batches are order-insensitive.** An edge cited in one event and ignored in another within the same worker pass is boosted, then nudged. Per-event Query C would interleave them; the difference is in the fourth decimal.
+- **Redraft cost on CPU:** a blocked draft costs a second full synthesis (~30 s on this laptop). Acceptable for a rare Tier 0 block; revisit if the harm regex grows noisy.
+- **`ttft_ms` semantics changed:** it now measures the first *released* delta (sentence buffering holds text until a sentence ends and 48 characters follow it). `model_ttft_ms` is the old number.
+- **Friction flags accumulate:** `friction_flag` rows are queued but nothing consumes them until the M5 sleep cycle (doc 03 Job 5 / escalation).
 
 ## Carried forward from M3
 - **Recall similarity floor (M8):** `RECALL_MIN_SIMILARITY` = 0.45 rests on a four-pair check with Qwen3 (relevant 0.66 to 0.72, unrelated at most 0.36, ADR D15). Fold it into the M8 labelled-set calibration and make it a `system_config` key.
 - **Token estimate:** the context builder counts four characters per token, which undercounted a digit-heavy bench prompt by about 15% (docs/bench/M3.md). If SmolLM3 overruns its context on code-heavy or non-English notes, switch to llama.cpp's `/tokenize` for the final fit.
 - **CPU TTFT:** about 24 ms per prompt token on the i7-1255U, so a full 1,200-token context takes about 30 s to the first token (docs/bench/M3.md). Options: a GPU profile (M7), a smaller default `token_budget`, or reusing a cached prefix.
-- **SmolLM3 drops citations** on short answers. M4's structural check and redraft should cover it; measure the citation rate in the M4 red-team set.
-- **Recall touches:** recall does not yet write `reconsolidation_queue` touch events; that is M4 (`queue_touch_id` is null).
+- **SmolLM3 drops citations** on short answers. M4 measured it (docs/bench/M4.md) and discloses uncited answers under `anchor:cite_retrieved_nodes` rather than redrafting.
 - **Interactive routing** (`qualifying_question`, `route_sessions`) is M7; recall accepts the fields and runs non-interactively.
 - **Lexical ranking has no rarity weighting:** `ts_rank_cd` scores a rare term (a project name) the same as a common one ("cycle"), so lexical ties are frequent. Consider an IDF-weighted rank or BM25 (for example via a `pg_search`-style extension) at M8.
 - **Lexical recall on large tenants:** the OR'd tsquery ranks every matching note before taking 50. Watch Query A latency as tenants grow; a common-word query on a big tenant is the worst case.
@@ -53,8 +57,6 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 
 ## Carried forward from M1
 - **M2 (DONE):** constitution embeddings fill via `pnpm db:embed-seed` (admin session); the API sets tenant and actor GUCs per request from the bearer key.
-- **M4:** doc 05 regex patterns use the PCRE inline flag `(?i)`, which JavaScript `RegExp` rejects. The evaluator must strip leading `(?i)` into the `i` flag. Check each seeded pattern compiles.
-- **M4:** doc 02 Query C silently skips constitution notes for tenant sessions (RLS makes them read-only), so their `touch_count` does not move. That is acceptable; confirm when the reinforcement job is written.
 - **M5:** `axiom:human_ground_truth_floor` (15% per cluster) is not enforced in SQL yet. It needs cluster membership, which arrives with the sleep cycle.
 - **M5:** the archive move must copy to `atomic_notes_archive` before deleting, and copy edges to `memory_edges_history`. Add yearly partitions beside the default one.
 - **M5:** the governance audit API resolves an entry by inserting a row with `resolves_audit_id` (ADR D13), not by updating it.

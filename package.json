@@ -19,7 +19,9 @@
     "worker": "node packages/worker/src/main.ts",
     "bench:corpus": "node bench/corpus.ts",
     "bench:recall": "node bench/recall-latency.ts",
-    "bench:ttft": "node bench/ttft.ts"
+    "bench:ttft": "node bench/ttft.ts",
+    "bench:touch": "node bench/touch-overhead.ts",
+    "bench:citations": "node bench/citation-rate.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.3.8",

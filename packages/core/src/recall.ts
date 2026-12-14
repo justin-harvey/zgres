@@ -67,6 +67,12 @@ export interface RecallNote {
   weight: number;
   /** Relation of the edge that reached this note; null for anchors. */
   relation_type: string | null;
+  /** Edge that reached this note on its best path (M4 reinforcement); null for anchors. */
+  edge_id?: string | null;
+  /** Note the edge came from; null for anchors. */
+  parent_id?: string | null;
+  /** True for constitution notes (system tenant): read-only to tenants, never reinforced. */
+  system?: boolean;
 }
 
 export interface ContextRef {
