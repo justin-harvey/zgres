@@ -1,5 +1,5 @@
-# Zettel-Gress local stack. M2: database + embeddings. Later milestones add
-# llm-chat (CPU by default, `gpu` profile opt-in), zettel-api, zettel-sleep-worker.
+# Zettel-Gress local stack. M3: database, embeddings, chat. Later milestones add
+# a `gpu` profile (opt-in), zettel-api and zettel-sleep-worker containers.
 name: zgres
 services:
   zettel-db:
@@ -11,6 +11,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
     ports:
       - "127.0.0.1:${ZG_DB_PORT:-5432}:5432"
+    # Parallel HNSW builds put the graph in shared memory; Docker's default
+    # 64 MB /dev/shm fails them (SQLSTATE 53100).
+    shm_size: 1g
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -51,6 +54,42 @@ services:
       interval: 10s
       timeout: 3s
       retries: 60
+  llm-chat:
+    # Same pinned llama.cpp image. Student synthesis model (doc 04 §1.2):
+    # SmolLM3-3B Q4_K_M on CPU. Reasoning is off (--reasoning-budget 0) so the
+    # first streamed token is answer text, not a <think> block.
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:9547102e04ebb17443c8251ee0dd7fddfe4ecfe5a770d8a8dfba6ad12abc84b0
+    command:
+      - --hf-repo
+      - ggml-org/SmolLM3-3B-GGUF:Q4_K_M
+      - --jinja
+      - --reasoning-budget
+      - "0"
+      - --ctx-size
+      - "${ZG_CHAT_CTX:-8192}"
+      - --threads
+      - "${ZG_CHAT_THREADS:-6}"
+      - --threads-batch
+      - "${ZG_CHAT_THREADS:-6}"
+      - --parallel
+      - "2"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+    environment:
+      LLAMA_CACHE: /models
+    ports:
+      - "127.0.0.1:${ZG_CHAT_PORT:-8082}:8080"
+    volumes:
+      - models:/models
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      # The first start downloads about 1.9 GB; failures do not count until then.
+      start_period: 60m
 volumes:
   pgdata:
   models:

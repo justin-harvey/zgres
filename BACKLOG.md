@@ -4,13 +4,24 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 
 ## Next up
 - **M2: built on branch `m2-ingest`** (PR pending review). Exit criteria met: doc 04 Test Case 2 first half, embed failure persists and retries, likeness-gate unit and parity tests. M1 audit-forgery fix (migration 0008) rides on the same branch.
-- **M3:** hybrid recall, traversal, SSE (BUILD-PLAN.md M3). Use Qwen3's query instruction prefix for recall queries only, never for stored notes.
+- **M3: built on branch `m3-recall`**, stacked on `m2-ingest` (PR pending review; merge PR #3 first). Exit criteria: doc 04 Test Case 3 (DB test and bench), p95 traversal gate and TTFT in `docs/bench/M3.md`.
+- **M4:** post-check governance gate and async reinforcement (BUILD-PLAN.md M4). Validate `[n]` citation refs against `context_note_ids` (ADR D15), publish `queue_touch_id`.
 
 ## Open decisions
 - LICENSE for the public repo (MIT, Apache-2.0, or source-available). Not added yet.
 - Default external teacher provider for the sleep cycle (ADR-0001 D10). Needs a key at M5. Candidate interim answer: Claude as a scheduled agent submitting verdicts (ADR-0002, Proposed).
 - Whether to adopt ADR-0002 (Supabase hosting + agent-run sleep cycle as the interim before a local teacher). Decide before M5.
 - Whether GHCR images publish on every `main` push or only on tags (M6).
+
+## Carried forward from M3
+- **Recall similarity floor (M8):** `RECALL_MIN_SIMILARITY` = 0.45 rests on a four-pair check with Qwen3 (relevant 0.66 to 0.72, unrelated at most 0.36, ADR D15). Fold it into the M8 labelled-set calibration and make it a `system_config` key.
+- **Token estimate:** the context builder counts four characters per token, which undercounted a digit-heavy bench prompt by about 15% (docs/bench/M3.md). If SmolLM3 overruns its context on code-heavy or non-English notes, switch to llama.cpp's `/tokenize` for the final fit.
+- **CPU TTFT:** about 24 ms per prompt token on the i7-1255U, so a full 1,200-token context takes about 30 s to the first token (docs/bench/M3.md). Options: a GPU profile (M7), a smaller default `token_budget`, or reusing a cached prefix.
+- **SmolLM3 drops citations** on short answers. M4's structural check and redraft should cover it; measure the citation rate in the M4 red-team set.
+- **Recall touches:** recall does not yet write `reconsolidation_queue` touch events; that is M4 (`queue_touch_id` is null).
+- **Interactive routing** (`qualifying_question`, `route_sessions`) is M7; recall accepts the fields and runs non-interactively.
+- **Lexical ranking has no rarity weighting:** `ts_rank_cd` scores a rare term (a project name) the same as a common one ("cycle"), so lexical ties are frequent. Consider an IDF-weighted rank or BM25 (for example via a `pg_search`-style extension) at M8.
+- **Lexical recall on large tenants:** the OR'd tsquery ranks every matching note before taking 50. Watch Query A latency as tenants grow; a common-word query on a big tenant is the worst case.
 
 ## Carried forward from M2
 - **Likeness calibration (M8, earlier if core fills wrongly):** with Qwen3-Embedding the doc 02 0.50 cosine floor diverts same-topic new facts (cosine ~0.72) and contradictions (~0.73) from core (ADR D14). Build a labelled pair set, then tune the floor (make it a `system_config` key) and `core_likeness_threshold`. `bench/likeness-calibration.ts` is the starting harness.
@@ -47,6 +58,7 @@ Feasibility checked 2026-12-14: viable only in a scoped form. Preferred route is
 - If it ever targets Clinical Commons itself: PHI categories stay out unless the whole stack is local (local teacher and embeddings) under a BAA, and terms of service must cover the shared memory. Write an ADR first; Clinical Commons already requires a design doc before code for PHI-sensitive features.
 
 ## Known gaps / notes
-- pgvector in the pinned image is 1.0.0, newer than the 0.8.x the specs target. Re-check `hnsw.iterative_scan` behaviour in M3.
+- pgvector in the pinned image is 1.0.0, newer than the 0.8.x the specs target. `hnsw.iterative_scan = 'relaxed_order'` is accepted and used by recall (M3).
+- Compose gives the database `shm_size: 1g`; Docker's default 64 MB `/dev/shm` makes parallel HNSW builds fail with SQLSTATE 53100. Production hosts need the same.
 - Branch protection on `main` is not configured (repo admin setting).
 - The migrator must be a superuser, or have CREATEROLE and be able to receive `zg_admin` (migration 0002 grants it).

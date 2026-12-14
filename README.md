@@ -2,7 +2,7 @@
 
 Relational graph-memory engine for small local LLMs: a PostgreSQL + pgvector Zettelkasten with tiered governance, offline sleep-cycle consolidation, and REST + MCP interfaces.
 
-Status: **M2 (embeddings and capture-first ingest)**. See [BUILD-PLAN.md](BUILD-PLAN.md), [BACKLOG.md](BACKLOG.md), the specs in [docs/spec](docs/spec), and the decisions that override them in [docs/adr](docs/adr).
+Status: **M3 (hybrid recall, multi-hop traversal, synthesis stream)**. See [BUILD-PLAN.md](BUILD-PLAN.md), [BACKLOG.md](BACKLOG.md), the specs in [docs/spec](docs/spec), and the decisions that override them in [docs/adr](docs/adr).
 
 ## Quick start (development)
 
@@ -17,17 +17,21 @@ pnpm db:migrate
 pnpm lint && pnpm typecheck && pnpm test && pnpm test:db
 ```
 
-Compose also starts `llm-embed` (llama.cpp, Qwen3-Embedding-0.6B, CPU; the first start downloads about 640 MB into the `models` volume). Without `ZG_EMBED_URL` every component falls back to a deterministic stub embedder, which is what CI uses.
+Compose also starts `llm-embed` (llama.cpp, Qwen3-Embedding-0.6B, CPU; the first start downloads about 640 MB into the `models` volume) and `llm-chat` (llama.cpp, SmolLM3-3B Q4_K_M, CPU; about 1.9 GB). Without `ZG_EMBED_URL` and `ZG_CHAT_URL` every component falls back to deterministic stubs, which is what CI uses.
 
 ```sh
 export ZG_EMBED_URL=http://127.0.0.1:8081
 pnpm db:embed-seed                                  # embed the constitution (admin session)
 pnpm api:key <tenant uuid> <actor>                  # prints a token and a ZG_API_KEYS entry
+export ZG_CHAT_URL=http://127.0.0.1:8082
 ZG_API_KEYS=<entry> ZG_DB_ROLE=zg_api pnpm api      # http://127.0.0.1:8787
 ZG_DB_ROLE=zg_worker pnpm worker                    # retries ingests whose embedding failed
 
 curl -s http://127.0.0.1:8787/v1/memories/ingest -H "authorization: Bearer <token>" \
   -H 'content-type: application/json' -d '{"content":"...","ring_hint":"core"}'
+curl -N http://127.0.0.1:8787/v1/memories/recall -H "authorization: Bearer <token>" \
+  -H 'content-type: application/json' -d '{"query":"...","max_hops":3,"token_budget":1200}'
+curl -s "http://127.0.0.1:8787/v1/graph/neighborhood/<note id>?depth=2" -H "authorization: Bearer <token>"
 ```
 
 `ZG_DB_ROLE` makes each transaction `SET LOCAL ROLE` so RLS applies when you connect as an admin in development; in production connect as login users that are members of `zg_api` and `zg_worker` and leave it unset.
@@ -35,6 +39,12 @@ curl -s http://127.0.0.1:8787/v1/memories/ingest -H "authorization: Bearer <toke
 ## Ingest at a glance
 
 `POST /v1/memories/ingest` saves the raw note first and commits, then embeds it, runs the 33% likeness gate, assigns a ring and adds provisional `topical_association` edges. If the model is down the answer is still 201 with `"enrichment": "queued"` and the worker finishes the job later. Details and the deviations from the specs are in ADR-0001 D14.
+
+## Recall at a glance
+
+`POST /v1/memories/recall` embeds the question, finds anchor notes with hybrid search (vector plus full text, fused by RRF), walks the graph from them (`max_hops`, `max_forks`, cycle guard, weight floor), packs the best notes into `token_budget`, and streams the answer as Server-Sent Events: `traversal_trace`, then `delta` tokens, then `complete` with the cited note ids. If the embedder is down recall runs on full text only; if the chat model fails the stream ends with an `error` event and still lists the context notes. `GET /v1/graph/neighborhood/{note_id}` returns the local graph for inspection. Details are in ADR-0001 D15.
+
+Benchmarks (`docs/bench/M3.md`): `pnpm bench:corpus` builds a 100k-note synthetic corpus in a separate `zg_bench` database, `pnpm bench:recall` measures traversal and search latency against it, and `ZG_CHAT_URL=... pnpm bench:ttft` measures the chat model's time to first token.
 
 ## Database at a glance
 

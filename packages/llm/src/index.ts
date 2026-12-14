@@ -1,8 +1,9 @@
 /**
- * Model clients for Zettel-Gress. M2: embeddings only.
+ * Model clients for Zettel-Gress.
  *
  * Online embedder: Qwen3-Embedding-0.6B behind a llama.cpp server
- * (ADR-0001 D10), 1024-d. CI and DB tests use the deterministic stub.
+ * (ADR-0001 D10), 1024-d. Online chat (M3): SmolLM3-3B behind a second
+ * llama.cpp server. CI and DB tests use the deterministic stubs.
  */
 import { createHash } from "node:crypto";
 
@@ -15,6 +16,16 @@ export interface Embedder {
   readonly dims: number;
   /** Document embeddings, one unit-length vector per input, same order. */
   embed(texts: readonly string[]): Promise<number[][]>;
+  /** Query embedding for recall; defaults to embed([query]) when absent. */
+  embedQuery?(query: string): Promise<number[]>;
+}
+
+/** The recall-side embedding of a query, using the model's query form when it has one. */
+export async function embedQuery(embedder: Embedder, query: string): Promise<number[]> {
+  if (embedder.embedQuery) return embedder.embedQuery(query);
+  const [v] = await embedder.embed([query]);
+  if (!v) throw new EmbeddingError("embedder returned no vector for the query");
+  return v;
 }
 
 export class EmbeddingError extends Error {
@@ -101,7 +112,15 @@ export interface LlamaCppEmbedderOptions {
   dims?: number;
   timeoutMs?: number;
   fetch?: typeof fetch;
+  /**
+   * Task instruction prefixed to queries (Qwen3-Embedding's asymmetric form,
+   * "Instruct: <task>\nQuery:<query>"). Documents are embedded bare. Set to
+   * null for a symmetric model.
+   */
+  queryInstruction?: string | null;
 }
+
+export const QWEN3_QUERY_INSTRUCTION = "Given a question, retrieve memory notes that answer it";
 
 /**
  * Client for llama.cpp's OpenAI-compatible POST /v1/embeddings. The server
@@ -114,6 +133,7 @@ export class LlamaCppEmbedder implements Embedder {
   private readonly url: string;
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
+  private readonly queryInstruction: string | null;
 
   constructor(opts: LlamaCppEmbedderOptions) {
     this.url = new URL("/v1/embeddings", opts.baseUrl).toString();
@@ -121,6 +141,16 @@ export class LlamaCppEmbedder implements Embedder {
     this.dims = opts.dims ?? EMBEDDING_DIMS;
     this.timeoutMs = opts.timeoutMs ?? 15_000;
     this.fetchImpl = opts.fetch ?? fetch;
+    this.queryInstruction =
+      opts.queryInstruction === undefined ? QWEN3_QUERY_INSTRUCTION : opts.queryInstruction;
+  }
+
+  async embedQuery(query: string): Promise<number[]> {
+    const text = this.queryInstruction
+      ? `Instruct: ${this.queryInstruction}\nQuery:${query}`
+      : query;
+    const [v] = await this.embed([text]);
+    return v as number[];
   }
 
   async embed(texts: readonly string[]): Promise<number[][]> {
@@ -169,3 +199,5 @@ export function embedderFromEnv(env: NodeJS.ProcessEnv = process.env): Embedder 
   const timeout = env.ZG_EMBED_TIMEOUT_MS ? Number(env.ZG_EMBED_TIMEOUT_MS) : undefined;
   return new LlamaCppEmbedder({ baseUrl: url, timeoutMs: timeout });
 }
+
+export * from "./chat.ts";

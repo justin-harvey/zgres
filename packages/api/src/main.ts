@@ -1,8 +1,9 @@
 /**
- * Env: DATABASE_URL (login role in zg_api), ZG_API_KEYS, ZG_EMBED_URL (unset =
- * deterministic stub), ZG_DB_ROLE (optional SET LOCAL ROLE), HOST, PORT.
+ * Env: DATABASE_URL (login role in zg_api), ZG_API_KEYS, ZG_EMBED_URL and
+ * ZG_CHAT_URL (unset = deterministic stubs), ZG_CHAT_MAX_TOKENS (default 512),
+ * ZG_DB_ROLE (optional SET LOCAL ROLE), HOST, PORT.
  */
-import { embedderFromEnv } from "@zgres/llm";
+import { chatFromEnv, embedderFromEnv } from "@zgres/llm";
 import { poolTx } from "@zgres/store";
 import pg from "pg";
 import { bearerAuth, buildServer, parseApiKeys } from "./server.ts";
@@ -15,9 +16,13 @@ if (keys.size === 0)
 
 const pool = new pg.Pool({ connectionString: url, max: 10 });
 const embedder = embedderFromEnv();
+const chat = chatFromEnv();
+const maxAnswerTokens = process.env.ZG_CHAT_MAX_TOKENS
+  ? Number(process.env.ZG_CHAT_MAX_TOKENS)
+  : 512;
 const dbRole = process.env.ZG_DB_ROLE || undefined;
 const app = buildServer(
-  { tx: poolTx(pool), embedder, authenticate: bearerAuth(keys), dbRole },
+  { tx: poolTx(pool), embedder, chat, maxAnswerTokens, authenticate: bearerAuth(keys), dbRole },
   { logger: { level: process.env.LOG_LEVEL ?? "info" } },
 );
 
@@ -30,3 +35,4 @@ process.once("SIGINT", shutdown);
 
 await app.listen({ host: process.env.HOST ?? "127.0.0.1", port: Number(process.env.PORT ?? 8787) });
 if (embedder.model.startsWith("stub")) app.log.warn("ZG_EMBED_URL unset: using the stub embedder");
+if (chat.model.startsWith("stub")) app.log.warn("ZG_CHAT_URL unset: using the stub chat model");
