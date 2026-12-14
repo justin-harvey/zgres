@@ -4,3 +4,4 @@ node_modules/
 *.gguf
 .tsbuild/
 *.tsbuildinfo
+.quickstart.env

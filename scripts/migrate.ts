@@ -2,6 +2,9 @@
  * Forward-only SQL migration runner.
  * Applies db/migrations/*.sql in name order, once each, inside a transaction,
  * recording a SHA-256 checksum so an edited, already-applied file fails loudly.
+ * After every run it re-applies zg_harden_api_roles() (migration 0014), so
+ * objects a later migration creates are never reachable by Supabase's API
+ * roles (anon, authenticated, service_role). A no-op on plain Postgres.
  */
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
@@ -48,6 +51,10 @@ export async function migrate(databaseUrl: string): Promise<string[]> {
       }
       applied.push(file);
     }
+    const hardening = await client.query(
+      "SELECT 1 FROM pg_proc WHERE proname = 'zg_harden_api_roles' AND pronamespace = 'public'::regnamespace",
+    );
+    if (hardening.rowCount) await client.query("SELECT zg_harden_api_roles()");
   } finally {
     await client.end();
   }

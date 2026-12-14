@@ -184,22 +184,7 @@ settings:
 importers:
 
   .:
-    devDependencies:
-      '@biomejs/biome':
-        specifier: 2.3.8
-        version: 2.3.8
-      '@modelcontextprotocol/client':
-        specifier: 2.5.0
-        version: 2.5.0
-      '@modelcontextprotocol/server':
-        specifier: 2.5.0
-        version: 2.5.0
-      '@types/node':
-        specifier: ^24.0.0
-        version: 24.19.5
-      '@types/pg':
-        specifier: ^8.11.0
-        version: 8.23.1
+    dependencies:
       '@zgres/api':
         specifier: workspace:*
         version: link:packages/api
@@ -220,6 +205,22 @@ importers:
         version: link:packages/store
       pg:
         specifier: ^8.13.0
+        version: 8.23.1
+    devDependencies:
+      '@biomejs/biome':
+        specifier: 2.3.8
+        version: 2.3.8
+      '@modelcontextprotocol/client':
+        specifier: 2.5.0
+        version: 2.5.0
+      '@modelcontextprotocol/server':
+        specifier: 2.5.0
+        version: 2.5.0
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      '@types/pg':
+        specifier: ^8.11.0
         version: 8.23.1
       typescript:
         specifier: ^5.9.0
