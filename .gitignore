@@ -2,3 +2,5 @@ models/
 node_modules/
 .env
 *.gguf
+.tsbuild/
+*.tsbuildinfo
