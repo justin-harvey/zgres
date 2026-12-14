@@ -1,4 +1,4 @@
-# zgres (Zettel-Gress)
+# zgres (Zettel-Gres)
 
 Relational graph-memory engine for small local LLMs: a PostgreSQL + pgvector Zettelkasten with tiered governance, offline sleep-cycle consolidation, and REST + MCP interfaces.
 
