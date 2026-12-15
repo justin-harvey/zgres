@@ -81,7 +81,7 @@ All tier numbers are data in `tag_rulesets` and `system_config`, so you can tune
 ## Architecture
 
 <p align="center">
-  <img src="docs/spec/00%20-%20Zettel-Gress%20Architecture%20Diagram%20%28v2%29.jpg" alt="Zettel-Gress architecture diagram" width="760">
+  <img src="docs/spec/00%20-%20Zettel-Gres%20Architecture%20Diagram%20%28v2%29.jpg" alt="Zettel-Gres architecture diagram" width="760">
 </p>
 
 The system runs at two speeds:
@@ -216,7 +216,7 @@ git clone https://github.com/justin-harvey/zgres && cd zgres
 deploy/quickstart.sh
 ```
 
-The script needs Docker with Compose v2, `curl` and `openssl`. It writes `deploy/.env` (random database passwords and an API key hash), builds the image, starts the database, both models, the API, the MCP server and the worker, then ingests two notes and answers a question from them. The first run downloads about 2.6 GB of models; later runs start in seconds. It prints the REST and MCP URLs and a `claude mcp add` line. The demo tenant and its admin token are in `deploy/.quickstart.env`. Set `ZG_IMAGE=ghcr.io/justin-harvey/zgres:<version>` to use a published image instead of building.
+The script needs Docker with Compose v2, `curl` and `openssl`. It writes `deploy/.env` (random database passwords and an API key hash), builds the image, starts the database, both models, the API, the MCP server and the worker, then ingests two notes and answers a question from them. The first run downloads about 2.6 GB of models; later runs start in seconds. It prints the REST and MCP URLs and a `claude mcp add` line. The demo tenant and its admin token are in `deploy/.quickstart.env`. Set `ZG_IMAGE=ghcr.io/justin-harvey/zgres:<version>` to use a published image instead of building. A stack started from v0.1.0 used the database name `zettel_gress`; rename it once with the step in ADR-0001 D19 before upgrading.
 
 ### Develop
 
@@ -226,7 +226,7 @@ Requires Node 24+, pnpm (via `corepack enable`), and Docker.
 pnpm install
 cp deploy/.env.example deploy/.env   # set POSTGRES_PASSWORD (and ZG_DB_PORT if 5432 is taken)
 docker compose -f deploy/docker-compose.yml up -d --wait
-export DATABASE_URL=postgresql://postgres:<password>@127.0.0.1:5432/zettel_gress
+export DATABASE_URL=postgresql://postgres:<password>@127.0.0.1:5432/zettel_gres
 pnpm db:migrate
 pnpm lint && pnpm typecheck && pnpm test && pnpm test:db
 ```

@@ -2,7 +2,7 @@
 
 Status: written from Supabase's documented behaviour and tested against a simulated Supabase role setup (`db/tests/hosted.test.ts`). **Not yet run against a live Supabase project.** Do one dry run on a throwaway project before trusting it with data.
 
-Zettel-Gress uses Supabase as managed Postgres only. Clients never go through PostgREST or Supabase Auth. The zettel-api, zettel-mcp and worker connect with their own Postgres logins, and the agent rung uses its `zg_agent_*` login.
+Zettel-Gres uses Supabase as managed Postgres only. Clients never go through PostgREST or Supabase Auth. The zettel-api, zettel-mcp and worker connect with their own Postgres logins, and the agent rung uses its `zg_agent_*` login.
 
 ## 1. Project settings
 

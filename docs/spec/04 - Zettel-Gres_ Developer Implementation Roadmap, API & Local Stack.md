@@ -1,7 +1,7 @@
-04 - Zettel-Gress: Developer Implementation Roadmap, API & Local Stack
+04 - Zettel-Gres: Developer Implementation Roadmap, API & Local Stack
 System Technical Specification and Engineering Handoff Documentation for the Dual-Store Neuromorphic Memory Engine.
 # 1. Service Architecture & API Contract
-The Zettel-Gress API serves as the orchestration layer between agentic clients, the vector-relational database (pgvector), local model runtimes (llama.cpp), and background consolidation daemons. Each core endpoint maps 1:1 to an exposed tool definition in the Model Context Protocol (MCP) standard, enabling autonomous agents to call recall, ingest, and consolidation tools natively.
+The Zettel-Gres API serves as the orchestration layer between agentic clients, the vector-relational database (pgvector), local model runtimes (llama.cpp), and background consolidation daemons. Each core endpoint maps 1:1 to an exposed tool definition in the Model Context Protocol (MCP) standard, enabling autonomous agents to call recall, ingest, and consolidation tools natively.
 ## 1.1 Ingestion Pipeline: POST /v1/memories/ingest
 - MCP Mapping: tool_memory_ingest
 - Description: Ingests raw observation text, computes its embedding vector via Qwen3-Embedding-0.6B, persists the note to atomic_notes, and calculates initial prospective edges via cosine nearest-neighbor search.
@@ -112,7 +112,7 @@ services:
     image: pgvector/pgvector:pg16
     container_name: zettel-db
     environment:
-      POSTGRES_DB: zettel_gress
+      POSTGRES_DB: zettel_gres
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgrespassword
     ports:
@@ -121,7 +121,7 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./init.sql:/docker-entrypoint-initdb.d/init.sql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d zettel_gress"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d zettel_gres"]
       interval: 5s
       timeout: 3s
       retries: 5
@@ -157,7 +157,7 @@ services:
     container_name: zettel-api
     environment:
       PORT: 3000
-      DATABASE_URL: postgresql://postgres:postgrespassword@zettel-db:5432/zettel_gress
+      DATABASE_URL: postgresql://postgres:postgrespassword@zettel-db:5432/zettel_gres
       LLM_RUNTIME_URL: http://llm-runtime:8080
       EMBEDDING_RUNTIME_URL: http://llm-runtime:8080
     ports:
@@ -175,7 +175,7 @@ services:
       dockerfile: Dockerfile
     container_name: zettel-sleep-worker
     environment:
-      DATABASE_URL: postgresql://postgres:postgrespassword@zettel-db:5432/zettel_gress
+      DATABASE_URL: postgresql://postgres:postgrespassword@zettel-db:5432/zettel_gres
       TEACHER_RUNTIME_URL: http://llm-runtime:8080
       EXTERNAL_TEACHER_API_KEY: ${EXTERNAL_TEACHER_API_KEY:-}
       CONSOLIDATION_CRON: "0 */4 * * *"

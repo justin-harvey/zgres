@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * zg: the Zettel-Gress admin CLI (doc 05 §6 governance procedures, M6).
+ * zg: the Zettel-Gres admin CLI (doc 05 §6 governance procedures, M6).
  * Every write is a human admin session, audited on the hash chain under
  * --actor. Writes ask for --yes so a pasted command cannot change the
  * constitution by accident.

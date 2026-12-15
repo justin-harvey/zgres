@@ -99,7 +99,7 @@ if (profile === "sleep-agent") {
         res
           .writeHead(401, {
             "content-type": "application/json",
-            "www-authenticate": 'Bearer realm="zettel-gress"',
+            "www-authenticate": 'Bearer realm="zettel-gres"',
           })
           .end('{"error":"unauthorized"}');
         return;

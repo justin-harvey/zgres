@@ -1,5 +1,5 @@
-02 - Zettel-Gress: PostgreSQL Schema & Relational Memory Graph
-This document serves as the direct technical specification and physical data model for the Zettel-Gress cognitive persistence engine. All DDL and query primitives are designed for PostgreSQL 16+ utilizing pgvector 0.8.x.
+02 - Zettel-Gres: PostgreSQL Schema & Relational Memory Graph
+This document serves as the direct technical specification and physical data model for the Zettel-Gres cognitive persistence engine. All DDL and query primitives are designed for PostgreSQL 16+ utilizing pgvector 0.8.x.
 # 1. Database Extensions & Design Principles
 ## System Invariants
 - Append-Only Immutable Memory: Note content is cryptographically and logically immutable. Updates are modeled strictly as topological state transitions (quarantined, pruned, superseded) accompanied by directed superseded_by edges.

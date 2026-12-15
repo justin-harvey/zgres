@@ -1,4 +1,4 @@
-# Zettel-Gress (zgres) Build Plan
+# Zettel-Gres (zgres) Build Plan
 
 Source specs: `docs/spec/01` to `05` plus the architecture diagrams (`docs/spec/00 *.jpg`).
 Target repo: https://github.com/justin-harvey/zgres (public, empty as of 2026-12-13).

@@ -7,8 +7,9 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 - **M4 (done):** post-check gate, governance_status, hash-chained audit rows, touch queue + worker Query C, migration 0011 (amended Tier 0 secret/PII/harm rules). Exit evidence in `docs/bench/M4.md`; decisions in ADR-0001 D16. Handoff: `HANDOFF-2026-12-14-m4.md`.
 - **M5 (done, merged to `main` at `0382a3f` without a PR, 2026-12-14, at Justin's request):** sleep cycle V1 and the governance audit API. Migration 0012; ADR-0002 accepted as the standard per-tenant ladder; decisions in ADR-0001 D17; operator steps in `docs/runbooks/sleep-cycle-tenant-onboarding.md` (`pnpm sleep:tenant`); exit evidence in `docs/bench/M5.md`. Handoff: `HANDOFF-2026-12-14-m5.md`.
 - **M6 (merged straight to `main` at `c802dfa` without a PR, 2026-12-14, at Justin's request):** MCP server (memory and sleep-agent profiles, official SDK v2), shared `runRecall` pipeline, `zg` admin CLI over migration 0013 (doc 05 Procedures A to C, applying approved Tier 0/1 verdicts, parked ingest re-queue), container image + compose `app` profile + `deploy/quickstart.sh`, GHCR release workflow (tags only), migration 0014 Supabase hardening, `pnpm db:logins`. Decisions in ADR-0001 D18; evidence in `docs/bench/M6.md`. Handoff: `HANDOFF-2026-12-14-m6.md`.
+- **Name spelling (done 2026-12-15):** Zettel-Gres everywhere, including the diagrams, spec files, MCP server name and the `zettel_gres` database; the frozen exceptions and the upgrade step for v0.1.0 deployments are in ADR-0001 D19. The dev database was renamed in place. The published `v0.1.0` image still reports the MCP name `zettel-gress` until the next tag.
 - **To close M6 (needs Justin):**
-  1. Exercise the MCP tools from Claude Code (the BUILD-PLAN gate): `deploy/quickstart.sh`, then `claude mcp add --transport http zettel-gress http://127.0.0.1:8788/mcp --header "Authorization: Bearer $ZG_TOKEN"` and ask it to ingest and recall. Not done by the agent because it edits Justin's own Claude Code config.
+  1. Exercise the MCP tools from Claude Code (the BUILD-PLAN gate): `deploy/quickstart.sh`, then `claude mcp add --transport http zettel-gres http://127.0.0.1:8788/mcp --header "Authorization: Bearer $ZG_TOKEN"` and ask it to ingest and recall. Not done by the agent because it edits Justin's own Claude Code config.
   2. Done: MIT LICENSE added (2026-12-14).
   3. Done: `v0.1.0` tagged 2026-12-14 (commit `9e843b0`). The release workflow passed (gates, then a multi-arch image): `ghcr.io/justin-harvey/zgres:0.1.0` (also `0.1` and `latest`), anonymously pullable, labelled MIT.
 - **M7 (after M6 closes):** V2 topology (BUILD-PLAN.md M7).
@@ -25,9 +26,9 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
   Both models are already cached in the `models` volume.
 - **App profile:** `deploy/quickstart.sh` (or `docker compose -f deploy/docker-compose.yml --profile app up -d`) adds `zettel-migrate`, `zettel-api` (8787), `zettel-mcp` (8788) and `zettel-worker`, from the `zgres:local` image. The dev `deploy/.env` does not hold the app-profile values yet; the quick start writes them. Never `down -v`: it deletes the shared `zgres_models` volume.
 - **Databases:**
-  - The dev database is `zettel_gress`, migrated through 0014.
+  - The dev database is `zettel_gres`, migrated through 0014.
   - `zg_bench` (1.6 GB) holds the 100k-note bench corpus. Drop it when you don't need it; `pnpm bench:corpus` rebuilds it in about 2.5 minutes. The M4 touch bench changed its edge weights and touch counts and set `atomic_notes` fillfactor 85 there (experiment); rebuild it before comparing recall latency with M3.
-- **Environment for tests:** `DATABASE_URL=postgresql://postgres:<POSTGRES_PASSWORD from deploy/.env>@127.0.0.1:<ZG_DB_PORT>/zettel_gress`, then `pnpm test:db`.
+- **Environment for tests:** `DATABASE_URL=postgresql://postgres:<POSTGRES_PASSWORD from deploy/.env>@127.0.0.1:<ZG_DB_PORT>/zettel_gres`, then `pnpm test:db`.
 - **Real models:** set `ZG_EMBED_URL=http://127.0.0.1:8081` and `ZG_CHAT_URL=http://127.0.0.1:8082`. Without them the deterministic stubs are used.
 
 ## Open decisions

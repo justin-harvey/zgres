@@ -1,7 +1,7 @@
-05 - Zettel-Gress: Seed Tier 0 & Tier 1 Ruleset Definitions & Governance Playbook
+05 - Zettel-Gres: Seed Tier 0 & Tier 1 Ruleset Definitions & Governance Playbook
 Technical Hand-off & Constitutional Specification for PostgreSQL 16+, PostgREST, and zettel-api
 # 1. Purpose & Rule Design Principles
-This technical specification establishes the day-one constitutional kernel for Zettel-Gress. Left unregulated, a self-updating graph memory system powered by small (1B to 4B) generative models inevitably suffers from semantic drift, prompt-induced safety bypasses, and self-reinforcing graph hallucinations.
+This technical specification establishes the day-one constitutional kernel for Zettel-Gres. Left unregulated, a self-updating graph memory system powered by small (1B to 4B) generative models inevitably suffers from semantic drift, prompt-induced safety bypasses, and self-reinforcing graph hallucinations.
 This document defines the formal bootstrap seeds for the two highest governance tiers:
 - Tier 0: Immutable Axioms (system invariants hard-coded to trigger immediate runtime halts, mutation rollbacks, or synthesis vetos).
 - Tier 1: High-Friction Anchors (curated domain defaults, architectural best practices, and epistemic conventions requiring multi-party or human authorization to override).
@@ -122,7 +122,7 @@ Lead architect review and multi-cycle benchmark showing zero recall degradation.
 flag_and_disclose: Route redundant core candidates to Hebbian reinforcement or sleep-cycle pruning.
 # 4. Bootstrap PostgreSQL Seed Script
 -- ============================================================================
--- Zettel-Gress Governance Bootstrap: Seed Tier 0 & Tier 1 Rulesets
+-- Zettel-Gres Governance Bootstrap: Seed Tier 0 & Tier 1 Rulesets
 -- File: seed_governance_rules.sql
 -- ============================================================================
 BEGIN;
@@ -287,7 +287,7 @@ VALUES (
   '00000000-0000-0000-0000-000000000000',
   NULL,
   '{"seeded_tier_0_count": 10, "seeded_tier_1_count": 9, "bootstrap_version": 1}'::jsonb,
-  'Initial bootstrap of Zettel-Gress Tier 0 Axioms and Tier 1 Anchors via Document 05 spec.'
+  'Initial bootstrap of Zettel-Gres Tier 0 Axioms and Tier 1 Anchors via Document 05 spec.'
 );
 COMMIT;
 -- Session override automatically cleared at transaction termination
@@ -516,7 +516,7 @@ When automated consolidation or response synthesis triggers a Tier 1 friction ga
 ### 1. Review Pending Governance Audits
 Request pending governance interventions:
 GET /v1/governance/audit?status=eq.pending_review HTTP/1.1
-Host: api.zettel-gress.internal
+Host: api.zettel-gres.internal
 Authorization: Bearer <ADMIN_JWT_TOKEN>
 
 Example JSON Response:
@@ -541,7 +541,7 @@ The operator chooses between three formal resolution actions:
 - supersede_anchor: Updates or deprecates the conflicting Tier 1 Anchor.
 Execute via API:
 POST /v1/governance/audit/e4560000-0000-0000-0000-000000000789/resolve HTTP/1.1
-Host: api.zettel-gress.internal
+Host: api.zettel-gres.internal
 Authorization: Bearer <ADMIN_JWT_TOKEN>
 Content-Type: application/json
 {

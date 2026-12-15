@@ -5,7 +5,7 @@ Doc 05 §6 describes three human procedures as raw SQL and HTTP. The `zg` admin 
 ## Setup
 
 ```sh
-export ZG_ADMIN_DATABASE_URL=postgresql://<admin login>@<host>:5432/zettel_gress
+export ZG_ADMIN_DATABASE_URL=postgresql://<admin login>@<host>:5432/zettel_gres
 # The login is a superuser, or a member of zg_admin that is not in zg_api or zg_worker.
 # With a superuser login, also: export ZG_ADMIN_ROLE=zg_admin
 pnpm zg help

@@ -1,5 +1,5 @@
 /**
- * Model clients for Zettel-Gress.
+ * Model clients for Zettel-Gres.
  *
  * Online embedder: Qwen3-Embedding-0.6B behind a llama.cpp server
  * (ADR-0001 D10), 1024-d. Online chat (M3): SmolLM3-3B behind a second

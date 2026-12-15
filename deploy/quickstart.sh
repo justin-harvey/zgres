@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Zettel-Gress quick start: clean clone to a working recall on a CPU box.
+# Zettel-Gres quick start: clean clone to a working recall on a CPU box.
 #
 #   deploy/quickstart.sh            build the image here, start everything, smoke test
 #   ZG_IMAGE=ghcr.io/justin-harvey/zgres:0.1.0 deploy/quickstart.sh   use a published image
@@ -95,14 +95,14 @@ fi
 
 cat <<EOF
 
-Zettel-Gress is running.
+Zettel-Gres is running.
   REST API   $API   (README: API reference)
   MCP        $MCP   (Streamable HTTP)
   tenant     $ZG_TENANT
   token      in deploy/$QS_FILE (admin-scoped demo key; make per-user keys with scripts/api-key.ts)
 
 Claude Code:
-  claude mcp add --transport http zettel-gress $MCP --header "Authorization: Bearer \$ZG_TOKEN"
+  claude mcp add --transport http zettel-gres $MCP --header "Authorization: Bearer \$ZG_TOKEN"
   (after: source deploy/$QS_FILE)
 
 Stop: docker compose -f deploy/docker-compose.yml --profile app down   (data and models stay in volumes)

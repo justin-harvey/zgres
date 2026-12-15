@@ -1,4 +1,4 @@
-# Zettel-Gress application image: zettel-api, zettel-worker, zettel-mcp, the
+# Zettel-Gres application image: zettel-api, zettel-worker, zettel-mcp, the
 # zg admin CLI and the operator scripts, one image (ADR-0001 D18). Node 24
 # runs the TypeScript sources directly (type stripping), so there is no
 # build step and the image runs exactly the code the tests ran.
@@ -27,7 +27,7 @@ RUN pnpm install --frozen-lockfile --prod --ignore-scripts
 FROM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 ARG VERSION=dev
 LABEL org.opencontainers.image.title="zgres" \
-      org.opencontainers.image.description="Zettel-Gress: governed graph memory for small local LLMs" \
+      org.opencontainers.image.description="Zettel-Gres: governed graph memory for small local LLMs" \
       org.opencontainers.image.source="https://github.com/justin-harvey/zgres" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.licenses="MIT"

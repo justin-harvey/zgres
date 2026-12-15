@@ -1,4 +1,4 @@
-# Zettel-Gress local stack.
+# Zettel-Gres local stack.
 #   default:        zettel-db, llm-embed (Qwen3-Embedding), llm-chat (SmolLM3-3B)
 #   --profile app:  zettel-migrate (one-shot: migrations, service logins,
 #                   constitution embeddings), zettel-api, zettel-worker,
@@ -17,7 +17,7 @@ services:
     # Pinned digest (pgvector 1.0.0 on PostgreSQL 16), ADR-0001 D9.
     image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
     environment:
-      POSTGRES_DB: zettel_gress
+      POSTGRES_DB: zettel_gres
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
     ports:
@@ -28,7 +28,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d zettel_gress"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d zettel_gres"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -108,7 +108,7 @@ services:
     command:
       - node scripts/migrate.ts && node scripts/db-logins.ts && node scripts/embed-seed.ts
     environment:
-      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-}@zettel-db:5432/zettel_gress
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-}@zettel-db:5432/zettel_gres
       ZG_API_DB_PASSWORD: ${ZG_API_DB_PASSWORD:-}
       ZG_WORKER_DB_PASSWORD: ${ZG_WORKER_DB_PASSWORD:-}
       ZG_EMBED_URL: http://llm-embed:8080
@@ -119,7 +119,7 @@ services:
   zettel-api:
     <<: *app
     environment:
-      DATABASE_URL: postgresql://zgres_api:${ZG_API_DB_PASSWORD:-}@zettel-db:5432/zettel_gress
+      DATABASE_URL: postgresql://zgres_api:${ZG_API_DB_PASSWORD:-}@zettel-db:5432/zettel_gres
       ZG_API_KEYS: ${ZG_API_KEYS:-}
       ZG_EMBED_URL: http://llm-embed:8080
       ZG_CHAT_URL: http://llm-chat:8080
@@ -135,7 +135,7 @@ services:
     <<: *app
     command: ["packages/mcp/src/main.ts", "--http"]
     environment:
-      DATABASE_URL: postgresql://zgres_api:${ZG_API_DB_PASSWORD:-}@zettel-db:5432/zettel_gress
+      DATABASE_URL: postgresql://zgres_api:${ZG_API_DB_PASSWORD:-}@zettel-db:5432/zettel_gres
       ZG_API_KEYS: ${ZG_API_KEYS:-}
       ZG_EMBED_URL: http://llm-embed:8080
       ZG_CHAT_URL: http://llm-chat:8080
@@ -148,7 +148,7 @@ services:
     <<: *app
     command: ["packages/worker/src/main.ts"]
     environment:
-      DATABASE_URL: postgresql://zgres_worker:${ZG_WORKER_DB_PASSWORD:-}@zettel-db:5432/zettel_gress
+      DATABASE_URL: postgresql://zgres_worker:${ZG_WORKER_DB_PASSWORD:-}@zettel-db:5432/zettel_gres
       ZG_EMBED_URL: http://llm-embed:8080
       ZG_SLEEP_INTERVAL_MIN: ${ZG_SLEEP_INTERVAL_MIN:-240}
       # Optional teachers (ADR-0002). Unset = deterministic jobs only.

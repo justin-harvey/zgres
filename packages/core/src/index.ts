@@ -1,5 +1,5 @@
 /**
- * Shared domain types for Zettel-Gress. Names follow ADR-0001 D1.
+ * Shared domain types for Zettel-Gres. Names follow ADR-0001 D1.
  */
 
 export const NOTE_STATUSES = ["active", "quarantined", "pruned", "superseded"] as const;

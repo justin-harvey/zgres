@@ -3,7 +3,7 @@
  * embeddings and a seeded graph, in its own database so it never touches dev
  * data. Deterministic for a given seed (Postgres setseed + fixed ids).
  *
- * Usage: DATABASE_URL=postgres://postgres:...@127.0.0.1:5432/zettel_gress \
+ * Usage: DATABASE_URL=postgres://postgres:...@127.0.0.1:5432/zettel_gres \
  *          node bench/corpus.ts [--notes 100000] [--clusters 1000] [--degree 6] [--seed 0.42]
  * Creates (or recreates) database zg_bench next to DATABASE_URL's database.
  */

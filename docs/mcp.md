@@ -1,6 +1,6 @@
 # MCP server
 
-`packages/mcp` exposes Zettel-Gress to MCP clients (Claude Code, Claude Desktop, any MCP host) with the official MCP TypeScript SDK v2. Every tool calls the same store functions and recall pipeline as the REST API, inside the same caller-scoped transactions. RLS, the guard triggers, the post-check gate and the audit chain therefore behave the same through either door.
+`packages/mcp` exposes Zettel-Gres to MCP clients (Claude Code, Claude Desktop, any MCP host) with the official MCP TypeScript SDK v2. Every tool calls the same store functions and recall pipeline as the REST API, inside the same caller-scoped transactions. RLS, the guard triggers, the post-check gate and the audit chain therefore behave the same through either door.
 
 ## Profiles
 
@@ -32,8 +32,8 @@ Errors come back as tool results with `isError: true` and `structuredContent.err
 ### stdio (one user, local)
 
 ```sh
-claude mcp add zettel-gress \
-  -e DATABASE_URL=postgresql://zgres_api:<password>@127.0.0.1:5432/zettel_gress \
+claude mcp add zettel-gres \
+  -e DATABASE_URL=postgresql://zgres_api:<password>@127.0.0.1:5432/zettel_gres \
   -e ZG_API_KEYS=<entry from pnpm api:key> \
   -e ZG_MCP_TOKEN=<token from pnpm api:key> \
   -e ZG_EMBED_URL=http://127.0.0.1:8081 -e ZG_CHAT_URL=http://127.0.0.1:8082 \
@@ -47,7 +47,7 @@ claude mcp add zettel-gress \
 `docker compose --profile app up` (or `deploy/quickstart.sh`) runs `node packages/mcp/src/main.ts --http` on `127.0.0.1:8788/mcp`. Each request carries `Authorization: Bearer <token>` and gets a fresh server built for that caller. `Host` headers are checked: loopback only unless `ZG_MCP_ALLOWED_HOSTS` lists more hostnames. Put TLS in front before exposing it beyond loopback.
 
 ```sh
-claude mcp add --transport http zettel-gress http://127.0.0.1:8788/mcp \
+claude mcp add --transport http zettel-gres http://127.0.0.1:8788/mcp \
   --header "Authorization: Bearer $ZG_TOKEN"
 ```
 
@@ -55,7 +55,7 @@ claude mcp add --transport http zettel-gress http://127.0.0.1:8788/mcp \
 
 ```sh
 ZG_MCP_PROFILE=sleep-agent \
-DATABASE_URL=postgresql://zg_agent_acme:<password>@db.example:5432/zettel_gress \
+DATABASE_URL=postgresql://zg_agent_acme:<password>@db.example:5432/zettel_gres \
 node packages/mcp/src/main.ts
 ```
 
