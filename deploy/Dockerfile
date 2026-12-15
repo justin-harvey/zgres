@@ -29,7 +29,8 @@ ARG VERSION=dev
 LABEL org.opencontainers.image.title="zgres" \
       org.opencontainers.image.description="Zettel-Gress: governed graph memory for small local LLMs" \
       org.opencontainers.image.source="https://github.com/justin-harvey/zgres" \
-      org.opencontainers.image.version="${VERSION}"
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.licenses="MIT"
 ENV NODE_ENV=production ZG_VERSION=${VERSION}
 WORKDIR /app
 COPY --from=deps --chown=node:node /app /app

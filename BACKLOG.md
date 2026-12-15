@@ -9,8 +9,8 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 - **M6 (merged straight to `main` at `c802dfa` without a PR, 2026-12-14, at Justin's request):** MCP server (memory and sleep-agent profiles, official SDK v2), shared `runRecall` pipeline, `zg` admin CLI over migration 0013 (doc 05 Procedures A to C, applying approved Tier 0/1 verdicts, parked ingest re-queue), container image + compose `app` profile + `deploy/quickstart.sh`, GHCR release workflow (tags only), migration 0014 Supabase hardening, `pnpm db:logins`. Decisions in ADR-0001 D18; evidence in `docs/bench/M6.md`. Handoff: `HANDOFF-2026-12-14-m6.md`.
 - **To close M6 (needs Justin):**
   1. Exercise the MCP tools from Claude Code (the BUILD-PLAN gate): `deploy/quickstart.sh`, then `claude mcp add --transport http zettel-gress http://127.0.0.1:8788/mcp --header "Authorization: Bearer $ZG_TOKEN"` and ask it to ingest and recall. Not done by the agent because it edits Justin's own Claude Code config.
-  2. Pick a LICENSE before the first public image (labels and GHCR make the code redistributable in practice).
-  3. Tag `v0.1.0` (merge done); the tag push runs `.github/workflows/release.yml` and publishes `ghcr.io/justin-harvey/zgres`. Check the GHCR package visibility after the first push (new packages default to private).
+  2. Done: MIT LICENSE added (2026-12-14).
+  3. Done: `v0.1.0` tagged 2026-12-14; the tag push runs `.github/workflows/release.yml` and publishes `ghcr.io/justin-harvey/zgres`. Check the GHCR package visibility after the first push (new packages default to private).
 - **M7 (after M6 closes):** V2 topology (BUILD-PLAN.md M7).
 
 ## Resuming in a new session
@@ -31,7 +31,7 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 - **Real models:** set `ZG_EMBED_URL=http://127.0.0.1:8081` and `ZG_CHAT_URL=http://127.0.0.1:8082`. Without them the deterministic stubs are used.
 
 ## Open decisions
-- LICENSE for the public repo (MIT, Apache-2.0, or source-available). Not added yet.
+- **Resolved 2026-12-14:** LICENSE is MIT (Justin).
 - **Resolved at M5 (2026-12-14):** ADR-0002 accepted as the standard ladder for every tenant (Justin). Default teacher = the `api` rung with Claude (`claude-opus-5-5`), behind consent and shadow; agent and local rungs use the same seam (ADR-0001 D17).
 - Anthropic credentials for the worker host (`ANTHROPIC_API_KEY` or `ant auth login`). Not set on this box yet, so the live Claude teacher has only been exercised against a fake client in unit tests; every end-to-end run used `StubTeacher`.
 - Whether GHCR images publish on every `main` push or only on tags. M6 ships tags only (`v*.*.*`, ADR-0001 D18).

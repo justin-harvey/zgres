@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Status** | V1 Lean MVP: milestones M0 to M5 are merged to `main`; M6 (MCP server, `zg` admin CLI, container image) is merged; the `v0.1.0` tag is pending |
+| **Status** | V1 Lean MVP: milestones M0 to M5 are merged to `main`; M6 (MCP server, `zg` admin CLI, container image) is released as `v0.1.0` |
 | **Stack** | TypeScript on Node 24 (pnpm workspaces), Fastify + zod, PostgreSQL 16 + pgvector, llama.cpp (CPU by default) |
 | **Interfaces** | REST `/v1/...` with Server-Sent Events, and an MCP server (stdio or Streamable HTTP) with a tool per endpoint ([docs/mcp.md](docs/mcp.md)) |
 | **Specs** | [docs/spec](docs/spec) (docs 00 to 05), with the decisions that override them in [docs/adr](docs/adr) |
@@ -438,7 +438,7 @@ zgres/
 | M3 | Hybrid recall, multi-hop traversal, SSE synthesis | Done |
 | M4 | Post-check governance gate, hash-chained audit, async reinforcement | Done |
 | M5 | Sleep cycle V1, teacher ladder (ADR-0002), governance audit API | Done |
-| M6 | MCP server (memory and sleep-agent profiles), `zg` admin CLI (doc 05 procedures), container image and GHCR workflow, quick start, Supabase hardening, `v0.1.0` | Merged; `v0.1.0` tag pending |
+| M6 | MCP server (memory and sleep-agent profiles), `zg` admin CLI (doc 05 procedures), container image and GHCR workflow, quick start, Supabase hardening, `v0.1.0` | Done, `v0.1.0` |
 | M7 | V2 topology: ring migration, interactive decision-tree routing, two-tier online cascade, tag hygiene, the 15% human ground-truth floor | Planned |
 | M8 | Multi-hop benchmark against flat RAG, nightly drift suite, audit dashboard, OpenTelemetry and Prometheus, Merkle checkpoints, security review, `v1.0.0` | Planned |
 
@@ -476,4 +476,4 @@ These are tracked in [BACKLOG.md](BACKLOG.md) and stated here so nobody over-rea
 
 Work proceeds one milestone at a time. Each milestone closes with a `HANDOFF-YYYY-MM-DD-<milestone>.md` and an updated `BACKLOG.md`, and its exit gate is tested, not asserted. Repository docs avoid em dashes.
 
-No license has been chosen yet (MIT, Apache-2.0 or source-available is an open decision in BACKLOG). Until one is added, all rights are reserved.
+Released under the [MIT License](LICENSE).
