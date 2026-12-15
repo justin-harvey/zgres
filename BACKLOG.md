@@ -10,7 +10,7 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 - **To close M6 (needs Justin):**
   1. Exercise the MCP tools from Claude Code (the BUILD-PLAN gate): `deploy/quickstart.sh`, then `claude mcp add --transport http zettel-gress http://127.0.0.1:8788/mcp --header "Authorization: Bearer $ZG_TOKEN"` and ask it to ingest and recall. Not done by the agent because it edits Justin's own Claude Code config.
   2. Done: MIT LICENSE added (2026-12-14).
-  3. Done: `v0.1.0` tagged 2026-12-14; the tag push runs `.github/workflows/release.yml` and publishes `ghcr.io/justin-harvey/zgres`. Check the GHCR package visibility after the first push (new packages default to private).
+  3. Done: `v0.1.0` tagged 2026-12-14 (commit `9e843b0`). The release workflow passed (gates, then a multi-arch image): `ghcr.io/justin-harvey/zgres:0.1.0` (also `0.1` and `latest`), anonymously pullable, labelled MIT.
 - **M7 (after M6 closes):** V2 topology (BUILD-PLAN.md M7).
 
 ## Resuming in a new session
