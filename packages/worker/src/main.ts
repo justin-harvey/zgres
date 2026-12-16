@@ -11,7 +11,12 @@
  * ZG_TEACHER_LOCAL_MODEL). `--once` runs a single pass.
  */
 import { embedderFromEnv, teachersFromEnv } from "@zgres/llm";
-import { PostgresIdempotencyStore, runSmeCompaction } from "@zgres/sme";
+import {
+  ClickUpAdapter,
+  PostgresIdempotencyStore,
+  pollClickUpDocs,
+  runSmeCompaction,
+} from "@zgres/sme";
 import { applyPendingTouches, poolTx, retryDueIngestJobs, runSleepPass } from "@zgres/store";
 import pg from "pg";
 
@@ -25,6 +30,19 @@ const deps = {
 const interval = Number(process.env.ZG_WORKER_INTERVAL_MS ?? 5000);
 const sleepInterval = Number(process.env.ZG_SLEEP_INTERVAL_MIN ?? 240);
 const smeEnabled = process.env.ZG_SME_ENABLED === "true";
+const clickupSyncIntervalMin = Number(process.env.ZG_CLICKUP_SYNC_INTERVAL_MIN ?? 20);
+const clickupWorkspaceId = process.env.ZG_CLICKUP_WORKSPACE_ID || undefined;
+const clickupTenantId = process.env.ZG_SME_TENANT_ID || undefined;
+const clickupAdapter =
+  smeEnabled && process.env.ZG_CLICKUP_API_TOKEN
+    ? new ClickUpAdapter({
+        webhookSecret: process.env.ZG_CLICKUP_WEBHOOK_SECRET ?? "",
+        apiToken: process.env.ZG_CLICKUP_API_TOKEN,
+        workspaceId: clickupWorkspaceId,
+        tenantId: clickupTenantId,
+      })
+    : undefined;
+let lastClickupSyncAtMs = 0;
 const idempotencyStore = new PostgresIdempotencyStore();
 const teachers = teachersFromEnv();
 console.log(
@@ -65,13 +83,16 @@ do {
         if (smeEnabled && r.status === "completed") {
           try {
             const compaction = await runSmeCompaction(
-              { tx: deps.tx, teacher: teachers.api ?? teachers.local },
+              { tx: deps.tx, teacher: teachers.api ?? teachers.local, clickupAdapter },
               {
                 tenant: r.tenant,
                 actor: "worker:sme_compaction",
                 role: process.env.ZG_DB_ROLE || undefined,
               },
-              { sleepRunId: r.run_id },
+              {
+                sleepRunId: r.run_id,
+                postDriftComments: process.env.ZG_CLICKUP_POST_DRIFT_COMMENTS === "true",
+              },
             );
             await deps.tx(
               {
@@ -95,6 +116,29 @@ do {
       }
     } catch (err) {
       console.error(JSON.stringify({ job: "sleep", error: (err as Error).message }));
+    }
+  }
+  if (
+    clickupAdapter &&
+    clickupWorkspaceId &&
+    clickupTenantId &&
+    clickupSyncIntervalMin > 0 &&
+    Date.now() - lastClickupSyncAtMs >= clickupSyncIntervalMin * 60_000
+  ) {
+    lastClickupSyncAtMs = Date.now();
+    try {
+      const synced = await pollClickUpDocs(
+        { tx: deps.tx, embedder: deps.embedder, adapter: clickupAdapter },
+        {
+          tenant: clickupTenantId,
+          actor: "worker:clickup_doc_sync",
+          role: process.env.ZG_DB_ROLE || undefined,
+        },
+        { workspaceId: clickupWorkspaceId },
+      );
+      console.log(JSON.stringify({ job: "clickup_doc_sync", ...synced }));
+    } catch (err) {
+      console.error(JSON.stringify({ job: "clickup_doc_sync", error: (err as Error).message }));
     }
   }
   if (!once && !stopping) await new Promise((r) => setTimeout(r, interval));

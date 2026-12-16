@@ -196,9 +196,25 @@ export async function persistPassiveEvent(
   extractedTags: readonly string[],
 ): Promise<IngestResult> {
   const explicitPriority = normalizeExplicitPriority(event.artifact_context);
+  const artifactType = event.artifact_context?.artifact_type ?? null;
   const sourceUri = event.artifact_context
     ? `${event.platform}://${event.artifact_context.artifact_type}/${event.artifact_context.external_id}`
     : `${event.platform}://${event.channel_id}/${event.event_id}`;
+  // For ticket comments, scope external_ref_id per event so multiple founder
+  // comments on the same ticket do not collide on idx_atomic_notes_tenant_external_ref.
+  const externalRefId = event.artifact_context
+    ? artifactType === "ticket"
+      ? `${event.platform}:ticket:${event.artifact_context.external_id}:${event.event_id}`
+      : event.artifact_context.external_id
+    : null;
+  const artifactMeta = event.artifact_context
+    ? {
+        artifact_type: event.artifact_context.artifact_type,
+        external_id: event.artifact_context.external_id,
+        list_or_folder: event.artifact_context.list_or_folder,
+        custom_fields: event.artifact_context.custom_fields ?? {},
+      }
+    : null;
 
   const result = await ingestNote(deps, ctx, {
     content: event.text,
@@ -215,16 +231,23 @@ export async function persistPassiveEvent(
               external_ref_id = coalesce(external_ref_id, $4),
               content_hash = coalesce(content_hash, $5),
               created_by_role = coalesce(created_by_role, $6),
-              explicit_priority = coalesce(explicit_priority, $7)
+              explicit_priority = coalesce(explicit_priority, $7),
+              artifact_type = coalesce(artifact_type, $8),
+              metadata = CASE
+                WHEN $9::jsonb IS NOT NULL THEN coalesce(metadata, '{}'::jsonb) || $9::jsonb
+                ELSE metadata
+              END
         WHERE id = $1`,
       [
         result.note_id,
         deriveTitle(event.text),
         event.event_id,
-        event.artifact_context?.external_id ?? null,
+        externalRefId,
         event.artifact_context?.content_hash ?? null,
         event.resolved_role,
         explicitPriority,
+        artifactType,
+        artifactMeta ? JSON.stringify(artifactMeta) : null,
       ],
     );
 
@@ -375,4 +398,50 @@ export async function getMemoryGraph(
   }));
 
   return { nodes, edges, rings };
+}
+
+export interface WorkflowFrictionEventInput {
+  platform: SmePlatform;
+  externalRefId: string;
+  frictionType: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface WorkflowFrictionEventRecord {
+  id: string;
+  platform: SmePlatform;
+  external_ref_id: string;
+  friction_type: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+/** Logs a workflow friction event (e.g. ClickUp Review -> Rework loop, doc 06 §9.1). */
+export async function recordWorkflowFrictionEvent(
+  db: Db,
+  input: WorkflowFrictionEventInput,
+): Promise<WorkflowFrictionEventRecord> {
+  const { rows } = await db.query<{
+    id: string;
+    platform: SmePlatform;
+    external_ref_id: string;
+    friction_type: string;
+    metadata: Record<string, unknown>;
+    created_at: Date;
+  }>(
+    `INSERT INTO workflow_friction_events (platform, external_ref_id, friction_type, metadata)
+     VALUES ($1, $2, $3, $4::jsonb)
+     RETURNING id, platform, external_ref_id, friction_type, metadata, created_at`,
+    [input.platform, input.externalRefId, input.frictionType, JSON.stringify(input.metadata ?? {})],
+  );
+  const row = rows[0];
+  if (!row) throw new Error("Failed to insert workflow_friction_events row");
+  return {
+    id: row.id,
+    platform: row.platform,
+    external_ref_id: row.external_ref_id,
+    friction_type: row.friction_type,
+    metadata: row.metadata,
+    created_at: row.created_at.toISOString(),
+  };
 }

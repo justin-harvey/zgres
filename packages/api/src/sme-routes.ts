@@ -6,12 +6,14 @@
  * SME-3: GET/POST/DELETE /api/v1/identities, POST /api/v1/webhooks/{discord,slack,twilio,email}
  * SME-4: GET /api/v1/wiki, GET /api/v1/wiki/:slug, GET /api/v1/compaction/latest,
  *        POST /api/v1/compaction/run, GET /api/v1/metrics/deflection
+ * SME-5: POST /api/v1/webhooks/clickup, POST /api/v1/artifacts/clickup/sync-docs
  */
 import type { Teacher } from "@zgres/llm";
 import {
   type AdapterHttpRequest,
   type AdapterRegistry,
   ChannelEvent,
+  ClickUpAdapter,
   DEFLECTION_TIMEFRAMES,
   type DeflectionTimeframe,
   DISCORD_INTERACTION_TYPE,
@@ -35,6 +37,7 @@ import {
   listIdentities,
   listWikiDocuments,
   parseSlackInboundBody,
+  pollClickUpDocs,
   resolveEscalation,
   runSmeCompaction,
   SimulatorAdapter,
@@ -43,6 +46,7 @@ import {
   SME_ROLES,
   type SmePlatform,
   type SmeRingTier,
+  syncClickUpDocPage,
   upsertIdentity,
 } from "@zgres/sme";
 import { UUID_RE } from "@zgres/store";
@@ -122,7 +126,25 @@ const CompactionRunBodySchema = z.strictObject({
   force_full: z.boolean().default(false),
   lookback_hours: z.number().int().min(1).max(8760).optional(),
   decay_days: z.number().int().min(1).max(3650).optional(),
+  post_drift_comments: z.boolean().default(false),
 });
+
+const ClickUpDocSyncBodySchema = z.union([
+  z.strictObject({
+    workspace_id: z.string().trim().min(1).max(128),
+  }),
+  z.strictObject({
+    doc_id: z.string().trim().min(1).max(128),
+    page_id: z.string().trim().min(1).max(128),
+    doc_name: z.string().trim().min(1).max(255),
+    page_name: z.string().trim().min(1).max(255).optional(),
+    list_or_folder: z.string().trim().min(1).max(255).optional(),
+    markdown: z.string().max(200_000),
+    date_updated_ms: z.number().int().nonnegative().optional(),
+    priority: z.string().max(64).nullable().optional(),
+    severity: z.string().max(64).nullable().optional(),
+  }),
+]);
 
 const DeflectionMetricsQuerySchema = z.strictObject({
   tenant_id: z.string().uuid().optional(),
@@ -512,13 +534,16 @@ export function registerSmeRoutes(
     }
 
     try {
+      const clickupAdapter =
+        adapters.clickup instanceof ClickUpAdapter ? adapters.clickup : undefined;
       const run = await runSmeCompaction(
-        { tx: deps.tx, teacher: opts.teacher },
+        { tx: deps.tx, teacher: opts.teacher, clickupAdapter },
         { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole },
         {
           forceFull: parsed.data.force_full,
           lookbackHours: parsed.data.lookback_hours,
           decayDays: parsed.data.decay_days,
+          postDriftComments: parsed.data.post_drift_comments,
         },
       );
       return reply.code(200).send({
@@ -529,6 +554,53 @@ export function registerSmeRoutes(
     } catch (err) {
       req.log.error({ err }, "sme compaction run failed");
       return reply.code(503).send({ error: "sme_compaction_unavailable" });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // ClickUp Scheduled Doc Diff Sync trigger (SME-5, doc 06 §9.1)
+  // -------------------------------------------------------------------------
+
+  app.post("/api/v1/artifacts/clickup/sync-docs", async (req, reply) => {
+    const caller = deps.authenticate(req.headers.authorization);
+    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+
+    const parsed = ClickUpDocSyncBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: "invalid_request",
+        issues: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+      });
+    }
+
+    const ctx = { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole };
+    try {
+      if ("workspace_id" in parsed.data) {
+        const adapter = adapters.clickup;
+        if (!(adapter instanceof ClickUpAdapter)) {
+          return reply.code(404).send({ error: "adapter_not_configured" });
+        }
+        const poll = await pollClickUpDocs({ tx: deps.tx, embedder: deps.embedder, adapter }, ctx, {
+          workspaceId: parsed.data.workspace_id,
+        });
+        return reply.code(200).send(poll);
+      }
+
+      const result = await syncClickUpDocPage({ tx: deps.tx, embedder: deps.embedder }, ctx, {
+        docId: parsed.data.doc_id,
+        pageId: parsed.data.page_id,
+        docName: parsed.data.doc_name,
+        pageName: parsed.data.page_name,
+        listOrFolder: parsed.data.list_or_folder,
+        markdown: parsed.data.markdown,
+        dateUpdatedMs: parsed.data.date_updated_ms,
+        priority: parsed.data.priority,
+        severity: parsed.data.severity,
+      });
+      return reply.code(200).send(result);
+    } catch (err) {
+      req.log.error({ err }, "clickup doc sync failed");
+      return reply.code(503).send({ error: "sme_clickup_sync_unavailable" });
     }
   });
 
@@ -783,6 +855,36 @@ export function registerSmeRoutes(
         return reply.code(result.status === "accepted_async" ? 202 : 200).send(result);
       } catch (err) {
         req.log.error({ err }, "email webhook processing failed");
+        return reply.code(503).send({ error: "sme_webhook_unavailable" });
+      }
+    });
+
+    webhookApp.post("/api/v1/webhooks/clickup", async (req, reply) => {
+      const adapter = adapters.clickup;
+      if (!adapter) return reply.code(404).send({ error: "adapter_not_configured" });
+
+      const adapterReq = toAdapterRequest(req);
+      const valid = await adapter.verifySignature(adapterReq);
+      if (!valid) return reply.code(401).send({ error: "invalid_signature" });
+
+      let event: ChannelEvent;
+      try {
+        event = await adapter.normalizeInbound(adapterReq);
+      } catch (err) {
+        if (err instanceof z.ZodError) {
+          return reply.code(400).send({
+            error: "invalid_request",
+            issues: err.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+          });
+        }
+        return reply.code(400).send({ error: "invalid_request" });
+      }
+
+      try {
+        const result = await runWebhookEvent(req, adapter, event);
+        return reply.code(result.status === "accepted_async" ? 202 : 200).send(result);
+      } catch (err) {
+        req.log.error({ err }, "clickup webhook processing failed");
         return reply.code(503).send({ error: "sme_webhook_unavailable" });
       }
     });

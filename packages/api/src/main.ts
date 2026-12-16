@@ -8,7 +8,13 @@
  * HOST, PORT.
  */
 import { chatFromEnv, embedderFromEnv } from "@zgres/llm";
-import { type AdapterRegistry, DiscordAdapter, SlackAdapter, TwilioAdapter } from "@zgres/sme";
+import {
+  type AdapterRegistry,
+  ClickUpAdapter,
+  DiscordAdapter,
+  SlackAdapter,
+  TwilioAdapter,
+} from "@zgres/sme";
 import { poolTx } from "@zgres/store";
 import pg from "pg";
 import { bearerAuth, buildServer, parseApiKeys } from "./server.ts";
@@ -43,6 +49,14 @@ function smeAdaptersFromEnv(): AdapterRegistry {
       tenantId: defaultTenant,
       webhookUrl: process.env.ZG_TWILIO_WEBHOOK_URL || undefined,
       approvalBaseUrl: process.env.ZG_SME_APPROVAL_BASE_URL || undefined,
+    });
+  }
+  if (process.env.ZG_CLICKUP_WEBHOOK_SECRET && process.env.ZG_CLICKUP_API_TOKEN) {
+    adapters.clickup = new ClickUpAdapter({
+      webhookSecret: process.env.ZG_CLICKUP_WEBHOOK_SECRET,
+      apiToken: process.env.ZG_CLICKUP_API_TOKEN,
+      workspaceId: process.env.ZG_CLICKUP_WORKSPACE_ID || undefined,
+      tenantId: defaultTenant,
     });
   }
   return adapters;

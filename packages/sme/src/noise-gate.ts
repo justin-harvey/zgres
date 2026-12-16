@@ -110,6 +110,29 @@ export function evaluatePassiveMessage(event: ChannelEvent): PassiveGateResult {
       .slice(0, 48);
     if (folderTag) tags.add(`folder:${folderTag}`);
   }
+  if (event.artifact_context?.artifact_type) {
+    tags.add(`artifact:${event.artifact_context.artifact_type}`);
+  }
+  if (event.artifact_context?.custom_fields) {
+    for (const [rawKey, rawVal] of Object.entries(event.artifact_context.custom_fields)) {
+      if (typeof rawVal !== "string" && typeof rawVal !== "number" && typeof rawVal !== "boolean") {
+        continue;
+      }
+      const key = rawKey
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 24);
+      const val = String(rawVal)
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 24);
+      if (key && val) tags.add(`cf:${key}:${val}`);
+    }
+  }
   if (explicitPriority !== null && explicitPriority >= 3) {
     tags.add(explicitPriority === 4 ? "priority:urgent" : "priority:high");
   }

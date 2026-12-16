@@ -13,6 +13,7 @@ import { buildServer, type Caller } from "@zgres/api";
 import { type ChatModel, StubChat, StubEmbedder, toVectorLiteral } from "@zgres/llm";
 import {
   type ChannelOutboundAction,
+  ClickUpAdapter,
   DiscordAdapter,
   HOLDING_REPLY_TEXT,
   type IChannelAdapter,
@@ -1316,3 +1317,554 @@ describe(
       }));
   },
 );
+
+describe("SME-5 ClickUp adapter, in-place Doc diff sync, preflight & SOP drift", { skip }, () => {
+  const clickupSecret = "cu-webhook-secret-e2e";
+  const signClickUp = (raw: string) =>
+    createHmac("sha256", clickupSecret).update(raw).digest("hex");
+
+  it("updates edited ClickUp Doc headings in place with zero duplicates and preserved memory_edges", () =>
+    inTx(async (s) => {
+      const embedder = new StubEmbedder();
+      const docApiCalls: string[] = [];
+      const mockFetch: typeof fetch = async (input) => {
+        const url = String(input);
+        docApiCalls.push(url);
+        if (url.endsWith("/v3/workspaces/ws-e2e/docs")) {
+          return new Response(
+            JSON.stringify({
+              docs: [
+                {
+                  id: "doc-pol",
+                  name: "Finance SOP",
+                  date_updated: 2000,
+                  parent: { name: "Finance" },
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/v3/workspaces/ws-e2e/docs/doc-pol/pages")) {
+          return new Response(
+            JSON.stringify([
+              {
+                id: "pg-1",
+                name: "Refunds",
+                content:
+                  "# Refund Policy\nRefunds up to $500 are self-serve.\n\n## Escalations\nEscalate disputes over $1000.",
+                date_updated: 2000,
+              },
+            ]),
+            { status: 200 },
+          );
+        }
+        return new Response("not found", { status: 404 });
+      };
+
+      const clickup = new ClickUpAdapter({
+        webhookSecret: clickupSecret,
+        apiToken: "pk_e2e",
+        workspaceId: "ws-e2e",
+        tenantId: TENANT_A,
+        fetch: mockFetch,
+      });
+
+      const app = buildServer({
+        tx: savepointTx(s.client),
+        embedder,
+        chat: new StubChat(),
+        dbRole: "zg_api",
+        authenticate: makeAuth({ tokA: { tenant: TENANT_A, actor: "founder_a" } }),
+        sme: { enabled: true, adapters: { clickup } },
+      });
+
+      // 1. Poll ClickUp Docs API via workspace_id -> inserts 2 sections + advances watermark
+      const poll1 = await app.inject({
+        method: "POST",
+        url: "/api/v1/artifacts/clickup/sync-docs",
+        headers: { authorization: "Bearer tokA" },
+        payload: { workspace_id: "ws-e2e" },
+      });
+      assert.equal(poll1.statusCode, 200);
+      assert.equal(poll1.json().inserted, 2);
+      assert.equal(poll1.json().watermark_ms, 2000);
+
+      // Re-polling with no newer date_updated checks 0 docs
+      const poll2 = await app.inject({
+        method: "POST",
+        url: "/api/v1/artifacts/clickup/sync-docs",
+        headers: { authorization: "Bearer tokA" },
+        payload: { workspace_id: "ws-e2e" },
+      });
+      assert.equal(poll2.statusCode, 200);
+      assert.equal(poll2.json().docs_checked, 0);
+
+      // Attach both an incoming and outgoing memory_edge to the Refund Policy section
+      await s.as("zg_api", TENANT_A);
+      const sec1 = await s.one<{ id: string }>(
+        `SELECT id FROM atomic_notes
+          WHERE external_ref_id = 'clickup:doc:doc-pol:pg-1#refund-policy'
+            AND status = 'active'`,
+      );
+      const neighbor = await s.one<{ id: string }>(
+        `INSERT INTO atomic_notes (content, title, ring)
+         VALUES ('Chargeback handling links to Refund Policy.', 'Chargeback Note', 'connective')
+         RETURNING id`,
+      );
+      await s.q(
+        `INSERT INTO memory_edges (source_note_id, target_note_id, relation_type, hebbian_weight)
+         VALUES ($1::uuid, $2::uuid, 'supports', 0.88), ($2::uuid, $1::uuid, 'extends', 0.77)`,
+        [neighbor.id, sec1.id],
+      );
+
+      // 2. Sync unchanged markdown -> 0 inserts, 0 updates, 2 unchanged
+      const unchangedRes = await app.inject({
+        method: "POST",
+        url: "/api/v1/artifacts/clickup/sync-docs",
+        headers: { authorization: "Bearer tokA" },
+        payload: {
+          doc_id: "doc-pol",
+          page_id: "pg-1",
+          doc_name: "Finance SOP",
+          page_name: "Refunds",
+          list_or_folder: "Finance",
+          markdown:
+            "# Refund Policy\nRefunds up to $500 are self-serve.\n\n## Escalations\nEscalate disputes over $1000.",
+        },
+      });
+      assert.equal(unchangedRes.statusCode, 200);
+      assert.equal(unchangedRes.json().unchanged, 2);
+      assert.equal(unchangedRes.json().updated, 0);
+
+      // 3. Edit heading #1 only -> 1 updated, 1 unchanged; zero duplicate active nodes; edges preserved
+      const editedRes = await app.inject({
+        method: "POST",
+        url: "/api/v1/artifacts/clickup/sync-docs",
+        headers: { authorization: "Bearer tokA" },
+        payload: {
+          doc_id: "doc-pol",
+          page_id: "pg-1",
+          doc_name: "Finance SOP",
+          page_name: "Refunds",
+          list_or_folder: "Finance",
+          markdown:
+            "# Refund Policy\nRefunds up to $750 are self-serve with receipt.\n\n## Escalations\nEscalate disputes over $1000.",
+        },
+      });
+      assert.equal(editedRes.statusCode, 200);
+      const editBody = editedRes.json();
+      assert.equal(editBody.updated, 1);
+      assert.equal(editBody.unchanged, 1);
+
+      await s.as("zg_api", TENANT_A);
+      const activeRows = await s.q<{ id: string; content: string }>(
+        `SELECT id, content FROM atomic_notes
+          WHERE external_ref_id = 'clickup:doc:doc-pol:pg-1#refund-policy'
+            AND status = 'active'`,
+      );
+      assert.equal(activeRows.rowCount, 1, "must have exactly one active node per Doc section");
+      const newSec1 = activeRows.rows[0] as { id: string; content: string };
+      assert.notEqual(newSec1.id, sec1.id);
+      assert.match(newSec1.content, /\$750/);
+
+      const priorRow = await s.one<{ status: string }>(
+        "SELECT status FROM atomic_notes WHERE id = $1",
+        [sec1.id],
+      );
+      assert.equal(priorRow.status, "superseded");
+
+      // Verify superseded_by edge AND carried-forward incoming + outgoing edges
+      const supersededEdge = await s.q(
+        `SELECT 1 FROM memory_edges
+          WHERE source_note_id = $1 AND target_note_id = $2 AND relation_type = 'superseded_by'`,
+        [sec1.id, newSec1.id],
+      );
+      assert.equal(supersededEdge.rowCount, 1);
+
+      const carriedIn = await s.q(
+        `SELECT 1 FROM memory_edges
+          WHERE source_note_id = $1 AND target_note_id = $2 AND relation_type = 'supports'`,
+        [neighbor.id, newSec1.id],
+      );
+      const carriedOut = await s.q(
+        `SELECT 1 FROM memory_edges
+          WHERE source_note_id = $1 AND target_note_id = $2 AND relation_type = 'extends'`,
+        [newSec1.id, neighbor.id],
+      );
+      assert.equal(carriedIn.rowCount, 1, "incoming edge must survive Doc revision");
+      assert.equal(carriedOut.rowCount, 1, "outgoing edge must survive Doc revision");
+
+      await app.close();
+    }));
+
+  it("runs <1.5s zero-prompt preflight on Needs Founder and cross-channel Slack unblock synced back to ClickUp", () =>
+    inTx(async (s) => {
+      const embedder = new StubEmbedder();
+      const slackSecret = "slack-secret-cu-e2e";
+      const nowSec = Math.floor(Date.now() / 1000);
+      const signSlack = (raw: string) =>
+        `v0=${createHmac("sha256", slackSecret).update(`v0:${nowSec}:${raw}`).digest("hex")}`;
+
+      const clickupComments: { taskId: string; text: string }[] = [];
+      const slackPosts: { channel: string; text: string }[] = [];
+
+      const clickup = new ClickUpAdapter({
+        webhookSecret: clickupSecret,
+        apiToken: "pk_e2e",
+        tenantId: TENANT_A,
+        fetch: async (input, init) => {
+          const url = String(input);
+          const match = /\/v2\/task\/([^/]+)\/comment/.exec(url);
+          const body = JSON.parse(String(init?.body ?? "{}")) as { comment_text: string };
+          if (match?.[1]) {
+            clickupComments.push({ taskId: match[1], text: body.comment_text });
+          }
+          return new Response(JSON.stringify({ id: `cu-cmt-${clickupComments.length}` }), {
+            status: 200,
+          });
+        },
+      });
+
+      const slack = new SlackAdapter({
+        signingSecret: slackSecret,
+        botToken: "xoxb-e2e",
+        tenantId: TENANT_A,
+        now: () => nowSec,
+        fetch: async (input, init) => {
+          const url = String(input);
+          const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+          if (url.endsWith("/conversations.open")) {
+            return new Response(JSON.stringify({ ok: true, channel: { id: "D_FOUNDER_CU" } }), {
+              status: 200,
+            });
+          }
+          if (url.endsWith("/chat.postMessage")) {
+            slackPosts.push({ channel: String(body.channel), text: String(body.text ?? "") });
+            return new Response(JSON.stringify({ ok: true, ts: "1700000.1" }), { status: 200 });
+          }
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        },
+      });
+
+      // Configure tenant founder preferred channel = slack, seed founder identity and one locked core rule
+      await s.as("zg_admin", TENANT_A, true);
+      await s.q(
+        `INSERT INTO tenants (id, name, founder_preferred_channel)
+         VALUES ($1, 'ClickUp Co', 'slack')
+         ON CONFLICT (id) DO UPDATE SET founder_preferred_channel = 'slack'`,
+        [TENANT_A],
+      );
+      const t1Tag = await s.one<{ id: string }>(
+        "INSERT INTO tags (name, criticality_tier) VALUES ('sme:founder_rule', 1) RETURNING id",
+      );
+      const knownQuestion = "What is the standard enterprise invoice payment term for net billing?";
+      const [knownVec] = await embedder.embed([knownQuestion]);
+      const knownRule = await s.one<{ id: string }>(
+        `INSERT INTO atomic_notes (content, title, ring, embedding, human_verified, verified_by, verified_at)
+         VALUES ($1, 'Enterprise Net Terms', 'core', $2::vector, true, 'founder:f1', now())
+         RETURNING id`,
+        [
+          `${knownQuestion} Standard enterprise invoice payment term is Net 30.`,
+          toVectorLiteral(knownVec as number[]),
+        ],
+      );
+      await s.q("INSERT INTO note_tags (note_id, tag_id) VALUES ($1, $2)", [
+        knownRule.id,
+        t1Tag.id,
+      ]);
+
+      await s.as("zg_api", TENANT_A);
+      await s.q(
+        `INSERT INTO identities (internal_user_id, role, platform, platform_user_id)
+         VALUES ('usr_founder', 'founder', 'slack', 'U_FOUNDER_SL'),
+                ('usr_emp', 'employee', 'clickup', '4001')`,
+      );
+
+      const app = buildServer({
+        tx: savepointTx(s.client),
+        embedder,
+        chat: new StubChat(),
+        dbRole: "zg_api",
+        authenticate: makeAuth({ tokA: { tenant: TENANT_A, actor: "usr_founder" } }),
+        sme: { enabled: true, adapters: { clickup, slack } },
+      });
+
+      // Case A: Known core rule -> zero-prompt preflight posts cited comment in <1.5 s
+      const knownPayload = JSON.stringify({
+        event: "taskStatusUpdated",
+        task_id: "cu-known-1",
+        task: {
+          id: "cu-known-1",
+          name: knownQuestion,
+          list: { name: "Billing" },
+          priority: { priority: "high" },
+        },
+        history_items: [
+          {
+            id: "h-known-1",
+            field: "status",
+            before: { status: "open" },
+            after: { status: "Needs Founder" },
+            user: { id: 4001 },
+          },
+        ],
+      });
+      const t0 = Date.now();
+      const preflightRes = await app.inject({
+        method: "POST",
+        url: "/api/v1/webhooks/clickup",
+        headers: {
+          "content-type": "application/json",
+          "x-signature": signClickUp(knownPayload),
+        },
+        payload: knownPayload,
+      });
+      const elapsedMs = Date.now() - t0;
+      assert.equal(preflightRes.statusCode, 200);
+      assert.equal(preflightRes.json().status, "processed");
+      assert.ok(elapsedMs < 1500, `preflight exceeded 1.5s SLA (${elapsedMs}ms)`);
+      assert.equal(clickupComments.length, 1);
+      assert.equal(clickupComments[0]?.taskId, "cu-known-1");
+      assert.match(clickupComments[0]?.text ?? "", /Enterprise Net Terms/);
+
+      // Case B: Missing policy -> escalates to Slack DM -> founder approves -> synced back to ClickUp
+      const unknownPayload = JSON.stringify({
+        event: "taskStatusUpdated",
+        task_id: "cu-esc-2",
+        task: {
+          id: "cu-esc-2",
+          name: "Quantum hardware leasing exemption for beta pilot",
+          list: { name: "Hardware Ops" },
+          priority: { priority: "urgent" },
+        },
+        history_items: [
+          {
+            id: "h-esc-2",
+            field: "status",
+            before: { status: "in progress" },
+            after: { status: "Needs Founder" },
+            user: { id: 4001 },
+          },
+        ],
+      });
+      const escRes = await app.inject({
+        method: "POST",
+        url: "/api/v1/webhooks/clickup",
+        headers: {
+          "content-type": "application/json",
+          "x-signature": signClickUp(unknownPayload),
+        },
+        payload: unknownPayload,
+      });
+      assert.equal(escRes.statusCode, 200);
+      const escId = escRes.json().escalation_id as string;
+      assert.ok(escId);
+      assert.equal(slackPosts.length, 1, "Slack DM approval card must be dispatched");
+      assert.equal(clickupComments.length, 2, "ClickUp holding comment must be posted");
+      assert.equal(clickupComments[1]?.taskId, "cu-esc-2");
+
+      // Founder approves on Slack -> ruling locked in core & synced back to ClickUp ticket thread
+      const slackCallbackPayload = JSON.stringify({
+        type: "block_actions",
+        trigger_id: "trig-cu-1",
+        user: { id: "U_FOUNDER_SL" },
+        channel: { id: "D_FOUNDER_CU" },
+        actions: [{ action_id: `sme:approve:${escId}` }],
+        state: {
+          values: {
+            ruling_block: {
+              ruling_input: {
+                value: "Beta pilot hardware leases require a signed hardware return addendum.",
+              },
+            },
+          },
+        },
+      });
+      const slackRaw = new URLSearchParams({ payload: slackCallbackPayload }).toString();
+      const approveRes = await app.inject({
+        method: "POST",
+        url: "/api/v1/webhooks/slack",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "x-slack-request-timestamp": String(nowSec),
+          "x-slack-signature": signSlack(slackRaw),
+        },
+        payload: slackRaw,
+      });
+      assert.equal(approveRes.statusCode, 200);
+      assert.ok(approveRes.json().locked_node_id);
+      assert.equal(clickupComments.length, 3, "approved ruling must sync back to ClickUp ticket");
+      assert.equal(clickupComments[2]?.taskId, "cu-esc-2");
+      assert.match(clickupComments[2]?.text ?? "", /signed hardware return addendum/);
+
+      await app.close();
+    }));
+
+  it("detects ClickUp ticket-vs-doc SOP drift and surfaces Review->Rework friction in Flow D compaction", () =>
+    inTx(async (s) => {
+      const embedder = new StubEmbedder();
+      const inlineDocComments: { docId: string; pageId: string; text: string }[] = [];
+
+      const clickup = new ClickUpAdapter({
+        webhookSecret: clickupSecret,
+        apiToken: "pk_e2e",
+        workspaceId: "ws-drift",
+        tenantId: TENANT_A,
+        fetch: async (input, init) => {
+          const url = String(input);
+          const match = /\/docs\/([^/]+)\/pages\/([^/]+)\/comments/.exec(url);
+          if (match?.[1] && match?.[2]) {
+            const body = JSON.parse(String(init?.body ?? "{}")) as { comment_text: string };
+            inlineDocComments.push({
+              docId: match[1],
+              pageId: match[2],
+              text: body.comment_text,
+            });
+            return new Response(JSON.stringify({ id: "doc-cmt-drift-1" }), { status: 200 });
+          }
+          return new Response(JSON.stringify({ id: "ok" }), { status: 200 });
+        },
+      });
+
+      await s.as("zg_api", TENANT_A);
+      await s.q(
+        `INSERT INTO identities (internal_user_id, role, platform, platform_user_id)
+         VALUES ('usr_founder', 'founder', 'clickup', '9001'),
+                ('usr_emp', 'employee', 'clickup', '9002')`,
+      );
+
+      const app = buildServer({
+        tx: savepointTx(s.client),
+        embedder,
+        chat: new StubChat(),
+        dbRole: "zg_api",
+        authenticate: makeAuth({ tokA: { tenant: TENANT_A, actor: "usr_founder" } }),
+        sme: { enabled: true, processPassiveInline: true, adapters: { clickup } },
+      });
+
+      // 1. Sync a ClickUp Doc policy section
+      const docRes = await app.inject({
+        method: "POST",
+        url: "/api/v1/artifacts/clickup/sync-docs",
+        headers: { authorization: "Bearer tokA" },
+        payload: {
+          doc_id: "doc-refunds",
+          page_id: "pg-main",
+          doc_name: "Refund Policy",
+          list_or_folder: "Finance",
+          markdown:
+            "# Refund Policy\nEnterprise refunds above $500 are allowed with support manager approval.",
+        },
+      });
+      assert.equal(docRes.statusCode, 200);
+      const docNoteId = docRes.json().sections[0].note_id as string;
+
+      // 2. Founder posts a contradicting ClickUp ticket comment (Flow A)
+      const commentPayload = JSON.stringify({
+        event: "taskCommentPosted",
+        task_id: "cu-drift-77",
+        task: {
+          id: "cu-drift-77",
+          name: "Enterprise refund exception",
+          folder: { name: "Finance" },
+          list: { name: "Refunds" },
+          priority: { priority: "urgent" },
+        },
+        history_items: [
+          {
+            id: "h-cmt-77",
+            user: { id: 9001 },
+            comment: {
+              id: "cmt-77",
+              text_content:
+                "Enterprise refunds above $500 are never allowed with support manager approval; founder sign-off is mandatory.",
+            },
+          },
+        ],
+      });
+      const cmtRes = await app.inject({
+        method: "POST",
+        url: "/api/v1/webhooks/clickup",
+        headers: {
+          "content-type": "application/json",
+          "x-signature": signClickUp(commentPayload),
+        },
+        payload: commentPayload,
+      });
+      assert.equal(cmtRes.statusCode, 200);
+      assert.equal(cmtRes.json().status, "processed");
+      const ticketNoteId = cmtRes.json().note_id as string;
+      assert.ok(ticketNoteId);
+
+      // 3. Employee moves a ticket Review -> Rework -> logged to workflow_friction_events
+      const reworkPayload = JSON.stringify({
+        event: "taskStatusUpdated",
+        task_id: "cu-rework-88",
+        task: { id: "cu-rework-88", name: "Checkout refactor", list: { name: "Engineering" } },
+        history_items: [
+          {
+            id: "h-rw-88",
+            field: "status",
+            before: { status: "In Review" },
+            after: { status: "Rework" },
+            user: { id: 9002 },
+          },
+        ],
+      });
+      const rwRes = await app.inject({
+        method: "POST",
+        url: "/api/v1/webhooks/clickup",
+        headers: {
+          "content-type": "application/json",
+          "x-signature": signClickUp(reworkPayload),
+        },
+        payload: reworkPayload,
+      });
+      assert.equal(rwRes.statusCode, 200);
+      assert.equal(rwRes.json().reason, "workflow_friction_logged");
+      assert.ok(rwRes.json().friction_event_id);
+
+      // 4. Run overnight Beauty Sleep compaction with post_drift_comments=true
+      const compRes = await app.inject({
+        method: "POST",
+        url: "/api/v1/compaction/run",
+        headers: { authorization: "Bearer tokA" },
+        payload: { force_full: true, post_drift_comments: true },
+      });
+      assert.equal(compRes.statusCode, 200);
+      const run = compRes.json().run;
+
+      // Verify contradicts edge was created between ticket comment & doc section
+      await s.as("zg_api", TENANT_A);
+      const driftEdge = await s.q(
+        `SELECT 1 FROM memory_edges
+          WHERE ((source_note_id = $1 AND target_note_id = $2)
+              OR (source_note_id = $2 AND target_note_id = $1))
+            AND relation_type = 'contradicts'`,
+        [ticketNoteId, docNoteId],
+      );
+      assert.equal(driftEdge.rowCount, 1, "SOP drift must create a contradicts edge");
+
+      // Verify stale_doc_sections + inline proposed-change comment + workflow_friction_bottlenecks
+      assert.equal(run.diff_summary.stale_doc_sections.length, 1);
+      assert.equal(run.diff_summary.stale_doc_sections[0].doc_note_id, docNoteId);
+      assert.equal(run.diff_summary.stale_doc_sections[0].ticket_note_id, ticketNoteId);
+      assert.equal(run.diff_summary.stale_doc_sections[0].inline_comment_posted, true);
+      assert.equal(inlineDocComments.length, 1);
+      assert.equal(inlineDocComments[0]?.docId, "doc-refunds");
+      assert.equal(inlineDocComments[0]?.pageId, "pg-main");
+
+      assert.equal(run.diff_summary.workflow_friction_bottlenecks.length, 1);
+      assert.equal(
+        run.diff_summary.workflow_friction_bottlenecks[0].external_ref_id,
+        "cu-rework-88",
+      );
+      assert.equal(
+        run.diff_summary.workflow_friction_bottlenecks[0].friction_type,
+        "review_rework_loop",
+      );
+
+      await app.close();
+    }));
+});

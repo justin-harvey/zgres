@@ -5,9 +5,11 @@
 import type { MemoryRing } from "@zgres/core";
 import type { SleepCandidate, Teacher } from "@zgres/llm";
 import type { Db, TxContext, TxRunner } from "@zgres/store";
+import type { ClickUpAdapter } from "./adapters/clickup.ts";
 import { ringToSmeTier, type SmePlatform, type SmeRingTier } from "./contracts.ts";
 
 export const DEFAULT_DEDUPE_DISTANCE = 0.33;
+export const DEFAULT_DRIFT_DISTANCE = 0.45;
 export const DEFAULT_LOOKBACK_HOURS = 24;
 export const DEFAULT_PREVALENCE_THRESHOLD = 3;
 export const DEFAULT_DECAY_DAYS = 30;
@@ -193,6 +195,8 @@ export interface SmeCompactionDeps {
   tx: TxRunner;
   /** Optional cross-family teacher (ADR-0002 / ADR-0003 D6). */
   teacher?: Teacher;
+  /** Optional ClickUp adapter for posting inline SOP drift comments (doc 06 §9.4). */
+  clickupAdapter?: ClickUpAdapter;
 }
 
 export interface SmeCompactionOptions {
@@ -200,8 +204,27 @@ export interface SmeCompactionOptions {
   forceFull?: boolean;
   lookbackHours?: number;
   dedupeDistance?: number;
+  driftDistance?: number;
   prevalenceThreshold?: number;
   decayDays?: number;
+  /** When true and `clickupAdapter` is provided, posts inline proposed-change comments on drifted ClickUp Docs. */
+  postDriftComments?: boolean;
+}
+
+export interface StaleDocSectionReport {
+  doc_note_id: string;
+  doc_external_ref_id: string | null;
+  doc_title: string;
+  ticket_note_id: string;
+  ticket_title: string;
+  inline_comment_posted: boolean;
+}
+
+export interface WorkflowFrictionBottleneck {
+  platform: SmePlatform;
+  external_ref_id: string;
+  friction_type: string;
+  occurrences: number;
 }
 
 export interface CompactionDiffSummary {
@@ -213,6 +236,8 @@ export interface CompactionDiffSummary {
   tags_normalized: number;
   wiki_slugs_updated: string[];
   tier1_promotion_candidates: { note_id: string; title: string; prevalence: number }[];
+  stale_doc_sections: StaleDocSectionReport[];
+  workflow_friction_bottlenecks: WorkflowFrictionBottleneck[];
 }
 
 export interface CompactionRunRecord {
@@ -257,28 +282,43 @@ export async function runSmeCompaction(
 ): Promise<CompactionRunRecord> {
   const lookbackHours = opts.lookbackHours ?? DEFAULT_LOOKBACK_HOURS;
   const dedupeDistance = opts.dedupeDistance ?? DEFAULT_DEDUPE_DISTANCE;
+  const driftDistance = opts.driftDistance ?? DEFAULT_DRIFT_DISTANCE;
   const prevalenceThreshold = opts.prevalenceThreshold ?? DEFAULT_PREVALENCE_THRESHOLD;
   const decayDays = opts.decayDays ?? DEFAULT_DECAY_DAYS;
   const startedAt = new Date();
 
-  // 1. Load 24h perimeter (exterior) candidates and existing active/core notes for contradiction checks.
-  const { perimeterNotes, authoritativeNotes } = await deps.tx(ctx, async (db) => {
-    const { rows: perimRows } = await db.query<{
-      id: string;
-      title: string | null;
-      summary: string | null;
-      content: string;
-      ring: MemoryRing;
-      effective_tier: number;
-      human_verified: boolean;
-      mention_count: number;
-      touch_count: number;
-      explicit_priority: number | null;
-      created_at: Date;
-      embedding_text: string;
-      tags: string[];
-    }>(
-      `SELECT n.id, n.title, n.summary, n.content, n.ring, n.effective_tier,
+  interface ArtifactDriftNote {
+    id: string;
+    title: string;
+    content: string;
+    ring: MemoryRing;
+    human_verified: boolean;
+    external_ref_id: string | null;
+    metadata: Record<string, unknown>;
+    created_at: Date;
+    embedding: number[];
+  }
+
+  // 1. Load 24h perimeter (exterior) candidates, authoritative notes, and ticket/doc artifacts for SOP drift.
+  const { perimeterNotes, authoritativeNotes, ticketNotes, docNotes } = await deps.tx(
+    ctx,
+    async (db) => {
+      const { rows: perimRows } = await db.query<{
+        id: string;
+        title: string | null;
+        summary: string | null;
+        content: string;
+        ring: MemoryRing;
+        effective_tier: number;
+        human_verified: boolean;
+        mention_count: number;
+        touch_count: number;
+        explicit_priority: number | null;
+        created_at: Date;
+        embedding_text: string;
+        tags: string[];
+      }>(
+        `SELECT n.id, n.title, n.summary, n.content, n.ring, n.effective_tier,
               n.human_verified, n.mention_count, n.touch_count, n.explicit_priority,
               n.created_at, n.embedding::text AS embedding_text,
               coalesce(array_agg(t.name) FILTER (WHERE t.name IS NOT NULL), '{}') AS tags
@@ -294,24 +334,24 @@ export async function runSmeCompaction(
           AND ($1::boolean OR n.created_at >= clock_timestamp() - make_interval(hours => $2))
         GROUP BY n.id
         ORDER BY n.created_at ASC, n.id ASC`,
-      [opts.forceFull ?? false, lookbackHours],
-    );
+        [opts.forceFull ?? false, lookbackHours],
+      );
 
-    const { rows: authRows } = await db.query<{
-      id: string;
-      title: string | null;
-      summary: string | null;
-      content: string;
-      ring: MemoryRing;
-      effective_tier: number;
-      human_verified: boolean;
-      mention_count: number;
-      touch_count: number;
-      explicit_priority: number | null;
-      created_at: Date;
-      embedding_text: string;
-    }>(
-      `SELECT id, title, summary, content, ring, effective_tier, human_verified,
+      const { rows: authRows } = await db.query<{
+        id: string;
+        title: string | null;
+        summary: string | null;
+        content: string;
+        ring: MemoryRing;
+        effective_tier: number;
+        human_verified: boolean;
+        mention_count: number;
+        touch_count: number;
+        explicit_priority: number | null;
+        created_at: Date;
+        embedding_text: string;
+      }>(
+        `SELECT id, title, summary, content, ring, effective_tier, human_verified,
               mention_count, touch_count, explicit_priority, created_at,
               embedding::text AS embedding_text
          FROM atomic_notes
@@ -320,30 +360,91 @@ export async function runSmeCompaction(
           AND ring IN ('core', 'connective')
           AND embedding IS NOT NULL
         ORDER BY created_at ASC`,
-    );
+      );
 
-    const toClusterable = (
-      r: (typeof perimRows)[number] | ((typeof authRows)[number] & { tags?: string[] }),
-    ): ClusterableNote => ({
-      id: r.id,
-      title: r.title ?? r.summary ?? deriveTitle(r.content),
-      content: r.content,
-      ring: r.ring,
-      effective_tier: r.effective_tier,
-      human_verified: r.human_verified,
-      mention_count: r.mention_count,
-      touch_count: r.touch_count,
-      explicit_priority: r.explicit_priority,
-      created_at: r.created_at,
-      embedding: parseVectorLiteral(r.embedding_text),
-      tags: "tags" in r && Array.isArray(r.tags) ? r.tags : [],
-    });
+      const toClusterable = (
+        r: (typeof perimRows)[number] | ((typeof authRows)[number] & { tags?: string[] }),
+      ): ClusterableNote => ({
+        id: r.id,
+        title: r.title ?? r.summary ?? deriveTitle(r.content),
+        content: r.content,
+        ring: r.ring,
+        effective_tier: r.effective_tier,
+        human_verified: r.human_verified,
+        mention_count: r.mention_count,
+        touch_count: r.touch_count,
+        explicit_priority: r.explicit_priority,
+        created_at: r.created_at,
+        embedding: parseVectorLiteral(r.embedding_text),
+        tags: "tags" in r && Array.isArray(r.tags) ? r.tags : [],
+      });
 
-    return {
-      perimeterNotes: perimRows.map(toClusterable),
-      authoritativeNotes: authRows.map((r) => toClusterable({ ...r, tags: [] })),
-    };
-  });
+      const { rows: ticketRows } = await db.query<{
+        id: string;
+        title: string | null;
+        summary: string | null;
+        content: string;
+        ring: MemoryRing;
+        human_verified: boolean;
+        external_ref_id: string | null;
+        metadata: Record<string, unknown> | null;
+        created_at: Date;
+        embedding_text: string;
+      }>(
+        `SELECT id, title, summary, content, ring, human_verified, external_ref_id,
+              metadata, created_at, embedding::text AS embedding_text
+         FROM atomic_notes
+        WHERE tenant_id = zg_current_tenant()
+          AND status = 'active'
+          AND artifact_type = 'ticket'
+          AND embedding IS NOT NULL
+          AND ($1::boolean OR created_at >= clock_timestamp() - make_interval(hours => $2))
+        ORDER BY created_at ASC`,
+        [opts.forceFull ?? false, lookbackHours],
+      );
+
+      const { rows: docRows } = await db.query<{
+        id: string;
+        title: string | null;
+        summary: string | null;
+        content: string;
+        ring: MemoryRing;
+        human_verified: boolean;
+        external_ref_id: string | null;
+        metadata: Record<string, unknown> | null;
+        created_at: Date;
+        embedding_text: string;
+      }>(
+        `SELECT id, title, summary, content, ring, human_verified, external_ref_id,
+              metadata, created_at, embedding::text AS embedding_text
+         FROM atomic_notes
+        WHERE tenant_id = zg_current_tenant()
+          AND status = 'active'
+          AND artifact_type = 'doc'
+          AND embedding IS NOT NULL
+        ORDER BY created_at ASC`,
+      );
+
+      const toArtifactDrift = (r: (typeof ticketRows)[number]): ArtifactDriftNote => ({
+        id: r.id,
+        title: r.title ?? r.summary ?? deriveTitle(r.content),
+        content: r.content,
+        ring: r.ring,
+        human_verified: r.human_verified,
+        external_ref_id: r.external_ref_id,
+        metadata: r.metadata ?? {},
+        created_at: r.created_at,
+        embedding: parseVectorLiteral(r.embedding_text),
+      });
+
+      return {
+        perimeterNotes: perimRows.map(toClusterable),
+        authoritativeNotes: authRows.map((r) => toClusterable({ ...r, tags: [] })),
+        ticketNotes: ticketRows.map(toArtifactDrift),
+        docNotes: docRows.map(toArtifactDrift),
+      };
+    },
+  );
 
   // 2. Cluster perimeter notes by <= 0.33 cosine distance.
   const clusters = clusterByCosineDistance(perimeterNotes, dedupeDistance);
@@ -436,6 +537,101 @@ export async function runSmeCompaction(
       if (dist <= dedupeDistance && detectDeterministicContradiction(perim.content, auth.content)) {
         addContradiction(perim.id, auth.id);
       }
+    }
+  }
+
+  // 2b. Overnight SOP Drift Detection (doc 06 §9.4): cross-compare ticket rulings
+  // against synced doc sections and flag contradictions.
+  const staleDocReports: StaleDocSectionReport[] = [];
+  const driftCandidatePairs: { ticket: ArtifactDriftNote; doc: ArtifactDriftNote; dist: number }[] =
+    [];
+  for (const ticket of ticketNotes) {
+    if (mergedLoserIds.has(ticket.id)) continue;
+    for (const doc of docNotes) {
+      if (ticket.id === doc.id) continue;
+      const dist = cosineDistance(ticket.embedding, doc.embedding);
+      if (dist <= driftDistance) {
+        driftCandidatePairs.push({ ticket, doc, dist });
+      }
+    }
+  }
+
+  if (driftCandidatePairs.length > 0) {
+    let teacherVerdictsByIdx: Map<number, { relation?: string }> | null = null;
+    if (deps.teacher) {
+      const driftCandidates: SleepCandidate[] = driftCandidatePairs.map((pair, idx) => ({
+        candidate_id: idx + 1,
+        job: "contradictions",
+        source: "knn",
+        similarity: Math.max(0, 1 - pair.dist),
+        note_a: {
+          id: pair.ticket.id,
+          text: pair.ticket.content,
+          created_at: pair.ticket.created_at.toISOString(),
+          confidence: 0.8,
+          human_verified: pair.ticket.human_verified,
+          ring: pair.ticket.ring,
+          tags: ["artifact:ticket"],
+        },
+        note_b: {
+          id: pair.doc.id,
+          text: pair.doc.content,
+          created_at: pair.doc.created_at.toISOString(),
+          confidence: 0.8,
+          human_verified: pair.doc.human_verified,
+          ring: pair.doc.ring,
+          tags: ["artifact:doc"],
+        },
+      }));
+      const verdicts = await deps.teacher.judge("contradictions", driftCandidates);
+      teacherVerdictsByIdx = new Map(
+        verdicts.map((v) => [v.candidate_id, "relation" in v ? { relation: v.relation } : {}]),
+      );
+    }
+
+    for (let i = 0; i < driftCandidatePairs.length; i++) {
+      const pair = driftCandidatePairs[i];
+      if (!pair) continue;
+      const tv = teacherVerdictsByIdx?.get(i + 1);
+      const isDrift =
+        tv?.relation === "contradiction" ||
+        (!tv?.relation && detectDeterministicContradiction(pair.ticket.content, pair.doc.content));
+      if (!isDrift) continue;
+
+      addContradiction(pair.ticket.id, pair.doc.id);
+
+      let inlineCommentPosted = false;
+      if (deps.clickupAdapter && opts.postDriftComments) {
+        const docId =
+          typeof pair.doc.metadata.clickup_doc_id === "string"
+            ? pair.doc.metadata.clickup_doc_id
+            : null;
+        const pageId =
+          typeof pair.doc.metadata.clickup_page_id === "string"
+            ? pair.doc.metadata.clickup_page_id
+            : null;
+        if (docId && pageId) {
+          try {
+            await deps.clickupAdapter.postDocInlineComment(
+              docId,
+              pageId,
+              `Proposed SOP update (detected by Zettel-Gres Beauty Sleep): Section "${pair.doc.title}" may be superseded by ticket ruling "${pair.ticket.title}":\n> ${pair.ticket.content}`,
+            );
+            inlineCommentPosted = true;
+          } catch {
+            // Best-effort inline comment; drift edge & diff_summary still persist.
+          }
+        }
+      }
+
+      staleDocReports.push({
+        doc_note_id: pair.doc.id,
+        doc_external_ref_id: pair.doc.external_ref_id,
+        doc_title: pair.doc.title,
+        ticket_note_id: pair.ticket.id,
+        ticket_title: pair.ticket.title,
+        inline_comment_posted: inlineCommentPosted,
+      });
     }
   }
 
@@ -667,6 +863,29 @@ export async function runSmeCompaction(
       wikiSlugsUpdated.push(slug);
     }
 
+    // 3g2. Surface workflow friction bottlenecks (e.g. Review -> Rework loops, doc 06 §9.1)
+    const { rows: frictionRows } = await db.query<{
+      platform: SmePlatform;
+      external_ref_id: string;
+      friction_type: string;
+      occurrences: string;
+    }>(
+      `SELECT platform, external_ref_id, friction_type, count(*)::text AS occurrences
+         FROM workflow_friction_events
+        WHERE tenant_id = zg_current_tenant()
+          AND ($1::boolean OR created_at >= clock_timestamp() - make_interval(hours => $2))
+        GROUP BY platform, external_ref_id, friction_type
+        ORDER BY count(*) DESC, external_ref_id ASC
+        LIMIT 25`,
+      [opts.forceFull ?? false, lookbackHours],
+    );
+    const frictionBottlenecks: WorkflowFrictionBottleneck[] = frictionRows.map((r) => ({
+      platform: r.platform,
+      external_ref_id: r.external_ref_id,
+      friction_type: r.friction_type,
+      occurrences: Number(r.occurrences),
+    }));
+
     // 3h. Write audit record to compaction_runs
     const diffSummary: CompactionDiffSummary = {
       clusters_processed: multiClusters.length,
@@ -677,6 +896,8 @@ export async function runSmeCompaction(
       tags_normalized: tagsNormalized,
       wiki_slugs_updated: wikiSlugsUpdated,
       tier1_promotion_candidates: tier1Candidates,
+      stale_doc_sections: staleDocReports,
+      workflow_friction_bottlenecks: frictionBottlenecks,
     };
 
     const { rows: runRows } = await db.query<{

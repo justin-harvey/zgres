@@ -19,6 +19,7 @@ import {
   type IdempotencyStore,
   PostgresIdempotencyStore,
   persistPassiveEvent,
+  recordWorkflowFrictionEvent,
   resolveIdentity,
 } from "./store.ts";
 
@@ -51,6 +52,7 @@ export interface IngestEventResult {
   reason?: string;
   note_id?: string;
   queue_id?: number;
+  friction_event_id?: string;
   escalation_id?: string;
   locked_node_id?: string | null;
   response_action?: ChannelOutboundAction;
@@ -154,6 +156,47 @@ export async function ingestChannelEvent(
     : event;
 
   if (effectiveEvent.event_type === "passive_message") {
+    const meta = effectiveEvent.raw_metadata ?? {};
+    if (meta.ignored_status_transition === true) {
+      return {
+        status: "dropped",
+        event_id: effectiveEvent.event_id,
+        reason: "non_actionable_status_transition",
+      };
+    }
+
+    // Flow D prep (doc 06 §9.1): workflow friction events (e.g. Review -> Rework)
+    // are captured regardless of actor role without polluting atomic_notes.
+    if (meta.workflow_friction && typeof meta.workflow_friction === "object") {
+      const friction = meta.workflow_friction as Record<string, unknown>;
+      const frictionType =
+        typeof friction.friction_type === "string" && friction.friction_type.trim()
+          ? friction.friction_type.trim()
+          : "workflow_friction";
+      const externalRefId =
+        effectiveEvent.artifact_context?.external_id ??
+        (typeof friction.task_id === "string" ? friction.task_id : effectiveEvent.channel_id);
+      const saved = await deps.tx(ctx, (db) =>
+        recordWorkflowFrictionEvent(db, {
+          platform: effectiveEvent.platform,
+          externalRefId,
+          frictionType,
+          metadata: {
+            ...friction,
+            event_id: effectiveEvent.event_id,
+            actor_platform_user_id: effectiveEvent.platform_user_id,
+            actor_role: effectiveEvent.resolved_role,
+          },
+        }),
+      );
+      return {
+        status: "processed",
+        event_id: effectiveEvent.event_id,
+        reason: "workflow_friction_logged",
+        friction_event_id: saved.id,
+      };
+    }
+
     const gate = evaluatePassiveMessage(effectiveEvent);
     if (!gate.capture) {
       return { status: "dropped", event_id: effectiveEvent.event_id, reason: gate.reason };
