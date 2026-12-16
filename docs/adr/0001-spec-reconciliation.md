@@ -212,3 +212,12 @@ Doc 03 Job 6 moves Tier 2 notes between the exterior, connective and core rings.
 - **Not changed: the hygiene pause.** Advice reviewed at M7 suggests keeping dedupe, quarantine, decay pruning and archival running under the floor. Doc 03 says pruning and consolidation pause, and D20 built that; changing it is Justin's call (BACKLOG).
 - **Telemetry.** `ring_migration` info event per run that moved notes (ids capped at 100 per direction); `ring_health_alert` warn event when core is above 20% of active notes or exterior above `ring_exterior_alert_pct` (60%) in a run that promoted nothing out of exterior. Dry runs report but move and log nothing.
 - **Not built.** "Redundant parallel paths are simultaneously compressed into unified relational edges" needs a definition of a redundant path and a teacher or a rule to merge relation types; deferred (BACKLOG). Archive rows do not carry the new columns yet.
+
+## D22. Pruning runs under the ground-truth floor (added at M7, amends D20)
+
+Justin's decision, 2026-12-16. Migration 0017. Doc 03 pauses "automated noise pruning and edge consolidation" in a cluster below the 15% floor. Under that rule a breached cluster cannot shed noise while it waits for human review, so it fills with junk exactly when nobody is checking it, and a new tenant consolidates nothing.
+
+- **No longer paused:** noise quarantine (Job 2), pruning of expired quarantine, cold archival, Job 4 edge deletion, and applying dedupe verdicts. The stats keys `noise_paused`, `prune_paused` and `edges_prune_paused` are gone.
+- **Still paused in a breached cluster:** inward ring promotion (D21) and *pending* contradiction verdicts, where a teacher decides which fact wins. That is the self-reinforcing drift the axiom guards against. A verdict a human approved still applies.
+- **Unchanged:** evaluation, the `sleep:ground_truth_floor_breach` escalation (its text now says what pauses), the waiver, and `zg note verify`, which re-evaluates at once (D21).
+- The archive move now also copies `cited_count`, `last_cited_at` and `ring_changed_at`.

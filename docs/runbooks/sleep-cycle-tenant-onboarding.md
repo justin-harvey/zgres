@@ -164,15 +164,16 @@ The API answers 403 for a non-admin key, 404 for a row in another tenant or one 
 
 ## Step 9: keep the ground-truth floor (M7)
 
-`axiom:human_ground_truth_floor` pauses automated pruning wherever too little of the memory is human-verified. Every run checks each cluster's ratio of human-verified active notes against `human_ground_truth_floor` (0.15). A cluster is a Tier 2 tag with at least `ground_truth_min_cluster_size` (10) active notes; everything else is one residual cluster for the tenant.
+`axiom:human_ground_truth_floor` holds back automated *promotion and conflict resolution* wherever too little of the memory is human-verified. Every run checks each cluster's ratio of human-verified active notes against `human_ground_truth_floor` (0.15). A cluster is a Tier 2 tag with at least `ground_truth_min_cluster_size` (10) active notes; everything else is one residual cluster for the tenant.
 
-In a cluster below the floor:
+In a cluster below the floor (ADR-0001 D22):
 
-- noise is not quarantined and expired quarantine is not pruned;
-- edges keep decaying, but none are deleted;
-- pending dedupe and contradiction verdicts stay pending (`floor_paused` in the run's verdict stats). A verdict a human approved still applies.
+- notes are not promoted inward (exterior to connective, connective to core); a human-verified note still may, and a residual cluster under 10 notes does not hold promotion;
+- pending contradiction verdicts stay pending (`floor_paused` in the run's verdict stats). A verdict a human approved still applies.
 
-**A new tenant starts below the floor.** It has no verified notes, so it starts with every cluster paused. Plan the first verification pass before promoting to supervised, or nothing will be consolidated.
+Pruning keeps running everywhere, so a paused cluster can still shed noise: noise quarantine, pruning of expired quarantine, cold archival, decay edge pruning, stale-core demotion and dedupe verdicts.
+
+**A new tenant starts below the floor.** It has no verified notes, so once it has 10 or more notes its clusters are paused for promotion and contradictions. Plan the first verification pass before promoting to supervised.
 
 See the clusters, paused first:
 
@@ -182,14 +183,14 @@ pnpm zg floor status <tenant>
 
 Each paused cluster raises one escalation, `sleep:ground_truth_floor_breach`, targeting the tag (or, for the residual cluster, the tenant id). It is not raised again while it is open, or within `ground_truth_reescalate_days` (7). There are two ways out:
 
-1. **Verify notes** until the ratio is over the floor. The pause lifts on the next run:
+1. **Verify notes** until the ratio is over the floor. The verify call re-evaluates the floor, so the pause lifts at once:
 
    ```bash
    pnpm zg note verify <tenant> <note_id> --reason "checked against the runbook" --actor <you> --yes
    pnpm zg note verify <tenant> <note_id> --undo --reason "was wrong" --actor <you> --yes
    ```
 
-2. **Approve the escalation** (`approve_mutation`, step 8). Pruning then proceeds in that cluster for `ground_truth_waiver_days` (7), and the next breach escalates again. `reject_mutation` or `acknowledge` keep the pause.
+2. **Approve the escalation** (`approve_mutation`, step 8). Promotion and contradiction verdicts then proceed in that cluster for `ground_truth_waiver_days` (7), and the next breach escalates again. `reject_mutation` or `acknowledge` keep the pause.
 
 ## Reproducing this for a new deployment
 

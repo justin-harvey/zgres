@@ -1,6 +1,7 @@
 // M7: the 15% human ground-truth floor (axiom:human_ground_truth_floor,
-// doc 03 Anti-Collapse Safeguards, ADR-0001 D20). Exit criterion: a floor
-// breach pauses pruning in a test cluster.
+// doc 03 Anti-Collapse Safeguards, ADR-0001 D20, amended by D22: pruning
+// keeps running under the floor; ring promotion and pending contradiction
+// verdicts wait).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { StubEmbedder, StubTeacher, toVectorLiteral } from "@zgres/llm";
@@ -91,7 +92,7 @@ const floorAudits = async (s: Session) => {
 const prune = (s: Session) =>
   runSleepRun(worker(s), ctxA, null, { trigger: "manual", jobs: ["prune"] });
 
-test("a floor breach pauses pruning in its cluster only, and escalates once", { skip }, () =>
+test("a floor breach pauses its cluster only and escalates once; pruning goes on", { skip }, () =>
   inTx(async (s) => {
     const pay = await cluster(s, "topic:payments", 10); // 0 of 11 verified
     const infra = await cluster(s, "topic:infra", 10);
@@ -101,10 +102,10 @@ test("a floor breach pauses pruning in its cluster only, and escalates once", { 
     const gt = r.stats.ground_truth as Record<string, unknown>;
     assert.equal(gt.paused, 1, JSON.stringify(gt));
     assert.equal(gt.escalated, 1);
-    assert.equal(r.stats.noise_quarantined, 1, JSON.stringify(r.stats));
-    assert.equal(r.stats.noise_paused, 1);
+    assert.equal(r.stats.noise_quarantined, 2, JSON.stringify(r.stats));
+    assert.equal(r.stats.noise_paused, undefined);
     assert.equal(await status(s, infra.noise), "quarantined");
-    assert.equal(await status(s, pay.noise), "active", "paused cluster: no noise pruning");
+    assert.equal(await status(s, pay.noise), "quarantined", "a paused cluster still sheds noise");
 
     const c = await clusters(s);
     assert.equal(c["topic:payments"].paused, true);
@@ -119,19 +120,18 @@ test("a floor breach pauses pruning in its cluster only, and escalates once", { 
     assert.match(a[0].reason, /topic:payments: 0 of 11 active notes human-verified/);
     assert.equal(c["topic:payments"].audit, a[0].id);
 
-    // The next run neither prunes nor escalates again.
+    // The next run does not escalate again.
     const r2 = await prune(s);
     assert.equal((r2.stats.ground_truth as Record<string, unknown>).escalated, 0);
-    assert.equal(await status(s, pay.noise), "active");
     assert.equal((await floorAudits(s)).length, 1);
   }),
 );
 
-test("verifying notes (zg verify) raises the ratio and lifts the pause", { skip }, () =>
+test("verifying notes (zg verify) raises the ratio and lifts the pause at once", { skip }, () =>
   inTx(async (s) => {
     const pay = await cluster(s, "topic:payments", 10);
-    await prune(s);
-    assert.equal(await status(s, pay.noise), "active");
+    await prune(s); // quarantines the noise note: 0 of 10 verified
+    assert.equal((await clusters(s))["topic:payments"].paused, true);
 
     // Only a human admin may mark ground truth: app roles cannot call the
     // procedure, and an admin login without the override session is refused.
@@ -157,13 +157,11 @@ test("verifying notes (zg verify) raises the ratio and lifts the pause", { skip 
     );
     assert.deepEqual(v, { verified_by: "reviewer", n: 2 });
 
-    await prune(s);
+    // 2 of 10: the verify call re-evaluated the floor, no run needed.
     assert.equal((await clusters(s))["topic:payments"].paused, false);
-    assert.equal(await status(s, pay.noise), "quarantined");
 
-    // Unverifying drops it back under the floor.
+    // Unverifying drops it back under the floor, also at once.
     await verify(s, pay.ids.slice(0, 2), false);
-    await prune(s);
     assert.equal((await clusters(s))["topic:payments"].paused, true);
   }),
 );
@@ -217,48 +215,33 @@ test("a rejected escalation keeps the pause and is not re-raised inside the gap"
   }),
 );
 
-test(
-  "residual cluster: untagged notes; decay keeps decaying paused edges but deletes none",
-  { skip },
-  () =>
-    inTx(async (s) => {
-      // Tags under the minimum size fold into the residual cluster.
-      const a = await note(s, "Residual node A.", { tag: "topic:tiny" });
-      const b = await note(s, "Residual node B.");
-      const c = await note(s, "Residual node C.");
-      await s.as("zg_api", TENANT_A);
-      const { id: edge } = await s.one<{ id: string }>(
-        `INSERT INTO memory_edges (source_note_id, target_note_id, relation_type, hebbian_weight)
-         VALUES ($1, $2, 'extends', 0.06) RETURNING id`,
-        [a, b],
-      );
-      await s.as("zg_worker", TENANT_A);
-      await s.q(
-        "UPDATE memory_edges SET last_decayed_at = now() - interval '30 days', created_at = now() - interval '60 days'",
-      );
-      const r = await runSleepRun(worker(s), ctxA, null, { trigger: "manual", jobs: ["decay"] });
-      assert.equal(r.stats.edges_pruned, 0, JSON.stringify(r.stats));
-      assert.equal(r.stats.edges_prune_paused, 1);
-      const cl = await clusters(s);
-      assert.deepEqual(Object.keys(cl), ["notes outside every tag cluster"]);
-      assert.equal(cl["notes outside every tag cluster"].active_notes, 3);
-      await s.as("superuser");
-      const w = await s.one<{ w: number }>(
-        "SELECT hebbian_weight::float AS w FROM memory_edges WHERE id = $1",
-        [edge],
-      );
-      assert.ok(Math.abs(w.w - 0.06 * Math.exp(-0.015 * 30)) < 0.0002, String(w.w));
-
-      // One verified note of three: 33%, above the floor; the edge goes.
-      await verify(s, [c]);
-      await s.as("zg_worker", TENANT_A);
-      await s.q("UPDATE memory_edges SET last_decayed_at = now() - interval '30 days'");
-      const r2 = await runSleepRun(worker(s), ctxA, null, { trigger: "manual", jobs: ["decay"] });
-      assert.equal(r2.stats.edges_pruned, 1, JSON.stringify(r2.stats));
-    }),
+test("residual cluster: untagged notes; decay prunes weak edges even while paused", { skip }, () =>
+  inTx(async (s) => {
+    // Tags under the minimum size fold into the residual cluster.
+    const a = await note(s, "Residual node A.", { tag: "topic:tiny" });
+    const b = await note(s, "Residual node B.");
+    await note(s, "Residual node C.");
+    await s.as("zg_api", TENANT_A);
+    await s.q(
+      `INSERT INTO memory_edges (source_note_id, target_note_id, relation_type, hebbian_weight)
+       VALUES ($1, $2, 'extends', 0.06)`,
+      [a, b],
+    );
+    await s.as("zg_worker", TENANT_A);
+    await s.q(
+      "UPDATE memory_edges SET last_decayed_at = now() - interval '30 days', created_at = now() - interval '60 days'",
+    );
+    const r = await runSleepRun(worker(s), ctxA, null, { trigger: "manual", jobs: ["decay"] });
+    const gt = r.stats.ground_truth as Record<string, unknown>;
+    assert.equal(gt.paused, 1, JSON.stringify(gt));
+    assert.equal(r.stats.edges_pruned, 1, JSON.stringify(r.stats));
+    const cl = await clusters(s);
+    assert.deepEqual(Object.keys(cl), ["notes outside every tag cluster"]);
+    assert.equal(cl["notes outside every tag cluster"].active_notes, 3);
+  }),
 );
 
-test("lifecycle: expired quarantine is not pruned in a paused cluster", { skip }, () =>
+test("lifecycle: expired quarantine is pruned in a paused cluster too", { skip }, () =>
   inTx(async (s) => {
     for (const t of ["One.", "Two.", "Three."]) await note(s, `Active residual fact ${t}`);
     const q = await note(s, "Quarantined, expired, never referenced.");
@@ -270,40 +253,52 @@ test("lifecycle: expired quarantine is not pruned in a paused cluster", { skip }
       [q],
     );
     const r = await prune(s);
-    assert.equal(r.stats.prune_paused, 1, JSON.stringify(r.stats));
-    assert.equal(await status(s, q), "quarantined");
+    assert.equal((r.stats.ground_truth as Record<string, unknown>).paused, 1);
+    assert.equal(r.stats.pruned, 1, JSON.stringify(r.stats));
+    assert.equal(await status(s, q), "pruned");
   }),
 );
 
-test("applier: pending verdicts in a paused cluster wait; approved ones apply", { skip }, () =>
-  inTx(async (s) => {
-    const a = await note(s, "The build cache lives on volume cache-01.");
-    const b = await note(s, "The build cache lives on volume cache-01.");
-    await s.as("superuser", TENANT_A, true);
-    await s.q(
-      `INSERT INTO tenant_sleep_policy (tenant_id, teacher_mode, stage, external_teacher_consent,
-         consent_recorded_by, consent_recorded_at)
-       VALUES ($1, 'api', 'supervised', true, 'test-admin', now())`,
-      [TENANT_A],
-    );
-    const r = await runSleepRun(worker(s), ctxA, null, { trigger: "manual" });
-    assert.equal(r.verdicts_accepted, 1);
-    await s.as("superuser");
-    const v = await s.one<{ status: string; s: Record<string, number> }>(
-      `SELECT v.status, r.stats -> 'verdicts' AS s
-       FROM sleep_verdicts v JOIN sleep_runs r ON r.id = v.run_id`,
-    );
-    assert.equal(v.status, "pending");
-    assert.equal(v.s.floor_paused, 1, JSON.stringify(v.s));
-    assert.deepEqual([await status(s, a), await status(s, b)], ["active", "active"]);
+test(
+  "applier: in a paused cluster dedupe applies; contradiction verdicts wait unless approved",
+  { skip },
+  () =>
+    inTx(async (s) => {
+      const a = await note(s, "The build cache lives on volume cache-01.");
+      const b = await note(s, "The build cache lives on volume cache-01.");
+      const c = await note(s, "Deploys run from the blue pipeline on weekdays.");
+      const d = await note(s, "Deploys never run from the blue pipeline on weekdays.");
+      await s.as("superuser");
+      await s.q(
+        `INSERT INTO reconsolidation_queue (tenant_id, event_type, note_id, related_note_id, payload)
+         VALUES ($1, 'friction_flag', $2, $3, '{}')`,
+        [TENANT_A, d, c],
+      );
+      await s.as("superuser", TENANT_A, true);
+      await s.q(
+        `INSERT INTO tenant_sleep_policy (tenant_id, teacher_mode, stage, external_teacher_consent,
+           consent_recorded_by, consent_recorded_at)
+         VALUES ($1, 'api', 'supervised', true, 'test-admin', now())`,
+        [TENANT_A],
+      );
+      await runSleepRun(worker(s), ctxA, null, { trigger: "manual" });
+      await s.as("superuser");
+      const { rows } = await s.q<{ job: string; status: string }>(
+        "SELECT job, status FROM sleep_verdicts ORDER BY job",
+      );
+      const seen = new Set(rows.map((r) => `${r.job}:${r.status}`));
+      assert.ok(seen.has("contradictions:pending"), JSON.stringify(rows));
+      assert.ok(seen.has("dedupe:applied"), JSON.stringify(rows));
+      assert.ok(!seen.has("contradictions:applied"), JSON.stringify(rows));
+      assert.deepEqual([await status(s, a), await status(s, b)].sort(), ["active", "superseded"]);
+      assert.deepEqual([await status(s, c), await status(s, d)], ["active", "active"]);
 
-    // A human approving the verdict itself is review enough.
-    await s.q("UPDATE sleep_verdicts SET status = 'approved'");
-    await s.as("zg_worker", TENANT_A);
-    await s.q("SELECT zg_sleep_apply_verdicts(NULL)");
-    const after = [await status(s, a), await status(s, b)].sort();
-    assert.deepEqual(after, ["active", "superseded"]);
-  }),
+      // A human approving the verdict itself is review enough.
+      await s.q("UPDATE sleep_verdicts SET status = 'approved' WHERE job = 'contradictions'");
+      await s.as("zg_worker", TENANT_A);
+      await s.q("SELECT zg_sleep_apply_verdicts(NULL)");
+      assert.notDeepEqual([await status(s, c), await status(s, d)], ["active", "active"]);
+    }),
 );
 
 test("dry run: floor evaluated and reported, no escalation written", { skip }, () =>
