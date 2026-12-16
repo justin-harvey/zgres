@@ -17,9 +17,22 @@
 import type { SleepCandidate, SleepJob, Teacher } from "@zgres/llm";
 import type { TxContext, TxRunner } from "./tx.ts";
 
-export const SLEEP_JOBS = ["dedupe", "prune", "decay", "contradictions", "tag_hygiene"] as const;
+export const SLEEP_JOBS = [
+  "dedupe",
+  "prune",
+  "decay",
+  "contradictions",
+  "tag_hygiene",
+  "rings",
+] as const;
 export type SleepJobName = (typeof SLEEP_JOBS)[number];
-export const DEFAULT_SLEEP_JOBS: SleepJobName[] = ["dedupe", "prune", "decay", "contradictions"];
+export const DEFAULT_SLEEP_JOBS: SleepJobName[] = [
+  "dedupe",
+  "prune",
+  "decay",
+  "contradictions",
+  "rings",
+];
 
 export interface SleepTeachers {
   api?: Teacher;

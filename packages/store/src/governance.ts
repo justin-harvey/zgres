@@ -212,6 +212,8 @@ interface TouchEvent {
   cited: string[];
   uncited: string[];
   notes: string[];
+  /** Context notes the answer cited, 0-hop entry hits included (node utility). */
+  citedNotes: string[];
 }
 
 /** Ids from a stored payload; anything that is not a uuid is dropped. */
@@ -226,6 +228,7 @@ function touchEvent(p: TouchPayload): Omit<TouchEvent, "id"> {
     cited: final ? ids(p.cited_edge_ids) : [],
     uncited: final ? ids(p.uncited_edge_ids) : [],
     notes: ids(p.retrieved_node_ids),
+    citedNotes: final ? ids(p.cited_node_ids) : [],
   };
 }
 
@@ -237,7 +240,10 @@ function touchEvent(p: TouchPayload): Omit<TouchEvent, "id"> {
  *   nudge^u: w -> max(0.05, w * 0.985^u)      (w - 0.015w floored, u times)
  * For a single event this is exactly Query C. An edge cited in one event and
  * ignored in another within the same pass is boosted before it is nudged.
- * Every retrieved note gets one touch per event (doc 03 §3). Rows are locked
+ * Every retrieved note gets one touch per event (doc 03 §3). A retrieved
+ * note the answer cited also gets one citation per event and its
+ * last_cited_at stamp (node utility, ADR-0001 D21): this is the only writer
+ * of either, so housekeeping cannot reset the stale-core clock. Rows are locked
  * in id order first, so concurrent workers cannot deadlock, with FOR NO KEY
  * UPDATE (what a plain UPDATE takes): FOR UPDATE would also block the
  * FOR KEY SHARE that a concurrent insert's foreign-key check takes on the
@@ -247,12 +253,15 @@ export async function applyTouchBatch(db: Db, events: readonly TouchEvent[]): Pr
   const cited = new Map<string, number>();
   const ignored = new Map<string, number>();
   const touches = new Map<string, number>();
+  const noteCites = new Map<string, number>();
   const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
   for (const e of events) {
     const c = new Set(e.cited);
     for (const id of c) bump(cited, id);
     for (const id of new Set(e.uncited)) if (!c.has(id)) bump(ignored, id);
-    for (const id of new Set(e.notes)) bump(touches, id);
+    const retrieved = new Set(e.notes);
+    for (const id of retrieved) bump(touches, id);
+    for (const id of new Set(e.citedNotes)) if (retrieved.has(id)) bump(noteCites, id);
   }
   const edgeIds = [...new Set([...cited.keys(), ...ignored.keys()])].sort();
   if (edgeIds.length) {
@@ -276,10 +285,16 @@ export async function applyTouchBatch(db: Db, events: readonly TouchEvent[]): Pr
       `WITH locked AS (
          SELECT id FROM atomic_notes WHERE id = ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE)
        UPDATE atomic_notes n
-       SET touch_count = n.touch_count + t.k, last_touched_at = clock_timestamp()
-       FROM unnest($1::uuid[], $2::int[]) AS t(id, k), locked l
+       SET touch_count = n.touch_count + t.k, last_touched_at = clock_timestamp(),
+           cited_count = n.cited_count + t.c,
+           last_cited_at = CASE WHEN t.c > 0 THEN clock_timestamp() ELSE n.last_cited_at END
+       FROM unnest($1::uuid[], $2::int[], $3::int[]) AS t(id, k, c), locked l
        WHERE n.id = t.id AND l.id = t.id`,
-      [noteIds, noteIds.map((id) => touches.get(id) ?? 0)],
+      [
+        noteIds,
+        noteIds.map((id) => touches.get(id) ?? 0),
+        noteIds.map((id) => noteCites.get(id) ?? 0),
+      ],
     );
   }
 }
