@@ -17,9 +17,11 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/api/package.json packages/api/
 COPY packages/cli/package.json packages/cli/
+COPY packages/control-center/package.json packages/control-center/
 COPY packages/core/package.json packages/core/
 COPY packages/llm/package.json packages/llm/
 COPY packages/mcp/package.json packages/mcp/
+COPY packages/sme/package.json packages/sme/
 COPY packages/store/package.json packages/store/
 COPY packages/worker/package.json packages/worker/
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts
@@ -39,7 +41,7 @@ COPY --chown=node:node db/migrations db/migrations
 COPY --chown=node:node scripts scripts
 COPY --chown=node:node packages packages
 USER node
-EXPOSE 8787 8788
+EXPOSE 8787 8788 8789
 HEALTHCHECK --interval=10s --timeout=3s --retries=6 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8787)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 ENTRYPOINT ["node"]
