@@ -13,6 +13,7 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
   2. Done: MIT LICENSE added (2026-12-14).
   3. Done: `v0.1.0` tagged 2026-12-14 (commit `9e843b0`). The release workflow passed (gates, then a multi-arch image): `ghcr.io/justin-harvey/zgres:0.1.0` (also `0.1` and `latest`), anonymously pullable, labelled MIT.
 - **M7 (after M6 closes):** V2 topology (BUILD-PLAN.md M7).
+- **Multi-Channel SME (in progress at SME-0, 2026-12-16):** `SME-0` to `SME-6` added below. Spec archived in `docs/spec/06 ...` and `docs/adr/0003-multi-channel-sme.md` drafted (Proposed; needs Justin's review to close `SME-0` and unlock `SME-1`).
 
 ## Resuming in a new session
 - **Local stack:** `docker compose -f deploy/docker-compose.yml up -d` starts four services, all CPU:
@@ -93,6 +94,64 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 - **The SemanticVerifier is still unwired.** The teacher adapters are the natural backend for `anchor:api_contract_stability`, asynchronously (a model judge cannot meet the 250 ms anchor on CPU).
 - **15% ground-truth floor** (M7) does not exist yet, so nothing pauses pruning in a poorly verified cluster.
 - **One audit row per applied verdict** on the global hash chain; a big first supervised run (hundreds of supersedes) serialises on the audit advisory lock. Caps keep it bounded; measure with the M8 contention work.
+
+## Future work: Multi-Channel SME (SME-0 to SME-6)
+Source spec: `docs/spec/06 - Zettel-Gres_ Multi-Channel SME Backend Architecture & Developer Handoff Spec.md` (docx archived alongside it, 2026-12-16). Six-layer hub-and-spoke coworker runtime (Channel Adapters -> Ingestion Gateway -> Online SME Router -> Human-in-the-Loop Escalation -> zgres Core Storage -> "Beauty Sleep" Compaction & Living SOP Wiki) plus ClickUp artifact sync and a headless Control Center UI. Numbered `SME-0` to `SME-6` so they stay distinct from core engine milestones `M0` to `M8`.
+
+### SME-0. Spec reconciliation and ADR-0003 (drafted 2026-12-16, awaiting review)
+- Done: source spec archived as `docs/spec/06 - Zettel-Gres_ Multi-Channel SME Backend Architecture & Developer Handoff Spec.{docx,md}`.
+- Done: `docs/adr/0003-multi-channel-sme.md` drafted (Proposed) covering D1 (extend `atomic_notes`/`memory_edges`, append-only ClickUp Doc revisions), D2 (Postgres-first idempotency and queue, Redis optional), D3 (`identities` + `zg_sme_resolve_escalation` preserving ADR-0001 D4), D4 (`packages/sme` + opt-in `/api/v1/*` plugin), D5 (webhook <40 ms ack + async fallback on CPU), and D6 (Flow D on top of ADR-0002 sleep cycle).
+- **Exit:** Justin reviews and accepts ADR-0003 (including Tier 1 vs Tier 0 default for founder-locked rules and sequencing vs M7).
+
+### SME-1. Foundation, SME schema and ingestion gateway (Spec Phase 1)
+- **Migrations:** `tenants` (`founder_preferred_channel`, `settings`), `identities` (unique `(tenant_id, platform, platform_user_id)`), `escalations`, `wiki_documents`, `compaction_runs`, `workflow_friction_events`, plus `external_ref_id` + `content_hash` partial unique index on memory notes/nodes; RLS enabled on all new tables; immutability trigger blocking non-founder/admin content, tier or decay mutations while allowing read-time access counter increments.
+- **Contracts:** `ChannelEvent` (including optional `artifact_context`), `ChannelOutboundAction` and `IChannelAdapter` (`verifySignature`, `normalizeInbound`, `dispatchOutbound`) as shared TypeScript types and Zod schemas.
+- **Layer 2 Gateway:** cryptographic signature validation hook, tenant + identity resolution, 24h idempotency deduplication gate (replays return 200 OK without enqueueing), prompt-injection boundary (employee/external inputs never write directly to core).
+- **Flow A (Passive Eavesdropping):** leadership-only + substantive message noise gate -> async enqueue -> embed + auto-tag -> perimeter/malleable insert.
+- **Baseline REST API + Simulator:** `POST /api/v1/events/ingest` (with `simulator` bearer-auth adapter) and `GET /api/v1/memory/graph`.
+- **Exit:** Day-1 smoke test and automated integration tests pass for cross-tenant RLS isolation, immutability trigger enforcement (employee blocked from updating or decaying core rules), replay deduplication, and simulator ingest.
+
+### SME-2. Online SME router, confidence gate and escalation engine (Spec Phase 2)
+- **Layer 3 Router & Multi-Hop Recall:** ring-weighted hybrid vector search (`core` 1.5x, `active` 1.2x, `perimeter` 1.0x, excluding decayed nodes, flagging `has_contradiction`, via `match_zgres_memory` or shared `runRecall`), 1 to 2 hop traversal over `memory_edges` (`supports`, `refines`, `contradicts`, `supersedes`).
+- **Deterministic Confidence Gate:** pass when top result is `core`/`active`, has no active `contradicts` edge, and score >= 0.85 -> atomically increment `access_count`/`last_accessed_at` and synthesize markdown response with exact node citations; fail -> route to Flow C. Drop to async thread reply if latency exceeds 1.5 s.
+- **Layer 4 Escalation State Machine (Flow C):** create `pending` row in `escalations`, post holding reply to employee thread, dispatch interactive approval card (`[Approve]`, `[Edit Ruling]`, `[Reject]`) to `tenants.founder_preferred_channel`, run atomic resolution transaction (lock `core`/`immutable` rule + resolve escalation), and dispatch loop-closure reply back to original employee thread.
+- **REST API:** `GET /api/v1/escalations`, `POST /api/v1/escalations/:id/resolve`.
+- **Exit:** simulated employee query lacking an authoritative rule (or hitting a contradiction) creates a pending escalation, suspends execution, locks a new immutable core rule via `POST /api/v1/escalations/:id/resolve`, and emits the employee thread closure action.
+
+### SME-3. Live multi-channel adapters (Spec Phase 3 / Priority 1)
+- **Discord adapter (Priority 1):** Ed25519 signature verification (`X-Signature-Ed25519`, `X-Signature-Timestamp`), Interactions API, native `thread_id` replies, Rich Embeds + Button `MessageComponent` approval cards, channel-mention fallback.
+- **Slack adapter (Priority 1):** HMAC-SHA256 verification (`X-Slack-Signature`, <300 s replay window), Events API + URL verification handshake, `thread_ts` parent-child tracking, Block Kit interactive approval cards and callback handling.
+- **SMS/WhatsApp adapter (Twilio, follow-on):** `X-Twilio-Signature` validation, flattened conversation-window threading, plain-text cards with signed short-code approval links.
+- **Email adapter (follow-on):** SPF/DKIM/DMARC + webhook verification, `In-Reply-To`/`References` RFC threading, HTML actionable approval templates with signed links and plain-text fallback.
+- **Cross-platform identity wiring:** map external platform user IDs to internal tenant users in `identities`.
+- **Exit:** end-to-end integration test passes: employee asks a question in Discord -> gap flagged -> approval card appears in founder's Slack DM -> founder clicks `[Approve]` -> rule locked to core memory -> final cited answer posts back to the original Discord thread.
+
+### SME-4. "Beauty Sleep" compaction extensions, living SOP wiki and deflection metrics (Spec Phase 4)
+- **Worker extensions (Flow D):** extend `packages/worker` nightly compaction with 24h perimeter 33% likeness clustering (`distance <= 0.33`), cross-family teacher deduplication, automatic `contradicts` edge creation, and tag normalization.
+- **Densification and decay:** promote recurring perimeter nodes (`access_count >= 5`) to `active`; mark 30-day unaccessed malleable nodes with `decayed_at`; strictly skip `immutable` core rules.
+- **Living SOP Wiki:** compile and version markdown SOPs in `wiki_documents` with `source_node_ids` provenance.
+- **Audit and KPI surface:** record per-run counts and `diff_summary` in `compaction_runs`; expose `GET /api/v1/wiki`, `GET /api/v1/wiki/:slug`, `GET /api/v1/compaction/latest`, `POST /api/v1/compaction/run`, and `GET /api/v1/metrics/deflection`.
+- **Exit:** injecting 20 overlapping conversational notes triggers a compaction run that produces deduplicated active nodes, raises the deflection rate metric, writes a `compaction_runs` diff summary, and generates a versioned SOP in `wiki_documents` with verified source citations.
+
+### SME-5. ClickUp and workflow artifact adapter extension (Spec Section 9 / Phase 5)
+- **Contract and schema:** add `clickup` to platform enums/checks and support `ChannelEvent.artifact_context` (`artifact_type`: `ticket`|`doc`, `external_id`, `list_or_folder`, `status_from`, `status_to`, `custom_fields`, `content_hash`).
+- **ClickUp webhook triggers:**
+  - `taskCommentPosted` (founder/admin) -> Flow A passive capture tagged with List/Folder hierarchy and custom fields.
+  - `taskCreated` / `taskStatusUpdated` (`Blocked` or `Needs Founder`) -> Flow B zero-prompt preflight comment (<1.5 s) or Flow C cross-channel founder escalation with approved ruling posted back to the ticket thread.
+  - `taskStatusUpdated` (`Review -> Rework` loop) -> log to `workflow_friction_events` for compaction surfacing.
+- **Scheduled Doc Diff Sync:** poll ClickUp Docs API every 15 to 30 min via `date_updated`, chunk by heading, hash with SHA-256 (`content_hash`), and upsert changed sections in place via `(tenant_id, external_ref_id)` without severing `memory_edges`.
+- **Overnight SOP drift detection:** cross-compare `ticket` rulings against `doc` sections during Flow D, create `contradicts` edges, log stale sections in `compaction_runs.diff_summary`, and optionally post inline proposed-change comments on outdated ClickUp Docs.
+- **Exit:** editing a ClickUp Doc heading updates the existing memory record in place with zero duplicates or severed edges; moving a ticket to `Needs Founder` either posts cited core rules in <1.5 s or escalates to Slack/SMS and syncs the ruling back; a contradicting founder ticket comment creates a `contradicts` edge in the next morning diff.
+
+### SME-6. Control Center and frontend UI (Spec Section 11 / Priority 2, deferred)
+Build the headless frontend strictly against the Section 6 REST API after the backend webhook pipeline is live:
+- Memory Radar visualizer (`GET /api/v1/memory/graph`).
+- Escalation Triage Inbox and resolution modal (`GET /api/v1/escalations`, `POST /api/v1/escalations/:id/resolve`).
+- Living Wiki navigation and markdown renderer (`GET /api/v1/wiki`, `GET /api/v1/wiki/:slug`).
+- Morning Diff / Operations Feed (`GET /api/v1/compaction/latest`, `POST /api/v1/compaction/run`).
+- Executive KPI deflection dashboard (`GET /api/v1/metrics/deflection`).
+- Multi-Channel Simulator test console (`POST /api/v1/events/ingest`).
+- **Exit:** all six views operate end-to-end against the Section 6 REST API with zero backend schema changes.
 
 ## Nice to have (not critical): KEYflower integrations
 Optional, never a required dependency. KEYflower (justin-harvey/KEYflower) is unaudited and not FIPS validated (its Gate 1 is open), so use it only behind a small signing/transport interface that can be swapped out. Not for note encryption at rest (breaks embeddings and search) or for auth/RLS, which stay in Postgres.

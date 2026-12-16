@@ -1,0 +1,96 @@
+# ADR-0003: Reconciling the Multi-Channel SME spec with Zettel-Gres
+
+- Status: Proposed (2026-12-16, at SME-0). Pending Justin's review before SME-1 code starts.
+- Date: 2026-12-16
+- Source spec: [docs/spec/06 - Zettel-Gres_ Multi-Channel SME Backend Architecture & Developer Handoff Spec.md](../spec/06%20-%20Zettel-Gres_%20Multi-Channel%20SME%20Backend%20Architecture%20%26%20Developer%20Handoff%20Spec.md) (docx archived alongside it)
+- Related: ADR-0001 (spec reconciliation D1 to D19), ADR-0002 (sleep-cycle teacher ladder), BACKLOG `SME-0` to `SME-6`
+
+## Context
+
+Doc 06 specifies the Multi-Channel SME (Subject Matter Expert): a six-layer hub-and-spoke coworker runtime that ingests operational chatter passively from Slack, Discord, SMS/WhatsApp, Email, ClickUp and a simulator, answers employee questions from zgres memory, escalates gaps or contradictions to a founder's preferred channel with one-click approval cards, locks approved rulings into core memory, and compiles living SOP wikis during nightly "Beauty Sleep" compaction.
+
+Doc 06 was written as a standalone handoff spec with its own starter migration (`001_init_zgres_sme.sql`). Meanwhile, Zettel-Gres (`zgres`) has already shipped M0 through M6 (`v0.1.0`) with migrations `0001` through `0014`, Tier 0/1 immutability guardrails, RLS, 1024-d Qwen3 embeddings, `runRecall`, the ADR-0002 sleep-cycle verdict seam, and the MCP server.
+
+Building doc 06 as written would create a parallel memory graph (`memory_nodes` beside `atomic_notes`), add Redis as a required container, and weaken ADR-0001 D4's non-escalatable role model. This ADR reconciles the two specs so Multi-Channel SME builds directly on top of Zettel-Gres without breaking M0 to M8 invariants.
+
+## Decisions
+
+### D1. Unified memory store: extend `atomic_notes` and `memory_edges`, not parallel `memory_nodes`
+
+We will not create a separate `memory_nodes` table. Multi-Channel SME reads and writes `atomic_notes`, `memory_edges`, `tags` and `note_tags` directly, with small additive migrations:
+
+| Doc 06 concept | Zettel-Gres mapping | Notes |
+|---|---|---|
+| `memory_nodes` | `atomic_notes` | Keeps M1 triggers, RLS, FTS `search_tsv`, HNSW index and audit chain intact. |
+| `ring_tier`: `perimeter` / `active` / `core` | `ring`: `exterior` / `connective` / `core` | Keep the existing `memory_ring` enum in SQL so M0 to M8 queries and benchmarks stay unchanged. Translate `exterior <-> perimeter` and `connective <-> active` at the SME API/serializer boundary. |
+| `mutability = 'immutable'` | `ring = 'core'`, `human_verified = true`, `verified_by = 'founder:<id>'`, plus tenant-scoped Tier 0/1 tag (e.g. `sme:founder_rule`) | Reuses M1 `ERR-T0-IMMUTABLE`, `ERR-APPEND-ONLY`, and `ERR-LIFECYCLE-EXEMPT` triggers instead of adding a parallel trigger. |
+| `embedding vector(1536)` | Keep `embedding vector(1024)` (Qwen3-Embedding-0.6B) | Preserves the local CPU stack and existing HNSW index. Changing embedding dimensions remains a separate model-migration path (BACKLOG M2). |
+| `access_count` / `last_accessed_at` | `touch_count` / `last_touched_at` | Already updated by M4 reconsolidation; SME router reuses the same counters. |
+| `decayed_at` | `status IN ('quarantined', 'pruned', 'superseded')` + `quarantine_expires_at` | Preserves the 14-day quarantine grace period (`axiom:quarantine_grace_period`) and 90-day cold archive. |
+| `title`, `source_event_id`, `external_ref_id`, `content_hash`, `created_by_role` | Additive nullable columns on `atomic_notes` | `title` falls back to `summary` when null. Partial unique index on `(tenant_id, external_ref_id) WHERE external_ref_id IS NOT NULL AND status = 'active'`. |
+| `memory_edges.relation_type` (`supports`, `refines`, `contradicts`, `supersedes`) | Add `supports` and `refines` to existing `CHECK`; map `supersedes` -> `superseded_by`; `contradicts` already exists | Backward-compatible with all M1 to M6 edge queries. |
+
+**ClickUp Doc in-place sync vs. `axiom:raw_note_immutability`:** Doc 06 §9.5 asks for heading updates to update the matching node without creating duplicate active nodes or severing edges. Because `atomic_notes.content` is strictly append-only (ADR-0001 D4), a Doc section change inserts a new active `atomic_notes` row with the same `external_ref_id` and new `content_hash`, marks the prior row `status = 'superseded'`, links them with a `superseded_by` edge, and carries forward active edges in the same transaction. Because the partial unique index filters `WHERE external_ref_id IS NOT NULL AND status = 'active'`, there is never more than one active node per Doc section and raw history stays tamper-evident.
+
+**New SME-owned tables** (all tenant-scoped with `tenant_id UUID NOT NULL DEFAULT zg_current_tenant()` and RLS, except `tenants` which is the tenant registry):
+- `tenants` (`id`, `name`, `founder_preferred_channel`, `settings`, `created_at`)
+- `identities` (`id`, `tenant_id`, `internal_user_id`, `role`, `platform`, `platform_user_id`, `created_at`)
+- `escalations` (`id`, `tenant_id`, `source_event`, `employee_question`, `detected_gap`, `candidate_node_ids`, `status`, `routed_platform`, `founder_response`, `locked_note_id`, `created_at`, `resolved_at`)
+- `wiki_documents` (`id`, `tenant_id`, `slug`, `title`, `markdown_body`, `source_note_ids`, `version`, `updated_at`)
+- `compaction_runs` (linked to `sleep_runs.id` via `sleep_run_id`, holding SME counts and `diff_summary`)
+- `workflow_friction_events` (`id`, `tenant_id`, `platform`, `external_ref_id`, `friction_type`, `metadata`, `created_at`)
+
+### D2. Postgres-first idempotency and async queue (no mandatory Redis)
+
+Doc 06 specifies Redis (`idemp:{platform}:{event_id}`, 24h TTL) for webhook deduplication and an async queue for Flow A passive capture. Zettel-Gres is intentionally Postgres-only so self-hosted deployments stay small.
+
+- Default to Postgres behind small `IdempotencyStore` and `EventQueue` interfaces in `packages/sme`:
+  - `sme_event_idempotency`: `UNLOGGED` table keyed by `(tenant_id, platform, event_id)` with `expires_at` (default 24h), checked with `INSERT ... ON CONFLICT DO NOTHING RETURNING 1`, pruned periodically by `zettel-worker`.
+  - `sme_ingest_queue`: durable Postgres queue table consumed with `FOR UPDATE SKIP LOCKED` by `zettel-worker` (same pattern as `reconsolidation_queue`).
+- Keep Redis as an optional adapter behind the same interfaces for multi-region or high-volume deployments later. `deploy/docker-compose.yml` does not gain a mandatory Redis container.
+
+### D3. Role and identity boundary (preserve ADR-0001 D4)
+
+Doc 06 §10 uses `current_setting('app.current_user_role')` in a trigger to allow `founder`/`admin` writes to immutable rows. ADR-0001 D4 explicitly forbids trusting a session GUC alone (`zg_is_admin()` requires both `zettel.governance_override = 'human_admin'` and a `zg_admin` login that is not `zg_api` or `zg_worker`).
+
+- Keep `zg_is_admin()` and all M1 triggers unchanged. `zg_api` never receives `zg_admin` and cannot bypass Tier 0 guardrails by setting a GUC.
+- Platform users resolve through `identities` (`role IN ('founder', 'admin', 'employee', 'external')`).
+- Prompt-injection gating runs in the Layer 2 gateway: `employee` and `external` events can only trigger read-only recall (Flow B) or create a `pending` escalation (Flow C); they can never write to `core` or `human_verified` notes.
+- Resolving an escalation into a locked founder rule runs through a dedicated `SECURITY DEFINER` SQL function (`zg_sme_resolve_escalation`) granted to `zg_api` that verifies:
+  1. the target `escalations` row belongs to `zg_current_tenant()` and is `pending`;
+  2. the resolving `identity_id` belongs to the same tenant and has `role IN ('founder', 'admin')`;
+  3. an audit row (`sme:escalation_resolved`) is written on the hash-chained `governance_audit_log` in the same transaction as the new `core` / `human_verified` note.
+
+### D4. Package layout and API surface
+
+- Add a new workspace package `packages/sme`:
+  - canonical Zod schemas and TypeScript interfaces (`ChannelEvent`, `ChannelOutboundAction`, `IChannelAdapter`, `ArtifactContext`);
+  - Layer 1 stateless channel adapters (`simulator`, `discord`, `slack`, `twilio`, `email`, `clickup`);
+  - Layer 2 ingestion and normalization gateway (signature verification, identity lookup, idempotency, Flow A noise gate);
+  - Layer 3 SME confidence router (wraps `runRecall` / ring-weighted search + 1 to 2 hop traversal + deterministic gate);
+  - Layer 4 escalation state machine and outbound dispatch.
+- Register the doc 06 Section 6 REST routes (`/api/v1/events/ingest`, `/api/v1/memory/graph`, `/api/v1/escalations`, `/api/v1/escalations/:id/resolve`, `/api/v1/wiki`, `/api/v1/wiki/:slug`, `/api/v1/compaction/latest`, `/api/v1/compaction/run`, `/api/v1/metrics/deflection`) as an opt-in Fastify plugin in `packages/api` (enabled by config, e.g. `ZG_SME_ENABLED=true`) so core `/v1/*` and MCP behavior stay untouched when SME is off.
+- Extend `packages/worker` with Flow D SME tasks (living SOP wiki synthesis, ClickUp Doc diff poller, SOP drift detection, idempotency cleanup).
+
+### D5. Online latency SLA and CPU hardware profile
+
+Doc 06 §7 sets a `< 1500 ms` total query SLA (`< 1100 ms` LLM generation) with automatic fallback to async thread replies when exceeded. On the default local CPU stack (SmolLM3-3B on 12 cores), synthesis takes ~30 s (`docs/bench/M3.md`), and Discord/Slack require HTTP webhook acknowledgment within 3 seconds.
+
+- Layer 1 webhook handlers always verify signature, check idempotency, enqueue work, and return HTTP 200/202 within `< 40 ms` (or Discord deferred interaction response), never blocking webhook HTTP responses on LLM generation.
+- `POST /api/v1/events/ingest` (used by the simulator and synchronous callers) honors a configurable `ZG_SME_SYNC_BUDGET_MS` (default `1500`). If recall + synthesis completes within budget (e.g. GPU or fast API inference profile), it returns the `response_action` inline; if it exceeds budget (e.g. CPU profile), it returns `status: "accepted_async"` and dispatches the reply asynchronously via the adapter.
+
+### D6. "Beauty Sleep" compaction built on ADR-0002
+
+Doc 06 Flow D (33% likeness clustering, deduplication, contradiction edges, decay, living SOP wiki) overlaps heavily with M5 sleep cycle (`0012_sleep_cycle.sql`) and ADR-0002's teacher ladder (`none`/`api`/`agent`/`local`, per-tenant consent, shadow-first stage, JSON-only verdicts).
+
+- Flow D reuses M5's deterministic jobs, watermark batching, and ADR-0002's teacher verdict seam (consent and shadow stage still apply before tenant text leaves the host).
+- Living SOP synthesis (`wiki_documents`) and ClickUp SOP drift detection run as post-consolidation stages in `packages/worker`, recording SME summary counts and `diff_summary` in `compaction_runs` linked to `sleep_runs.id`.
+- `POST /api/v1/compaction/run` triggers the existing sleep-cycle pipeline with SME post-stages; `GET /api/v1/compaction/latest` reads the latest `compaction_runs` row for the tenant.
+
+## Consequences
+
+- **Positive:** One PostgreSQL database, one memory graph, one governance audit chain, and one sleep-cycle teacher ladder. Every M1 to M6 security guarantee (RLS, append-only content, Tier 0 immutability, cross-family teacher consent) automatically protects Multi-Channel SME.
+- **Trade-offs:** API serializers translate ring names (`exterior`/`connective` <-> `perimeter`/`active`) and ClickUp Doc updates use append-only `superseded_by` revisions rather than mutating `content` in place. Local CPU deployments rely on async thread replies rather than sub-1.5 s synchronous LLM responses.
+- **Open before SME-1 starts:**
+  1. Confirm whether `sme:founder_rule` locked rulings should default to **Tier 1** (high-friction anchor, human approval required to supersede, zero-or-near-zero decay) or **Tier 0** (immutable axiom, requires `zg_admin` to touch at all). Recommendation: **Tier 1** with `human_verified = true` and `decay_rate = 0` for normal operational SOP rulings, reserving Tier 0 for hard safety/compliance axioms.
+  2. Confirm whether `SME-1` should run before or after core `M7` (V2 topology).
