@@ -59,6 +59,14 @@ export interface IdentityRecord {
   role: SmeRole;
   platform: SmePlatform;
   platform_user_id: string;
+  created_at?: string;
+}
+
+export interface UpsertIdentityInput {
+  internal_user_id: string;
+  role: SmeRole;
+  platform: SmePlatform;
+  platform_user_id: string;
 }
 
 /** Looks up a platform user's internal identity and role for the session tenant. */
@@ -74,6 +82,84 @@ export async function resolveIdentity(
     [platform, platformUserId],
   );
   return rows[0] ?? null;
+}
+
+/** Upserts a cross-platform identity mapping for the session tenant. */
+export async function upsertIdentity(db: Db, input: UpsertIdentityInput): Promise<IdentityRecord> {
+  const { rows } = await db.query<{
+    id: string;
+    internal_user_id: string;
+    role: SmeRole;
+    platform: SmePlatform;
+    platform_user_id: string;
+    created_at: Date;
+  }>(
+    `INSERT INTO identities (internal_user_id, role, platform, platform_user_id)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (tenant_id, platform, platform_user_id) DO UPDATE
+       SET internal_user_id = EXCLUDED.internal_user_id,
+           role = EXCLUDED.role
+     RETURNING id, internal_user_id, role, platform, platform_user_id, created_at`,
+    [input.internal_user_id, input.role, input.platform, input.platform_user_id],
+  );
+  const row = rows[0];
+  if (!row) throw new Error("Failed to upsert identity");
+  return {
+    id: row.id,
+    internal_user_id: row.internal_user_id,
+    role: row.role,
+    platform: row.platform,
+    platform_user_id: row.platform_user_id,
+    created_at: row.created_at.toISOString(),
+  };
+}
+
+/** Lists cross-platform identities for the session tenant. */
+export async function listIdentities(
+  db: Db,
+  opts: { internalUserId?: string; platform?: SmePlatform } = {},
+): Promise<IdentityRecord[]> {
+  const { rows } = await db.query<{
+    id: string;
+    internal_user_id: string;
+    role: SmeRole;
+    platform: SmePlatform;
+    platform_user_id: string;
+    created_at: Date;
+  }>(
+    `SELECT id, internal_user_id, role, platform, platform_user_id, created_at
+       FROM identities
+      WHERE tenant_id = zg_current_tenant()
+        AND ($1::text IS NULL OR internal_user_id = $1)
+        AND ($2::text IS NULL OR platform = $2)
+      ORDER BY created_at ASC, id ASC`,
+    [opts.internalUserId ?? null, opts.platform ?? null],
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    internal_user_id: row.internal_user_id,
+    role: row.role,
+    platform: row.platform,
+    platform_user_id: row.platform_user_id,
+    created_at: row.created_at.toISOString(),
+  }));
+}
+
+/** Deletes an identity mapping by ID for the session tenant. */
+export async function deleteIdentity(db: Db, id: string): Promise<boolean> {
+  const { rowCount } = await db.query(
+    "DELETE FROM identities WHERE tenant_id = zg_current_tenant() AND id = $1::uuid",
+    [id],
+  );
+  return (rowCount ?? 0) > 0;
+}
+
+/** Returns all platform accounts linked to a single internal tenant user. */
+export async function findUserIdentities(
+  db: Db,
+  internalUserId: string,
+): Promise<IdentityRecord[]> {
+  return listIdentities(db, { internalUserId });
 }
 
 /** Enqueues a substantive leadership passive message into sme_ingest_queue. */

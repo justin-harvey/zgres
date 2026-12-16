@@ -1,12 +1,52 @@
 /**
  * Env: DATABASE_URL (login role in zg_api), ZG_API_KEYS, ZG_EMBED_URL and
  * ZG_CHAT_URL (unset = deterministic stubs), ZG_CHAT_MAX_TOKENS (default 512),
- * ZG_DB_ROLE (optional SET LOCAL ROLE), HOST, PORT.
+ * ZG_DB_ROLE (optional SET LOCAL ROLE), ZG_SME_ENABLED (optional "true"),
+ * ZG_SME_TENANT_ID, ZG_DISCORD_PUBLIC_KEY / ZG_DISCORD_BOT_TOKEN,
+ * ZG_SLACK_SIGNING_SECRET / ZG_SLACK_BOT_TOKEN,
+ * ZG_TWILIO_ACCOUNT_SID / ZG_TWILIO_AUTH_TOKEN / ZG_TWILIO_FROM_NUMBER,
+ * HOST, PORT.
  */
 import { chatFromEnv, embedderFromEnv } from "@zgres/llm";
+import { type AdapterRegistry, DiscordAdapter, SlackAdapter, TwilioAdapter } from "@zgres/sme";
 import { poolTx } from "@zgres/store";
 import pg from "pg";
 import { bearerAuth, buildServer, parseApiKeys } from "./server.ts";
+
+function smeAdaptersFromEnv(): AdapterRegistry {
+  const adapters: AdapterRegistry = {};
+  const defaultTenant = process.env.ZG_SME_TENANT_ID || undefined;
+  if (process.env.ZG_DISCORD_PUBLIC_KEY && process.env.ZG_DISCORD_BOT_TOKEN) {
+    adapters.discord = new DiscordAdapter({
+      publicKey: process.env.ZG_DISCORD_PUBLIC_KEY,
+      botToken: process.env.ZG_DISCORD_BOT_TOKEN,
+      tenantId: defaultTenant,
+      botUserId: process.env.ZG_DISCORD_BOT_USER_ID || undefined,
+    });
+  }
+  if (process.env.ZG_SLACK_SIGNING_SECRET && process.env.ZG_SLACK_BOT_TOKEN) {
+    adapters.slack = new SlackAdapter({
+      signingSecret: process.env.ZG_SLACK_SIGNING_SECRET,
+      botToken: process.env.ZG_SLACK_BOT_TOKEN,
+      tenantId: defaultTenant,
+    });
+  }
+  if (
+    process.env.ZG_TWILIO_ACCOUNT_SID &&
+    process.env.ZG_TWILIO_AUTH_TOKEN &&
+    process.env.ZG_TWILIO_FROM_NUMBER
+  ) {
+    adapters.sms = new TwilioAdapter({
+      accountSid: process.env.ZG_TWILIO_ACCOUNT_SID,
+      authToken: process.env.ZG_TWILIO_AUTH_TOKEN,
+      fromNumber: process.env.ZG_TWILIO_FROM_NUMBER,
+      tenantId: defaultTenant,
+      webhookUrl: process.env.ZG_TWILIO_WEBHOOK_URL || undefined,
+      approvalBaseUrl: process.env.ZG_SME_APPROVAL_BASE_URL || undefined,
+    });
+  }
+  return adapters;
+}
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error("DATABASE_URL is required");
@@ -21,8 +61,17 @@ const maxAnswerTokens = process.env.ZG_CHAT_MAX_TOKENS
   ? Number(process.env.ZG_CHAT_MAX_TOKENS)
   : 512;
 const dbRole = process.env.ZG_DB_ROLE || undefined;
+const smeEnabled = process.env.ZG_SME_ENABLED === "true";
 const app = buildServer(
-  { tx: poolTx(pool), embedder, chat, maxAnswerTokens, authenticate: bearerAuth(keys), dbRole },
+  {
+    tx: poolTx(pool),
+    embedder,
+    chat,
+    maxAnswerTokens,
+    authenticate: bearerAuth(keys),
+    dbRole,
+    sme: smeEnabled ? { enabled: true, adapters: smeAdaptersFromEnv() } : undefined,
+  },
   { logger: { level: process.env.LOG_LEVEL ?? "info" } },
 );
 

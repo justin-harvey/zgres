@@ -1,12 +1,17 @@
 /**
- * Opt-in Multi-Channel SME REST routes (doc 06 §6; ADR-0003 D4, D5).
+ * Opt-in Multi-Channel SME REST & Webhook routes (doc 06 §6, §7; ADR-0003 D4, D5).
  *
  * SME-1: POST /api/v1/events/ingest, GET /api/v1/memory/graph
  * SME-2: GET /api/v1/escalations, POST /api/v1/escalations/:id/resolve
+ * SME-3: GET/POST/DELETE /api/v1/identities, POST /api/v1/webhooks/{discord,slack,twilio,email}
  */
 import {
+  type AdapterHttpRequest,
   type AdapterRegistry,
   ChannelEvent,
+  DISCORD_INTERACTION_TYPE,
+  DISCORD_RESPONSE_TYPE,
+  deleteIdentity,
   ESCALATION_STATUSES,
   EscalationConflictError,
   EscalationForbiddenError,
@@ -14,15 +19,24 @@ import {
   type EscalationStatus,
   EscalationValidationError,
   getMemoryGraph,
+  getSlackUrlVerificationChallenge,
+  type IChannelAdapter,
   ingestChannelEvent,
+  isDiscordPing,
   listEscalations,
+  listIdentities,
+  parseSlackInboundBody,
   resolveEscalation,
   SimulatorAdapter,
+  SME_PLATFORMS,
   SME_RING_TIERS,
+  SME_ROLES,
+  type SmePlatform,
   type SmeRingTier,
+  upsertIdentity,
 } from "@zgres/sme";
 import { UUID_RE } from "@zgres/store";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { ServerDeps } from "./server.ts";
 
@@ -74,6 +88,35 @@ const EscalationResolveBodySchema = z.strictObject({
   title: z.string().trim().min(1).max(255).optional(),
   resolver_identity_id: z.string().uuid().optional(),
 });
+
+const IdentityListQuerySchema = z.strictObject({
+  internal_user_id: z.string().min(1).max(128).optional(),
+  platform: z.enum(SME_PLATFORMS).optional(),
+});
+
+const IdentityUpsertBodySchema = z.strictObject({
+  internal_user_id: z.string().trim().min(1).max(128),
+  role: z.enum(SME_ROLES),
+  platform: z.enum(SME_PLATFORMS),
+  platform_user_id: z.string().trim().min(1).max(255),
+});
+
+interface RawWebhookEnvelope {
+  rawBody: string;
+  body: unknown;
+}
+
+function toAdapterRequest(req: FastifyRequest): AdapterHttpRequest {
+  const env = req.body as Partial<RawWebhookEnvelope> | undefined;
+  const rawBody = typeof env?.rawBody === "string" ? env.rawBody : "";
+  const body = env && "rawBody" in env ? env.body : req.body;
+  return {
+    headers: req.headers,
+    rawBody,
+    body,
+    url: req.url,
+  };
+}
 
 export function registerSmeRoutes(
   app: FastifyInstance,
@@ -262,5 +305,308 @@ export function registerSmeRoutes(
       req.log.error({ err }, "sme escalation resolve failed");
       return reply.code(503).send({ error: "sme_resolve_unavailable" });
     }
+  });
+
+  // -------------------------------------------------------------------------
+  // Cross-platform identity wiring (SME-3)
+  // -------------------------------------------------------------------------
+
+  app.get<{ Querystring: Record<string, string> }>("/api/v1/identities", async (req, reply) => {
+    const caller = deps.authenticate(req.headers.authorization);
+    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+
+    const parsed = IdentityListQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: "invalid_request",
+        issues: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+      });
+    }
+
+    try {
+      const identities = await deps.tx(
+        { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole },
+        (db) =>
+          listIdentities(db, {
+            internalUserId: parsed.data.internal_user_id,
+            platform: parsed.data.platform as SmePlatform | undefined,
+          }),
+      );
+      return reply.code(200).send({ identities });
+    } catch (err) {
+      req.log.error({ err }, "sme identities list failed");
+      return reply.code(503).send({ error: "sme_identities_unavailable" });
+    }
+  });
+
+  app.post("/api/v1/identities", async (req, reply) => {
+    const caller = deps.authenticate(req.headers.authorization);
+    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+
+    const parsed = IdentityUpsertBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: "invalid_request",
+        issues: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+      });
+    }
+
+    try {
+      const identity = await deps.tx(
+        { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole },
+        (db) => upsertIdentity(db, parsed.data),
+      );
+      return reply.code(200).send({ identity });
+    } catch (err) {
+      req.log.error({ err }, "sme identity upsert failed");
+      return reply.code(503).send({ error: "sme_identities_unavailable" });
+    }
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/v1/identities/:id", async (req, reply) => {
+    const caller = deps.authenticate(req.headers.authorization);
+    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+
+    if (!UUID_RE.test(req.params.id)) {
+      return reply.code(400).send({ error: "invalid_request", message: "id must be a UUID" });
+    }
+
+    try {
+      const deleted = await deps.tx(
+        { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole },
+        (db) => deleteIdentity(db, req.params.id),
+      );
+      if (!deleted) return reply.code(404).send({ error: "not_found" });
+      return reply.code(200).send({ deleted: true });
+    } catch (err) {
+      req.log.error({ err }, "sme identity delete failed");
+      return reply.code(503).send({ error: "sme_identities_unavailable" });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Layer 1 Webhook Ingress (scoped raw-body parsers for Ed25519 / HMAC)
+  // -------------------------------------------------------------------------
+
+  const runWebhookEvent = async (
+    req: FastifyRequest,
+    adapter: IChannelAdapter,
+    event: ChannelEvent,
+  ) =>
+    ingestChannelEvent(
+      {
+        tx: deps.tx,
+        embedder: deps.embedder,
+        chat: deps.chat,
+        adapters,
+        syncBudgetMs,
+        confidenceThreshold: opts.confidenceThreshold,
+        processPassiveInline: opts.processPassiveInline,
+        onAsyncError: (err, ev) => {
+          req.log.error(
+            { err, event_id: ev.event_id, platform: adapter.platform },
+            "sme async webhook processing failed",
+          );
+        },
+      },
+      {
+        tenant: event.tenant_id,
+        actor: `${adapter.platform}:${event.platform_user_id}`,
+        role: deps.dbRole,
+      },
+      event,
+    );
+
+  app.register(async (webhookApp) => {
+    // Preserve exact raw bytes for cryptographic signature verification without
+    // affecting JSON parsing on the rest of the API server.
+    webhookApp.removeAllContentTypeParsers();
+    webhookApp.addContentTypeParser(
+      "application/json",
+      { parseAs: "string" },
+      (_req, raw, done) => {
+        const rawBody = typeof raw === "string" ? raw : raw.toString("utf8");
+        try {
+          const parsed = rawBody ? JSON.parse(rawBody) : {};
+          done(null, { rawBody, body: parsed } satisfies RawWebhookEnvelope);
+        } catch (err) {
+          done(err as Error);
+        }
+      },
+    );
+    webhookApp.addContentTypeParser(
+      "application/x-www-form-urlencoded",
+      { parseAs: "string" },
+      (_req, raw, done) => {
+        const rawBody = typeof raw === "string" ? raw : raw.toString("utf8");
+        const params = new URLSearchParams(rawBody);
+        const obj: Record<string, string> = {};
+        for (const [k, v] of params.entries()) obj[k] = v;
+        done(null, { rawBody, body: obj } satisfies RawWebhookEnvelope);
+      },
+    );
+
+    webhookApp.post("/api/v1/webhooks/discord", async (req, reply) => {
+      const adapter = adapters.discord;
+      if (!adapter) return reply.code(404).send({ error: "adapter_not_configured" });
+
+      const adapterReq = toAdapterRequest(req);
+      const valid = await adapter.verifySignature(adapterReq);
+      if (!valid) return reply.code(401).send({ error: "invalid_signature" });
+
+      if (isDiscordPing(adapterReq.body)) {
+        return reply.code(200).send({ type: DISCORD_RESPONSE_TYPE.PONG });
+      }
+
+      let event: ChannelEvent;
+      try {
+        event = await adapter.normalizeInbound(adapterReq);
+      } catch (err) {
+        if (err instanceof z.ZodError) {
+          return reply.code(400).send({
+            error: "invalid_request",
+            issues: err.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+          });
+        }
+        return reply.code(400).send({ error: "invalid_request" });
+      }
+
+      try {
+        const result = await runWebhookEvent(req, adapter, event);
+        const interactionType = (adapterReq.body as Record<string, unknown> | null)?.type;
+        if (interactionType === DISCORD_INTERACTION_TYPE.APPLICATION_COMMAND) {
+          if (result.status === "accepted_async") {
+            return reply
+              .code(200)
+              .send({ type: DISCORD_RESPONSE_TYPE.DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE });
+          }
+          return reply.code(200).send({
+            type: DISCORD_RESPONSE_TYPE.CHANNEL_MESSAGE_WITH_SOURCE,
+            data: { content: result.response_action?.body_markdown ?? "Processed." },
+          });
+        }
+        if (
+          interactionType === DISCORD_INTERACTION_TYPE.MESSAGE_COMPONENT ||
+          interactionType === DISCORD_INTERACTION_TYPE.MODAL_SUBMIT
+        ) {
+          return reply.code(200).send({
+            type: DISCORD_RESPONSE_TYPE.CHANNEL_MESSAGE_WITH_SOURCE,
+            data: { content: result.response_action?.body_markdown ?? "Action recorded." },
+          });
+        }
+        return reply.code(result.status === "accepted_async" ? 202 : 200).send(result);
+      } catch (err) {
+        req.log.error({ err }, "discord webhook processing failed");
+        return reply.code(503).send({ error: "sme_webhook_unavailable" });
+      }
+    });
+
+    webhookApp.post("/api/v1/webhooks/slack", async (req, reply) => {
+      const adapter = adapters.slack;
+      if (!adapter) return reply.code(404).send({ error: "adapter_not_configured" });
+
+      const adapterReq = toAdapterRequest(req);
+      const valid = await adapter.verifySignature(adapterReq);
+      if (!valid) return reply.code(401).send({ error: "invalid_signature" });
+
+      const parsedSlack = parseSlackInboundBody(adapterReq);
+      const challenge = getSlackUrlVerificationChallenge(parsedSlack);
+      if (challenge) {
+        return reply.code(200).send(challenge);
+      }
+
+      let event: ChannelEvent;
+      try {
+        event = await adapter.normalizeInbound(adapterReq);
+      } catch (err) {
+        if (err instanceof z.ZodError) {
+          return reply.code(400).send({
+            error: "invalid_request",
+            issues: err.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+          });
+        }
+        return reply.code(400).send({ error: "invalid_request" });
+      }
+
+      try {
+        const result = await runWebhookEvent(req, adapter, event);
+        return reply.code(result.status === "accepted_async" ? 202 : 200).send(result);
+      } catch (err) {
+        if (err instanceof EscalationValidationError) {
+          return reply.code(400).send({ error: "invalid_request", message: err.message });
+        }
+        if (err instanceof EscalationForbiddenError) {
+          return reply.code(403).send({ error: "forbidden", message: err.message });
+        }
+        if (err instanceof EscalationNotFoundError) {
+          return reply.code(404).send({ error: "not_found", message: err.message });
+        }
+        if (err instanceof EscalationConflictError) {
+          return reply.code(409).send({ error: "conflict", message: err.message });
+        }
+        req.log.error({ err }, "slack webhook processing failed");
+        return reply.code(503).send({ error: "sme_webhook_unavailable" });
+      }
+    });
+
+    webhookApp.post("/api/v1/webhooks/twilio", async (req, reply) => {
+      const adapter = adapters.sms;
+      if (!adapter) return reply.code(404).send({ error: "adapter_not_configured" });
+
+      const adapterReq = toAdapterRequest(req);
+      const valid = await adapter.verifySignature(adapterReq);
+      if (!valid) return reply.code(401).send({ error: "invalid_signature" });
+
+      let event: ChannelEvent;
+      try {
+        event = await adapter.normalizeInbound(adapterReq);
+      } catch (err) {
+        if (err instanceof z.ZodError) {
+          return reply.code(400).send({
+            error: "invalid_request",
+            issues: err.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+          });
+        }
+        return reply.code(400).send({ error: "invalid_request" });
+      }
+
+      try {
+        const result = await runWebhookEvent(req, adapter, event);
+        return reply.code(result.status === "accepted_async" ? 202 : 200).send(result);
+      } catch (err) {
+        req.log.error({ err }, "twilio webhook processing failed");
+        return reply.code(503).send({ error: "sme_webhook_unavailable" });
+      }
+    });
+
+    webhookApp.post("/api/v1/webhooks/email", async (req, reply) => {
+      const adapter = adapters.email;
+      if (!adapter) return reply.code(404).send({ error: "adapter_not_configured" });
+
+      const adapterReq = toAdapterRequest(req);
+      const valid = await adapter.verifySignature(adapterReq);
+      if (!valid) return reply.code(401).send({ error: "invalid_signature" });
+
+      let event: ChannelEvent;
+      try {
+        event = await adapter.normalizeInbound(adapterReq);
+      } catch (err) {
+        if (err instanceof z.ZodError) {
+          return reply.code(400).send({
+            error: "invalid_request",
+            issues: err.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+          });
+        }
+        return reply.code(400).send({ error: "invalid_request" });
+      }
+
+      try {
+        const result = await runWebhookEvent(req, adapter, event);
+        return reply.code(result.status === "accepted_async" ? 202 : 200).send(result);
+      } catch (err) {
+        req.log.error({ err }, "email webhook processing failed");
+        return reply.code(503).send({ error: "sme_webhook_unavailable" });
+      }
+    });
   });
 }

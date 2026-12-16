@@ -7,14 +7,17 @@
  * - GET /api/v1/memory/graph (ring counts, priority/prevalence ordering, RLS)
  */
 import assert from "node:assert/strict";
+import { createHmac, generateKeyPairSync, sign } from "node:crypto";
 import { describe, it } from "node:test";
 import { buildServer, type Caller } from "@zgres/api";
 import { type ChatModel, StubChat, StubEmbedder, toVectorLiteral } from "@zgres/llm";
 import {
   type ChannelOutboundAction,
+  DiscordAdapter,
   HOLDING_REPLY_TEXT,
   type IChannelAdapter,
   SimulatorAdapter,
+  SlackAdapter,
 } from "@zgres/sme";
 import { savepointTx } from "@zgres/store";
 import { inTx, skip, T0_NOTE, TENANT_A, TENANT_B } from "./helpers.ts";
@@ -590,6 +593,439 @@ describe("SME-2 online router, confidence gate and escalation engine", { skip },
       await new Promise((r) => setTimeout(r, 120));
       assert.equal(simulator.outboundLog.length, 1);
       assert.equal(simulator.outboundLog[0]?.action.action_type, "thread_reply");
+
+      await app.close();
+    }));
+});
+
+describe("SME-3 live multi-channel adapters and cross-platform routing", { skip }, () => {
+  it("wires cross-platform identities via /api/v1/identities with tenant RLS isolation", () =>
+    inTx(async (s) => {
+      const app = buildServer({
+        tx: savepointTx(s.client),
+        embedder: new StubEmbedder(),
+        chat: new StubChat(),
+        dbRole: "zg_api",
+        authenticate: makeAuth({
+          tokA: { tenant: TENANT_A, actor: "admin_a" },
+          tokB: { tenant: TENANT_B, actor: "admin_b" },
+        }),
+        sme: { enabled: true },
+      });
+
+      const linkDiscord = await app.inject({
+        method: "POST",
+        url: "/api/v1/identities",
+        headers: { authorization: "Bearer tokA" },
+        payload: {
+          internal_user_id: "usr_founder",
+          role: "founder",
+          platform: "discord",
+          platform_user_id: "disc_f1",
+        },
+      });
+      assert.equal(linkDiscord.statusCode, 200);
+      const discId = linkDiscord.json().identity.id as string;
+
+      const linkSlack = await app.inject({
+        method: "POST",
+        url: "/api/v1/identities",
+        headers: { authorization: "Bearer tokA" },
+        payload: {
+          internal_user_id: "usr_founder",
+          role: "founder",
+          platform: "slack",
+          platform_user_id: "U_FOUNDER_1",
+        },
+      });
+      assert.equal(linkSlack.statusCode, 200);
+
+      // Tenant A lists both linked accounts for usr_founder
+      const listA = await app.inject({
+        method: "GET",
+        url: "/api/v1/identities?internal_user_id=usr_founder",
+        headers: { authorization: "Bearer tokA" },
+      });
+      assert.equal(listA.statusCode, 200);
+      assert.equal(listA.json().identities.length, 2);
+
+      // Tenant B sees zero identities
+      const listB = await app.inject({
+        method: "GET",
+        url: "/api/v1/identities",
+        headers: { authorization: "Bearer tokB" },
+      });
+      assert.equal(listB.statusCode, 200);
+      assert.equal(listB.json().identities.length, 0);
+
+      // Tenant B cannot delete Tenant A's identity
+      const delCross = await app.inject({
+        method: "DELETE",
+        url: `/api/v1/identities/${discId}`,
+        headers: { authorization: "Bearer tokB" },
+      });
+      assert.equal(delCross.statusCode, 404);
+
+      // Tenant A can delete its own identity
+      const delOwn = await app.inject({
+        method: "DELETE",
+        url: `/api/v1/identities/${discId}`,
+        headers: { authorization: "Bearer tokA" },
+      });
+      assert.equal(delOwn.statusCode, 200);
+      assert.equal(delOwn.json().deleted, true);
+
+      await app.close();
+    }));
+
+  it("handles Discord PING, Slack url_verification, and rejects invalid webhook signatures", () =>
+    inTx(async (s) => {
+      const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+      const spki = publicKey.export({ format: "der", type: "spki" });
+      const discordPubHex = spki.subarray(spki.length - 32).toString("hex");
+      const slackSecret = "slack-test-secret";
+      const nowSec = Math.floor(Date.now() / 1000);
+
+      const discord = new DiscordAdapter({
+        publicKey: discordPubHex,
+        botToken: "disc-bot",
+        tenantId: TENANT_A,
+      });
+      const slack = new SlackAdapter({
+        signingSecret: slackSecret,
+        botToken: "xoxb-test",
+        tenantId: TENANT_A,
+        now: () => nowSec,
+      });
+
+      const app = buildServer({
+        tx: savepointTx(s.client),
+        embedder: new StubEmbedder(),
+        chat: new StubChat(),
+        dbRole: "zg_api",
+        authenticate: makeAuth({ tokA: { tenant: TENANT_A, actor: "admin_a" } }),
+        sme: { enabled: true, adapters: { discord, slack } },
+      });
+
+      // Invalid Discord signature -> 401
+      const badDisc = await app.inject({
+        method: "POST",
+        url: "/api/v1/webhooks/discord",
+        headers: {
+          "content-type": "application/json",
+          "x-signature-ed25519": "00".repeat(64),
+          "x-signature-timestamp": String(nowSec),
+        },
+        payload: JSON.stringify({ type: 1 }),
+      });
+      assert.equal(badDisc.statusCode, 401);
+
+      // Valid Discord PING -> PONG { type: 1 }
+      const pingBody = JSON.stringify({ type: 1 });
+      const pingTs = String(nowSec);
+      const pingSig = sign(null, Buffer.from(`${pingTs}${pingBody}`, "utf8"), privateKey).toString(
+        "hex",
+      );
+      const pongRes = await app.inject({
+        method: "POST",
+        url: "/api/v1/webhooks/discord",
+        headers: {
+          "content-type": "application/json",
+          "x-signature-ed25519": pingSig,
+          "x-signature-timestamp": pingTs,
+        },
+        payload: pingBody,
+      });
+      assert.equal(pongRes.statusCode, 200);
+      assert.deepEqual(pongRes.json(), { type: 1 });
+
+      // Valid Slack url_verification -> { challenge }
+      const challengeBody = JSON.stringify({
+        type: "url_verification",
+        challenge: "challenge_token_123",
+      });
+      const slackTs = String(nowSec);
+      const slackSig = `v0=${createHmac("sha256", slackSecret)
+        .update(`v0:${slackTs}:${challengeBody}`)
+        .digest("hex")}`;
+      const challengeRes = await app.inject({
+        method: "POST",
+        url: "/api/v1/webhooks/slack",
+        headers: {
+          "content-type": "application/json",
+          "x-slack-signature": slackSig,
+          "x-slack-request-timestamp": slackTs,
+        },
+        payload: challengeBody,
+      });
+      assert.equal(challengeRes.statusCode, 200);
+      assert.deepEqual(challengeRes.json(), { challenge: "challenge_token_123" });
+
+      // Stale Slack timestamp (> 300s) -> 401
+      const staleTs = String(nowSec - 600);
+      const staleSig = `v0=${createHmac("sha256", slackSecret)
+        .update(`v0:${staleTs}:${challengeBody}`)
+        .digest("hex")}`;
+      const staleRes = await app.inject({
+        method: "POST",
+        url: "/api/v1/webhooks/slack",
+        headers: {
+          "content-type": "application/json",
+          "x-slack-signature": staleSig,
+          "x-slack-request-timestamp": staleTs,
+        },
+        payload: challengeBody,
+      });
+      assert.equal(staleRes.statusCode, 401);
+
+      await app.close();
+    }));
+
+  it("SME-3 exit: Discord question -> gap escalated to founder Slack DM -> Slack [Approve] -> core rule locked -> cited reply posted to Discord thread", () =>
+    inTx(async (s) => {
+      const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+      const spki = publicKey.export({ format: "der", type: "spki" });
+      const discordPubHex = spki.subarray(spki.length - 32).toString("hex");
+      const slackSecret = "slack-e2e-secret";
+      const nowSec = Math.floor(Date.now() / 1000);
+
+      // Capture all outbound HTTP calls made by DiscordAdapter and SlackAdapter.
+      const discordOutbound: { url: string; body: Record<string, unknown> }[] = [];
+      const slackOutbound: { url: string; body: Record<string, unknown> }[] = [];
+
+      const discord = new DiscordAdapter({
+        publicKey: discordPubHex,
+        botToken: "disc-bot-tok",
+        tenantId: TENANT_A,
+        botUserId: "BOT_ZGRES",
+        fetch: async (input, init) => {
+          const url = String(input);
+          const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+          discordOutbound.push({ url, body });
+          return new Response(JSON.stringify({ id: `disc_msg_${discordOutbound.length}` }), {
+            status: 200,
+          });
+        },
+      });
+
+      const slack = new SlackAdapter({
+        signingSecret: slackSecret,
+        botToken: "xoxb-e2e",
+        tenantId: TENANT_A,
+        now: () => nowSec,
+        fetch: async (input, init) => {
+          const url = String(input);
+          const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+          slackOutbound.push({ url, body });
+          if (url.endsWith("/conversations.open")) {
+            return new Response(JSON.stringify({ ok: true, channel: { id: "D_FOUNDER_SLACK" } }), {
+              status: 200,
+            });
+          }
+          return new Response(
+            JSON.stringify({ ok: true, ts: `170000000${slackOutbound.length}.000100` }),
+            { status: 200 },
+          );
+        },
+      });
+
+      // Configure tenant A's founder preferred channel = slack
+      await s.as("zg_admin", TENANT_A, true);
+      await s.q(
+        `INSERT INTO tenants (id, name, founder_preferred_channel)
+         VALUES ($1, 'Acme Corp', 'slack')
+         ON CONFLICT (id) DO UPDATE SET founder_preferred_channel = 'slack'`,
+        [TENANT_A],
+      );
+
+      const app = buildServer({
+        tx: savepointTx(s.client),
+        embedder: new StubEmbedder(),
+        chat: new StubChat(),
+        dbRole: "zg_api",
+        authenticate: makeAuth({ tokA: { tenant: TENANT_A, actor: "admin_a" } }),
+        sme: { enabled: true, adapters: { discord, slack } },
+      });
+
+      // Wire cross-platform identities: employee on Discord, founder on Slack
+      await app.inject({
+        method: "POST",
+        url: "/api/v1/identities",
+        headers: { authorization: "Bearer tokA" },
+        payload: {
+          internal_user_id: "usr_emp_1",
+          role: "employee",
+          platform: "discord",
+          platform_user_id: "DISC_EMP_42",
+        },
+      });
+      await app.inject({
+        method: "POST",
+        url: "/api/v1/identities",
+        headers: { authorization: "Bearer tokA" },
+        payload: {
+          internal_user_id: "usr_founder_1",
+          role: "founder",
+          platform: "slack",
+          platform_user_id: "U_FOUNDER_99",
+        },
+      });
+
+      // 1. Employee asks an operational question in a Discord thread
+      const discordQuestionPayload = JSON.stringify({
+        id: "disc_evt_q1",
+        channel_id: "chan_ops_1",
+        thread_id: "thr_discord_777",
+        author: { id: "DISC_EMP_42" },
+        content: "<@BOT_ZGRES> What is our contractor equipment reimbursement limit?",
+        mentions: [{ id: "BOT_ZGRES" }],
+      });
+      const discTs = String(nowSec);
+      const discSig = sign(
+        null,
+        Buffer.from(`${discTs}${discordQuestionPayload}`, "utf8"),
+        privateKey,
+      ).toString("hex");
+
+      const askRes = await app.inject({
+        method: "POST",
+        url: "/api/v1/webhooks/discord",
+        headers: {
+          "content-type": "application/json",
+          "x-signature-ed25519": discSig,
+          "x-signature-timestamp": discTs,
+        },
+        payload: discordQuestionPayload,
+      });
+      assert.equal(askRes.statusCode, 200);
+      const askBody = askRes.json();
+      assert.equal(askBody.status, "escalated");
+      const escalationId = askBody.escalation_id as string;
+      assert.ok(escalationId);
+
+      // Verify holding reply posted to the original Discord thread
+      assert.equal(discordOutbound.length, 1);
+      assert.equal(
+        discordOutbound[0]?.url,
+        "https://discord.com/api/v10/channels/thr_discord_777/messages",
+      );
+      assert.equal(discordOutbound[0]?.body.content, HOLDING_REPLY_TEXT);
+
+      // Verify approval card appeared in founder's Slack DM with Block Kit buttons
+      assert.equal(slackOutbound.length, 2);
+      assert.equal(slackOutbound[0]?.url, "https://slack.com/api/conversations.open");
+      assert.equal(slackOutbound[0]?.body.users, "U_FOUNDER_99");
+      assert.equal(slackOutbound[1]?.url, "https://slack.com/api/chat.postMessage");
+      assert.equal(slackOutbound[1]?.body.channel, "D_FOUNDER_SLACK");
+      const blocks = slackOutbound[1]?.body.blocks as Array<Record<string, unknown>>;
+      const actionsBlock = blocks.find((b) => b.type === "actions");
+      assert.ok(actionsBlock, "Slack approval card must include interactive actions block");
+
+      // 2. Founder clicks [Approve] in Slack with authoritative ruling
+      const rulingText =
+        "Contractor equipment reimbursement is capped at $1,000 per year with receipt.";
+      const slackCallbackPayload = {
+        type: "block_actions",
+        trigger_id: "trig_approve_1",
+        user: { id: "U_FOUNDER_99" },
+        channel: { id: "D_FOUNDER_SLACK" },
+        message: { ts: "1700000002.000100" },
+        state: {
+          values: {
+            [`sme_ruling_input:${escalationId}`]: {
+              ruling_text: { value: rulingText },
+            },
+          },
+        },
+        actions: [
+          {
+            action_id: `sme:approve:${escalationId}`,
+            value: `sme:approve:${escalationId}`,
+            action_ts: "1700000005.000100",
+          },
+        ],
+      };
+      const rawForm = `payload=${encodeURIComponent(JSON.stringify(slackCallbackPayload))}`;
+      const slackTs = String(nowSec);
+      const slackSig = `v0=${createHmac("sha256", slackSecret)
+        .update(`v0:${slackTs}:${rawForm}`)
+        .digest("hex")}`;
+
+      const approveRes = await app.inject({
+        method: "POST",
+        url: "/api/v1/webhooks/slack",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "x-slack-signature": slackSig,
+          "x-slack-request-timestamp": slackTs,
+        },
+        payload: rawForm,
+      });
+      assert.equal(approveRes.statusCode, 200);
+      const approveBody = approveRes.json();
+      assert.equal(approveBody.status, "processed");
+      assert.equal(approveBody.reason, "escalation_approved");
+      assert.ok(approveBody.locked_node_id);
+
+      // Verify rule is locked as immutable Tier 1 core note in DB
+      await s.as("zg_api", TENANT_A);
+      const lockedNote = await s.one<{
+        ring: string;
+        effective_tier: number;
+        human_verified: boolean;
+      }>("SELECT ring, effective_tier, human_verified FROM atomic_notes WHERE id = $1", [
+        approveBody.locked_node_id,
+      ]);
+      assert.equal(lockedNote.ring, "core");
+      assert.equal(lockedNote.effective_tier, 1);
+      assert.equal(lockedNote.human_verified, true);
+
+      // Verify final cited answer posted back to the original Discord thread!
+      assert.equal(discordOutbound.length, 2);
+      assert.equal(
+        discordOutbound[1]?.url,
+        "https://discord.com/api/v10/channels/thr_discord_777/messages",
+      );
+      assert.ok(
+        String(discordOutbound[1]?.body.content).includes(rulingText),
+        "Discord thread reply must include approved ruling text",
+      );
+      assert.ok(
+        String(discordOutbound[1]?.body.content).includes(approveBody.locked_node_id),
+        "Discord thread reply must cite the locked core memory node",
+      );
+
+      // 3. Subsequent Discord question now answers directly from locked core memory
+      const followUpPayload = JSON.stringify({
+        id: "disc_evt_q2",
+        channel_id: "chan_ops_1",
+        thread_id: "thr_discord_778",
+        author: { id: "DISC_EMP_42" },
+        content: `<@BOT_ZGRES> ${rulingText}`,
+        mentions: [{ id: "BOT_ZGRES" }],
+      });
+      const followUpSig = sign(
+        null,
+        Buffer.from(`${discTs}${followUpPayload}`, "utf8"),
+        privateKey,
+      ).toString("hex");
+      const followUpRes = await app.inject({
+        method: "POST",
+        url: "/api/v1/webhooks/discord",
+        headers: {
+          "content-type": "application/json",
+          "x-signature-ed25519": followUpSig,
+          "x-signature-timestamp": discTs,
+        },
+        payload: followUpPayload,
+      });
+      assert.equal(followUpRes.statusCode, 200);
+      assert.equal(followUpRes.json().status, "processed");
+      assert.equal(discordOutbound.length, 3);
+      assert.equal(
+        discordOutbound[2]?.url,
+        "https://discord.com/api/v10/channels/thr_discord_778/messages",
+      );
 
       await app.close();
     }));
