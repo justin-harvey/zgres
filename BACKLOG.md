@@ -1,5 +1,15 @@
 # BACKLOG
 
+## ▶ NEXT SESSION PICKUP
+- **Updated:** 2026-12-16 · **Worktree:** `/home/nah/zgres-sme` · **Branch:** `sme-6-control-center` (base `b3a96df`, clean working tree, pushed to `origin/sme-6-control-center`; `main` pushed at `bf923a3`; `m7-v2-topology` in `/home/nah/zgres` synced at `5dd4dc2`)
+- **Verified gates (2026-12-16):** `pnpm typecheck` (`tsc -b`), `pnpm lint` (`biome check .`), `pnpm test` (**96/96** passing), `DATABASE_URL=postgresql://postgres:localdev@127.0.0.1:55432/zettel_gres_sme_test pnpm test:db` (**89/89** passing, incl. SME-6 E2E across all 6 views).
+- **Landed this session:**
+  - `b3a96df` — **SME-6 Control Center & Frontend UI** (`packages/control-center`, `pnpm ui`, zero backend schema changes, zero external runtime deps): typed Section 6 `SmeApiClient`, concentric `computeRadarLayout`, XSS-safe `renderMarkdown` with `[node:UUID]` citation pills, static SPA + `/api/v1/*` proxy server (`packages/control-center/src/server.ts`), all 6 views (`packages/control-center/public/{index.html,styles.css,app.js}`), unit tests (`packages/control-center/test/control-center.test.ts`), and E2E DB test (`db/tests/sme.test.ts`).
+- **Next concrete steps:**
+  1. Reconcile & merge `sme-6-control-center` (migrations `0020`–`0023`) and/or `m7-v2-topology` (migrations `0015`–`0018`) into `main`.
+  2. In `/home/nah/zgres` (`m7-v2-topology`): start **M7 route sessions + `qualifying_question`** (`0019`, doc 04 lines 38–55, `packages/api/src/recall-run.ts`, `packages/store`), then M7 two-tier online cascade.
+- **Human-only / external items:** M6 Claude Code MCP exercise, `ANTHROPIC_API_KEY` for live shadow sleep teacher, hosted Supabase dry-run.
+
 Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file holds what is still open across milestones.
 
 ## Next up
