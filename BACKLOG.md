@@ -12,7 +12,8 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
   1. Exercise the MCP tools from Claude Code (the BUILD-PLAN gate): `deploy/quickstart.sh`, then `claude mcp add --transport http zettel-gres http://127.0.0.1:8788/mcp --header "Authorization: Bearer $ZG_TOKEN"` and ask it to ingest and recall. Not done by the agent because it edits Justin's own Claude Code config.
   2. Done: MIT LICENSE added (2026-12-14).
   3. Done: `v0.1.0` tagged 2026-12-14 (commit `9e843b0`). The release workflow passed (gates, then a multi-arch image): `ghcr.io/justin-harvey/zgres:0.1.0` (also `0.1` and `latest`), anonymously pullable, labelled MIT.
-- **M7 (after M6 closes):** V2 topology (BUILD-PLAN.md M7).
+- **M7 (in progress on branch `m7-v2-topology`, started 2026-12-16 at Justin's request while the M6 Claude Code check is still open):** V2 topology (BUILD-PLAN.md M7). Order: ground-truth floor (done), ring migration (Job 6), Job 3 tag hygiene, route sessions + `qualifying_question`, two-tier cascade (needs a cross-family escalation model and credentials).
+  - **Done: 15% ground-truth floor.** Migration 0015, ADR-0001 D20, runbook step 9, `db/tests/floor.test.ts` (8 tests) plus a CLI test; `zg note verify` and `zg floor status`. Not merged.
 - **Multi-Channel SME (in progress at SME-0, 2026-12-16):** `SME-0` to `SME-6` added below. Spec archived in `docs/spec/06 ...` and `docs/adr/0003-multi-channel-sme.md` drafted (Proposed; needs Justin's review to close `SME-0` and unlock `SME-1`).
 
 ## Resuming in a new session
@@ -27,7 +28,7 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
   Both models are already cached in the `models` volume.
 - **App profile:** `deploy/quickstart.sh` (or `docker compose -f deploy/docker-compose.yml --profile app up -d`) adds `zettel-migrate`, `zettel-api` (8787), `zettel-mcp` (8788) and `zettel-worker`, from the `zgres:local` image. The dev `deploy/.env` does not hold the app-profile values yet; the quick start writes them. Never `down -v`: it deletes the shared `zgres_models` volume.
 - **Databases:**
-  - The dev database is `zettel_gres`, migrated through 0014.
+  - The dev database is `zettel_gres`, migrated through 0015.
   - `zg_bench` (1.6 GB) holds the 100k-note bench corpus. Drop it when you don't need it; `pnpm bench:corpus` rebuilds it in about 2.5 minutes. The M4 touch bench changed its edge weights and touch counts and set `atomic_notes` fillfactor 85 there (experiment); rebuild it before comparing recall latency with M3.
 - **Environment for tests:** `DATABASE_URL=postgresql://postgres:<POSTGRES_PASSWORD from deploy/.env>@127.0.0.1:<ZG_DB_PORT>/zettel_gres`, then `pnpm test:db`.
 - **Real models:** set `ZG_EMBED_URL=http://127.0.0.1:8081` and `ZG_CHAT_URL=http://127.0.0.1:8082`. Without them the deterministic stubs are used.
@@ -74,6 +75,12 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 - **Done in M6:** the `sleep-agent` MCP profile (contract, candidates, verdicts over the agent login); Supabase hardening (migration 0014, revoke instead of moving the schema, D18) and `docs/runbooks/supabase.md`; `pnpm zg verdicts apply` for approved Tier 0/1 verdicts.
 - **Open:** Supabase Auth JWT to tenant mapping (`app_metadata.zg_tenant_id`, JWKS verification) for the API and MCP. Not built; API keys only.
 
+## Carried forward from M7 (so far)
+- **New tenants start paused.** No verified notes means every cluster is below the floor, so the sleep cycle consolidates nothing until an admin verifies about 15% (`zg note verify`) or approves the floor escalation. This is the axiom as written; decide whether onboarding should include a verification pass, or whether the default `ground_truth_min_cluster_size` (10) or the waiver window (7 days) should change.
+- **`bench/sleep-cycle.ts` not re-run under the floor.** Its tenants have no verified notes, so a re-run would measure a paused cycle. Seed a verified share (or set the floor to 0, and say so) before re-running for M8.
+- **Floor status over the API/MCP.** Run stats carry `ground_truth` (so `GET /v1/workers/sleep-cycle/{id}` and `tool_sleep_cycle_status` show it), but there is no route listing `ground_truth_clusters`; `zg floor status` is admin-only. Add a read route with the M8 audit dashboard.
+- **Floor evaluation cost.** The snapshot is a group-by over `note_tags` for the tenant, run twice a pass; not measured on the 100k bench corpus yet.
+
 ## Carried forward from M6
 - **Supabase profile never run on a live project.** `db/tests/hosted.test.ts` simulates Supabase's grants only. Dry-run `docs/runbooks/supabase.md` on a throwaway project; watch for `vector` living in the `extensions` schema, `postgres` not being a superuser, and Supavisor user naming.
 - **Claude Code exercise of the MCP tools** (BUILD-PLAN M6 gate) is Justin's step, see "To close M6".
@@ -92,7 +99,7 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 - **Decay and the uncited nudge compound.** Test Case 4 passes as doc 04 writes it (back to back, F1 delta 0%). Over 40 simulated days, decay alone cost 0 to 3.5% F1, and with touches 0 to 11.7%: the stub chat cites only its first three blocks, so walked-but-uncited edges are nudged down on top of decay (`docs/bench/M5.md`). Measure with SmolLM3 (which cites less still) before M7 ring migration leans on edge weights; options are a softer uncited nudge for edges a recall walked through, or excluding uncited-but-walked edges from the nudge.
 - **Ingest latency during consolidation** roughly triples (p95 38 to 113 ms at 10 ingests/s while a 10k backlog drains). The applier writes up to `max_verdicts_per_run` verdicts and audit rows in one transaction on the global chain. Consider applying in chunks, or lower the default cap, and fold into the M8 audit contention work.
 - **The SemanticVerifier is still unwired.** The teacher adapters are the natural backend for `anchor:api_contract_stability`, asynchronously (a model judge cannot meet the 250 ms anchor on CPU).
-- **15% ground-truth floor** (M7) does not exist yet, so nothing pauses pruning in a poorly verified cluster.
+- **Done at M7:** the 15% ground-truth floor (ADR-0001 D20).
 - **One audit row per applied verdict** on the global hash chain; a big first supervised run (hundreds of supersedes) serialises on the audit advisory lock. Caps keep it bounded; measure with the M8 contention work.
 
 ## Future work: Multi-Channel SME (SME-0 to SME-6)

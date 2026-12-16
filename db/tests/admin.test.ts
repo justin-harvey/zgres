@@ -11,8 +11,10 @@ import {
   axiomList,
   axiomUpsert,
   CliError,
+  floorStatus,
   ingestParked,
   ingestRequeue,
+  noteVerify,
   validateRule,
   verdictApply,
   verdictList,
@@ -315,5 +317,40 @@ test("parked ingest jobs: listed and re-queued by an admin only", { skip }, () =
     assert.deepEqual(j, { attempts: 0, due: true });
     await s.as("zg_api", TENANT_A);
     await s.denied("SELECT zg_admin_requeue_ingest(NULL)", [], "permission denied", "42501");
+  }),
+);
+
+test("zg note verify and zg floor status (M7 ground-truth floor)", { skip }, () =>
+  inTx(async (s) => {
+    const ids: string[] = [];
+    for (let i = 0; i < 6; i++) ids.push(await note(s, `Floor fact ${i} for the CLI.`));
+    const a = admin(s);
+
+    const before = await floorStatus(a, TENANT_A);
+    assert.equal(before.clusters.length, 1);
+    assert.equal(before.clusters[0]?.kind, "residual");
+    assert.equal(before.clusters[0]?.paused, true);
+    assert.equal(before.summary?.escalated, 0, "status never escalates");
+
+    await assert.rejects(noteVerify(a, TENANT_A, ids[0] as string, {}), /--reason is required/);
+    const r = await noteVerify(a, TENANT_A, ids[0] as string, { reason: "read it, it is right" });
+    assert.equal(r?.changed, true);
+    assert.equal(r?.verified_by, "ops-alice");
+    const again = await noteVerify(a, TENANT_A, ids[0] as string, { reason: "twice" });
+    assert.equal(again?.changed, false);
+
+    const after = await floorStatus(a, TENANT_A);
+    assert.equal(after.clusters[0]?.verified_notes, 1);
+    assert.equal(after.clusters[0]?.paused, false, "1 of 6 = 16.7%, over the floor");
+
+    const undo = await noteVerify(a, TENANT_A, ids[0] as string, { undo: true, reason: "wrong" });
+    assert.equal(undo?.human_verified, false);
+    await s.as("superuser");
+    const audits = await s.one<{ actions: string[] }>(
+      `SELECT array_agg(action ORDER BY id) AS actions FROM governance_audit_log
+       WHERE target_id = $1 AND action LIKE '%verify_note'`,
+      [ids[0]],
+    );
+    assert.deepEqual(audits.actions, ["verify_note", "unverify_note"]);
   }),
 );

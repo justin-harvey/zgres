@@ -162,6 +162,35 @@ curl -X POST http://127.0.0.1:8787/v1/governance/audit/<id>/resolve \
 
 The API answers 403 for a non-admin key, 404 for a row in another tenant or one that does not exist, and 409 if the row is already resolved.
 
+## Step 9: keep the ground-truth floor (M7)
+
+`axiom:human_ground_truth_floor` pauses automated pruning wherever too little of the memory is human-verified. Every run checks each cluster's ratio of human-verified active notes against `human_ground_truth_floor` (0.15). A cluster is a Tier 2 tag with at least `ground_truth_min_cluster_size` (10) active notes; everything else is one residual cluster for the tenant.
+
+In a cluster below the floor:
+
+- noise is not quarantined and expired quarantine is not pruned;
+- edges keep decaying, but none are deleted;
+- pending dedupe and contradiction verdicts stay pending (`floor_paused` in the run's verdict stats). A verdict a human approved still applies.
+
+**A new tenant starts below the floor.** It has no verified notes, so it starts with every cluster paused. Plan the first verification pass before promoting to supervised, or nothing will be consolidated.
+
+See the clusters, paused first:
+
+```bash
+pnpm zg floor status <tenant>
+```
+
+Each paused cluster raises one escalation, `sleep:ground_truth_floor_breach`, targeting the tag (or, for the residual cluster, the tenant id). It is not raised again while it is open, or within `ground_truth_reescalate_days` (7). There are two ways out:
+
+1. **Verify notes** until the ratio is over the floor. The pause lifts on the next run:
+
+   ```bash
+   pnpm zg note verify <tenant> <note_id> --reason "checked against the runbook" --actor <you> --yes
+   pnpm zg note verify <tenant> <note_id> --undo --reason "was wrong" --actor <you> --yes
+   ```
+
+2. **Approve the escalation** (`approve_mutation`, step 8). Pruning then proceeds in that cluster for `ground_truth_waiver_days` (7), and the next breach escalates again. `reject_mutation` or `acknowledge` keep the pause.
+
 ## Reproducing this for a new deployment
 
 The same sequence, start to finish, for a new organization on a fresh database:

@@ -127,6 +127,7 @@ Each milestone ships as one or more PRs to `main`, with CI green and an exit gat
 - Job 3 tag hygiene (synonym canonicalisation at cos >= 0.88, hub tags over 15% flagged for split).
 - 15% human ground-truth floor enforced per cluster (pauses pruning, logs escalation).
 - **Exit:** ring telemetry stable over a 10-cycle run; route-session tests incl. TTL expiry; floor breach pauses pruning in a test cluster.
+- **Progress (2026-12-16, ADR-0001 D20):** ground-truth floor done (migration 0015): tag and residual clusters, pause of noise, quarantine pruning, edge deletion and pending verdicts, one escalation per paused cluster with an approve-to-waive window, `zg note verify` and `zg floor status`. `db/tests/floor.test.ts` covers the floor part of the exit (a breach pauses pruning in a test cluster). Ring migration, Job 3, routing sessions and the cascade are next.
 
 ### M8. Evaluation, observability, hardening (Phase 5)
 - Multi-hop benchmark vs flat RAG on a public multi-hop set (MuSiQue or 2WikiMultiHopQA subset) plus the synthetic corpus; report F1 and latency.

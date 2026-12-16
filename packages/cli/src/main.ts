@@ -27,6 +27,10 @@
  *   zg anchor promote <tenant> <note_id> --tag anchor:name [--rule-file rule.json]
  *                     --reason "..." --actor <you> [--force] --yes
  *
+ * Ground-truth floor (M7, axiom:human_ground_truth_floor):
+ *   zg floor status   <tenant>   (per-cluster human-verified ratio; paused clusters first)
+ *   zg note verify    <tenant> <note_id> [--undo] --reason "..." --actor <you> --yes
+ *
  * Parked ingest jobs:
  *   zg ingest parked  <tenant>
  *   zg ingest requeue <tenant> [--note <note_id>] --actor <you> --yes
@@ -45,8 +49,10 @@ import {
   axiomList,
   axiomUpsert,
   CliError,
+  floorStatus,
   ingestParked,
   ingestRequeue,
+  noteVerify,
   verdictApply,
   verdictList,
 } from "./commands.ts";
@@ -167,6 +173,19 @@ try {
           rule: ruleFile(),
           reason: flag("reason"),
           force: flags.has("force"),
+        }),
+      );
+      break;
+    case "floor status":
+      show(await floorStatus(ctx, arg(0, "tenant")));
+      break;
+    case "note verify":
+      needActor();
+      write();
+      show(
+        await noteVerify(ctx, arg(0, "tenant"), arg(1, "note_id"), {
+          undo: flags.has("undo"),
+          reason: flag("reason"),
         }),
       );
       break;

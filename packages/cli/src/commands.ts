@@ -256,6 +256,46 @@ export async function anchorPromote(
   });
 }
 
+// --- Ground truth (M7, axiom:human_ground_truth_floor) -----------------------
+
+/** Marks (or, with undo, unmarks) a note human_verified. */
+export async function noteVerify(
+  a: AdminCtx,
+  tenant: string,
+  noteId: string,
+  opts: { undo?: boolean; reason?: string },
+) {
+  if (!UUID_RE.test(noteId)) throw new CliError("note id must be a uuid");
+  const why = requireReason(opts.reason);
+  return asAdmin(a, tenant, async (db) => {
+    const { rows } = await db.query<{ r: Record<string, unknown> }>(
+      "SELECT zg_admin_verify_note($1, $2, $3) AS r",
+      [noteId.toLowerCase(), opts.undo !== true, why],
+    );
+    return rows[0]?.r;
+  });
+}
+
+/**
+ * Re-evaluates the tenant's ground-truth clusters (no escalation is raised:
+ * sleep runs do that) and lists them, paused first.
+ */
+export async function floorStatus(a: AdminCtx, tenant: string) {
+  return asAdmin(a, tenant, async (db) => {
+    const ev = await db.query<{ r: Record<string, unknown> }>(
+      "SELECT zg_ground_truth_evaluate(NULL, false) AS r",
+    );
+    const { rows } = await db.query(
+      `SELECT kind, label, cluster_key::text, active_notes, verified_notes, ratio, floor,
+              breached, paused, waived_until, escalation_audit_id::text AS escalation_audit_id
+       FROM ground_truth_clusters WHERE tenant_id = $1
+       ORDER BY paused DESC, ratio NULLS LAST, label`,
+      [tenant.toLowerCase()],
+    );
+    return { summary: ev.rows[0]?.r, clusters: rows };
+  });
+}
+
 // --- Parked ingest jobs -----------------------------------------------------
 
 export async function ingestParked(a: AdminCtx, tenant: string) {

@@ -14,7 +14,24 @@ import {
   type Verdict,
 } from "@zgres/llm";
 import { runSleepPass, runSleepRun, savepointTx, scramSha256Verifier } from "@zgres/store";
-import { inTx, type Session, skip, T1_NOTE, TENANT_A, TENANT_B } from "./helpers.ts";
+import {
+  inTx as baseInTx,
+  floorOff,
+  type Session,
+  skip,
+  T1_NOTE,
+  TENANT_A,
+  TENANT_B,
+} from "./helpers.ts";
+
+// These M5 tests run in tenants with no human-verified notes, where the M7
+// ground-truth floor would pause every prune and consolidation; the floor
+// has its own tests in floor.test.ts.
+const inTx = (fn: (s: Session) => Promise<void>) =>
+  baseInTx(async (s) => {
+    await floorOff(s);
+    await fn(s);
+  });
 
 const stub = new StubEmbedder();
 
