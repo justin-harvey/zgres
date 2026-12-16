@@ -123,7 +123,7 @@ Each milestone ships as one or more PRs to `main`, with CI green and an exit gat
 ### M7. V2 topology
 - Job 6 ring migration (exterior -> connective -> core promotion, stale core demotion, 20% core cap and 60% exterior alerts).
 - Interactive decision-tree routing: `branch_ambiguity_margin`, `route_sessions` (15 min TTL, HTTP 410 on expiry), `qualifying_question` SSE event, `selected_branch_id` resume, `interactive=false` auto-pick.
-- Two-tier online cascade: escalate when contradictions > 0, hops == 3, or ambiguity high; escalation model must be a different family from the teacher.
+- Two-tier online cascade: escalate when contradictions > 0, hops == 3, or ambiguity high; escalation model must be a different family from the teacher. Per Justin (2026-12-16) the escalation model is a per-tenant setting, not a fixed model: M7 needs only ESC-1 (plumbing, stub, env default); ESC-2 to ESC-5 (tenant policy, test and shadow, admin API, configuration page) are specced in ADR-0004.
 - Job 3 tag hygiene (synonym canonicalisation at cos >= 0.88, hub tags over 15% flagged for split).
 - 15% human ground-truth floor enforced per cluster (pauses inward promotion and contradiction verdicts, logs escalation; pruning continues, ADR-0001 D22).
 - **Exit:** ring telemetry stable over a 10-cycle run; route-session tests incl. TTL expiry; floor breach pauses ring promotion and pending contradiction verdicts in a test cluster while pruning continues (amended by ADR-0001 D22, Justin, 2026-12-16).
