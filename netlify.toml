@@ -1,8 +1,13 @@
-# Netlify deployment configuration for the Zettel-Gres SME Control Center SPA.
-# The Control Center has zero build steps and zero external runtime dependencies.
+# Netlify deployment configuration for the Zettel-Gres SME Control Center + Serverless API.
+# Static SPA is served from packages/control-center/public with zero build step.
+# /api/v1/* and /healthz are handled by netlify/functions/api.mts backed by Supabase Postgres.
 
 [build]
   publish = "packages/control-center/public"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
 
 # Security headers matching packages/control-center/src/server.ts
 [[headers]]
@@ -12,20 +17,7 @@
     X-Frame-Options = "DENY"
     Referrer-Policy = "no-referrer"
 
-# Optional: uncomment and point to your hosted zettel-api origin for zero-CORS proxying.
-# [[redirects]]
-#   from = "/api/v1/*"
-#   to = "https://your-zettel-api.example.com/api/v1/:splat"
-#   status = 200
-#   force = true
-#
-# [[redirects]]
-#   from = "/healthz"
-#   to = "https://your-zettel-api.example.com/healthz"
-#   status = 200
-#   force = true
-
-# SPA fallback for client-side routes (only when a static asset does not exist)
+# SPA fallback for client-side routes (only when a static asset or function route does not exist)
 [[redirects]]
   from = "/*"
   to = "/index.html"
