@@ -2,5 +2,10 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "outDir": "../../.tsbuild/api", "rootDir": "." },
   "include": ["src", "test"],
-  "references": [{ "path": "../core" }, { "path": "../llm" }, { "path": "../store" }]
+  "references": [
+    { "path": "../core" },
+    { "path": "../llm" },
+    { "path": "../store" },
+    { "path": "../sme" }
+  ]
 }

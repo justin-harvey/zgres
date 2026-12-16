@@ -12,6 +12,7 @@
   "dependencies": {
     "@zgres/core": "workspace:*",
     "@zgres/llm": "workspace:*",
+    "@zgres/sme": "workspace:*",
     "@zgres/store": "workspace:*",
     "fastify": "^5.12.9",
     "pg": "^8.13.0",

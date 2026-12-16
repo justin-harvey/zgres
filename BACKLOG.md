@@ -13,7 +13,7 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
   2. Done: MIT LICENSE added (2026-12-14).
   3. Done: `v0.1.0` tagged 2026-12-14 (commit `9e843b0`). The release workflow passed (gates, then a multi-arch image): `ghcr.io/justin-harvey/zgres:0.1.0` (also `0.1` and `latest`), anonymously pullable, labelled MIT.
 - **M7 (after M6 closes):** V2 topology (BUILD-PLAN.md M7).
-- **Multi-Channel SME (in progress at SME-0, 2026-12-16):** `SME-0` to `SME-6` added below. Spec archived in `docs/spec/06 ...` and `docs/adr/0003-multi-channel-sme.md` drafted (Proposed; needs Justin's review to close `SME-0` and unlock `SME-1`).
+- **Multi-Channel SME (SME-1 done on `sme-1-foundation`, 2026-12-16):** `SME-0` done (`docs/adr/0003-multi-channel-sme.md` Accepted) and `SME-1` done in worktree `/home/nah/zgres-sme` (migration `0020_sme_foundation.sql`, `packages/sme`, opt-in `/api/v1/events/ingest` + `/api/v1/memory/graph`, 69 unit + 77 DB tests green). Next: `SME-2` (online router, confidence gate, escalation state machine).
 
 ## Resuming in a new session
 - **Local stack:** `docker compose -f deploy/docker-compose.yml up -d` starts four services, all CPU:
@@ -98,21 +98,18 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 ## Future work: Multi-Channel SME (SME-0 to SME-6)
 Source spec: `docs/spec/06 - Zettel-Gres_ Multi-Channel SME Backend Architecture & Developer Handoff Spec.md` (docx archived alongside it, 2026-12-16). Six-layer hub-and-spoke coworker runtime (Channel Adapters -> Ingestion Gateway -> Online SME Router -> Human-in-the-Loop Escalation -> zgres Core Storage -> "Beauty Sleep" Compaction & Living SOP Wiki) plus ClickUp artifact sync and a headless Control Center UI. Numbered `SME-0` to `SME-6` so they stay distinct from core engine milestones `M0` to `M8`.
 
-### SME-0. Spec reconciliation and ADR-0003 (drafted 2026-12-16, awaiting review)
+### SME-0. Spec reconciliation and ADR-0003 (done 2026-12-16)
 - Done: source spec archived as `docs/spec/06 - Zettel-Gres_ Multi-Channel SME Backend Architecture & Developer Handoff Spec.{docx,md}`.
-- Done: `docs/adr/0003-multi-channel-sme.md` drafted (Proposed) covering D1 (extend `atomic_notes`/`memory_edges`, append-only ClickUp Doc revisions), D2 (Postgres-first idempotency and queue, Redis optional), D3 (`identities` + `zg_sme_resolve_escalation` preserving ADR-0001 D4), D4 (`packages/sme` + opt-in `/api/v1/*` plugin), D5 (webhook <40 ms ack + async fallback on CPU), and D6 (Flow D on top of ADR-0002 sleep cycle).
-- **Exit:** Justin reviews and accepts ADR-0003 (including Tier 1 vs Tier 0 default for founder-locked rules and sequencing vs M7).
+- Done: `docs/adr/0003-multi-channel-sme.md` Accepted covering D1 (extend `atomic_notes`/`memory_edges`, append-only ClickUp Doc revisions), D2 (Postgres-first idempotency and queue, Redis optional), D3 (`identities` + `zg_sme_resolve_escalation` preserving ADR-0001 D4), D4 (`packages/sme` + opt-in `/api/v1/*` plugin), D5 (webhook <40 ms ack + async fallback on CPU), D6 (Flow D on top of ADR-0002 sleep cycle), and D7 (signal-driven importance: chat prevalence via `mention_count` + explicit workflow severity/priority via `explicit_priority`).
 
-### SME-1. Foundation, SME schema and ingestion gateway (Spec Phase 1)
-- **Migrations:** `tenants` (`founder_preferred_channel`, `settings`), `identities` (unique `(tenant_id, platform, platform_user_id)`), `escalations`, `wiki_documents`, `compaction_runs`, `workflow_friction_events`, plus `external_ref_id` + `content_hash` partial unique index on memory notes/nodes; RLS enabled on all new tables; immutability trigger blocking non-founder/admin content, tier or decay mutations while allowing read-time access counter increments.
-- **Contracts:** `ChannelEvent` (including optional `artifact_context`), `ChannelOutboundAction` and `IChannelAdapter` (`verifySignature`, `normalizeInbound`, `dispatchOutbound`) as shared TypeScript types and Zod schemas.
-- **Layer 2 Gateway:** cryptographic signature validation hook, tenant + identity resolution, 24h idempotency deduplication gate (replays return 200 OK without enqueueing), prompt-injection boundary (employee/external inputs never write directly to core).
-- **Flow A (Passive Eavesdropping):** leadership-only + substantive message noise gate -> async enqueue -> embed + auto-tag -> perimeter/malleable insert.
-- **Baseline REST API + Simulator:** `POST /api/v1/events/ingest` (with `simulator` bearer-auth adapter) and `GET /api/v1/memory/graph`.
-- **Exit:** Day-1 smoke test and automated integration tests pass for cross-tenant RLS isolation, immutability trigger enforcement (employee blocked from updating or decaying core rules), replay deduplication, and simulator ingest.
+### SME-1. Foundation, SME schema and ingestion gateway (Spec Phase 1, done 2026-12-16 on `sme-1-foundation`)
+- Done: migration `0020_sme_foundation.sql` (numbered 0020 to avoid M7 `0015+` collisions) extending `atomic_notes` (`title`, `source_event_id`, `external_ref_id`, `content_hash`, `created_by_role`, `mention_count`, `explicit_priority`, active partial unique index) and `memory_edges` (`supports`, `refines`), plus RLS-isolated `tenants`, `identities`, `escalations`, `wiki_documents`, `compaction_runs`, `workflow_friction_events`, `sme_event_idempotency` (UNLOGGED), and `sme_ingest_queue`.
+- Done: `packages/sme` (`ChannelEvent`, `ChannelOutboundAction`, `ArtifactContext`, `IChannelAdapter`, `SimulatorAdapter`, Flow A `evaluatePassiveMessage` noise gate, Postgres idempotency/queue/graph store, `ingestChannelEvent` gateway).
+- Done: opt-in `/api/v1/events/ingest` and `/api/v1/memory/graph` routes in `packages/api/src/sme-routes.ts` (`ZG_SME_ENABLED=true` or `ServerDeps.sme.enabled`).
+- Done: verified with `pnpm typecheck`, `pnpm lint`, 69 unit tests, and 77 DB integration tests (`db/tests/sme.test.ts` on isolated `zettel_gres_sme_test`).
 
 ### SME-2. Online SME router, confidence gate and escalation engine (Spec Phase 2)
-- **Layer 3 Router & Multi-Hop Recall:** ring-weighted hybrid vector search (`core` 1.5x, `active` 1.2x, `perimeter` 1.0x, excluding decayed nodes, flagging `has_contradiction`, via `match_zgres_memory` or shared `runRecall`), 1 to 2 hop traversal over `memory_edges` (`supports`, `refines`, `contradicts`, `supersedes`).
+- **Layer 3 Router & Multi-Hop Recall:** ring-weighted hybrid vector search (`core` 1.5x, `active` 1.2x, `perimeter` 1.0x, plus bounded importance boost from chat prevalence `mention_count + touch_count` and workflow `explicit_priority`, excluding decayed nodes, flagging `has_contradiction`, via `match_zgres_memory` or shared `runRecall`), 1 to 2 hop traversal over `memory_edges` (`supports`, `refines`, `contradicts`, `supersedes`).
 - **Deterministic Confidence Gate:** pass when top result is `core`/`active`, has no active `contradicts` edge, and score >= 0.85 -> atomically increment `access_count`/`last_accessed_at` and synthesize markdown response with exact node citations; fail -> route to Flow C. Drop to async thread reply if latency exceeds 1.5 s.
 - **Layer 4 Escalation State Machine (Flow C):** create `pending` row in `escalations`, post holding reply to employee thread, dispatch interactive approval card (`[Approve]`, `[Edit Ruling]`, `[Reject]`) to `tenants.founder_preferred_channel`, run atomic resolution transaction (lock `core`/`immutable` rule + resolve escalation), and dispatch loop-closure reply back to original employee thread.
 - **REST API:** `GET /api/v1/escalations`, `POST /api/v1/escalations/:id/resolve`.
@@ -128,13 +125,13 @@ Source spec: `docs/spec/06 - Zettel-Gres_ Multi-Channel SME Backend Architecture
 
 ### SME-4. "Beauty Sleep" compaction extensions, living SOP wiki and deflection metrics (Spec Phase 4)
 - **Worker extensions (Flow D):** extend `packages/worker` nightly compaction with 24h perimeter 33% likeness clustering (`distance <= 0.33`), cross-family teacher deduplication, automatic `contradicts` edge creation, and tag normalization.
-- **Densification and decay:** promote recurring perimeter nodes (`access_count >= 5`) to `active`; mark 30-day unaccessed malleable nodes with `decayed_at`; strictly skip `immutable` core rules.
+- **Densification and decay:** promote recurring perimeter nodes (`mention_count + touch_count` prevalence threshold or high `explicit_priority`) to `active` and surface high-prevalence clusters as Tier 1 promotion candidates; mark 30-day unaccessed malleable nodes with `decayed_at`; strictly skip `immutable` / Tier 0-1 locked core rules.
 - **Living SOP Wiki:** compile and version markdown SOPs in `wiki_documents` with `source_node_ids` provenance.
 - **Audit and KPI surface:** record per-run counts and `diff_summary` in `compaction_runs`; expose `GET /api/v1/wiki`, `GET /api/v1/wiki/:slug`, `GET /api/v1/compaction/latest`, `POST /api/v1/compaction/run`, and `GET /api/v1/metrics/deflection`.
 - **Exit:** injecting 20 overlapping conversational notes triggers a compaction run that produces deduplicated active nodes, raises the deflection rate metric, writes a `compaction_runs` diff summary, and generates a versioned SOP in `wiki_documents` with verified source citations.
 
 ### SME-5. ClickUp and workflow artifact adapter extension (Spec Section 9 / Phase 5)
-- **Contract and schema:** add `clickup` to platform enums/checks and support `ChannelEvent.artifact_context` (`artifact_type`: `ticket`|`doc`, `external_id`, `list_or_folder`, `status_from`, `status_to`, `custom_fields`, `content_hash`).
+- **Contract and schema:** add `clickup` to platform enums/checks and support `ChannelEvent.artifact_context` (`artifact_type`: `ticket`|`doc`, `external_id`, `list_or_folder`, `status_from`, `status_to`, `priority`/`severity` mapped to `explicit_priority` 1 to 4, `custom_fields`, `content_hash`).
 - **ClickUp webhook triggers:**
   - `taskCommentPosted` (founder/admin) -> Flow A passive capture tagged with List/Folder hierarchy and custom fields.
   - `taskCreated` / `taskStatusUpdated` (`Blocked` or `Needs Founder`) -> Flow B zero-prompt preflight comment (<1.5 s) or Flow C cross-channel founder escalation with approved ruling posted back to the ticket thread.

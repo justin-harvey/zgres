@@ -200,6 +200,9 @@ importers:
       '@zgres/mcp':
         specifier: workspace:*
         version: link:packages/mcp
+      '@zgres/sme':
+        specifier: workspace:*
+        version: link:packages/sme
       '@zgres/store':
         specifier: workspace:*
         version: link:packages/store
@@ -234,6 +237,9 @@ importers:
       '@zgres/llm':
         specifier: workspace:*
         version: link:../llm
+      '@zgres/sme':
+        specifier: workspace:*
+        version: link:../sme
       '@zgres/store':
         specifier: workspace:*
         version: link:../store
@@ -300,6 +306,24 @@ importers:
       '@modelcontextprotocol/client':
         specifier: 2.5.0
         version: 2.5.0
+
+  packages/sme:
+    dependencies:
+      '@zgres/core':
+        specifier: workspace:*
+        version: link:../core
+      '@zgres/llm':
+        specifier: workspace:*
+        version: link:../llm
+      '@zgres/store':
+        specifier: workspace:*
+        version: link:../store
+      pg:
+        specifier: ^8.13.0
+        version: 8.23.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/store:
     dependencies:

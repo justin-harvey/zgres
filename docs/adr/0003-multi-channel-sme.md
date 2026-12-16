@@ -1,6 +1,6 @@
 # ADR-0003: Reconciling the Multi-Channel SME spec with Zettel-Gres
 
-- Status: Proposed (2026-12-16, at SME-0). Pending Justin's review before SME-1 code starts.
+- Status: Accepted (2026-12-16, at SME-0). SME-1 proceeds in parallel with M7.
 - Date: 2026-12-16
 - Source spec: [docs/spec/06 - Zettel-Gres_ Multi-Channel SME Backend Architecture & Developer Handoff Spec.md](../spec/06%20-%20Zettel-Gres_%20Multi-Channel%20SME%20Backend%20Architecture%20%26%20Developer%20Handoff%20Spec.md) (docx archived alongside it)
 - Related: ADR-0001 (spec reconciliation D1 to D19), ADR-0002 (sleep-cycle teacher ladder), BACKLOG `SME-0` to `SME-6`
@@ -28,6 +28,7 @@ We will not create a separate `memory_nodes` table. Multi-Channel SME reads and 
 | `access_count` / `last_accessed_at` | `touch_count` / `last_touched_at` | Already updated by M4 reconsolidation; SME router reuses the same counters. |
 | `decayed_at` | `status IN ('quarantined', 'pruned', 'superseded')` + `quarantine_expires_at` | Preserves the 14-day quarantine grace period (`axiom:quarantine_grace_period`) and 90-day cold archive. |
 | `title`, `source_event_id`, `external_ref_id`, `content_hash`, `created_by_role` | Additive nullable columns on `atomic_notes` | `title` falls back to `summary` when null. Partial unique index on `(tenant_id, external_ref_id) WHERE external_ref_id IS NOT NULL AND status = 'active'`. |
+| Chat prevalence and workflow priority | Additive `mention_count INT NOT NULL DEFAULT 1` and `explicit_priority SMALLINT` (nullable, normalized 1 to 4) on `atomic_notes` | Drives dynamic importance/relevance without mutating `content` (see D7). |
 | `memory_edges.relation_type` (`supports`, `refines`, `contradicts`, `supersedes`) | Add `supports` and `refines` to existing `CHECK`; map `supersedes` -> `superseded_by`; `contradicts` already exists | Backward-compatible with all M1 to M6 edge queries. |
 
 **ClickUp Doc in-place sync vs. `axiom:raw_note_immutability`:** Doc 06 §9.5 asks for heading updates to update the matching node without creating duplicate active nodes or severing edges. Because `atomic_notes.content` is strictly append-only (ADR-0001 D4), a Doc section change inserts a new active `atomic_notes` row with the same `external_ref_id` and new `content_hash`, marks the prior row `status = 'superseded'`, links them with a `superseded_by` edge, and carries forward active edges in the same transaction. Because the partial unique index filters `WHERE external_ref_id IS NOT NULL AND status = 'active'`, there is never more than one active node per Doc section and raw history stays tamper-evident.
@@ -87,10 +88,19 @@ Doc 06 Flow D (33% likeness clustering, deduplication, contradiction edges, deca
 - Living SOP synthesis (`wiki_documents`) and ClickUp SOP drift detection run as post-consolidation stages in `packages/worker`, recording SME summary counts and `diff_summary` in `compaction_runs` linked to `sleep_runs.id`.
 - `POST /api/v1/compaction/run` triggers the existing sleep-cycle pipeline with SME post-stages; `GET /api/v1/compaction/latest` reads the latest `compaction_runs` row for the tenant.
 
+### D7. Signal-driven importance: chat prevalence and workflow priority
+
+Rather than assigning static importance weights or treating every operational rule as an immutable Tier 0 axiom, importance and relevance are derived from the signal native to each platform:
+
+- **Chat platforms (Discord, Slack, SMS/WhatsApp, Email) use prevalence:** how often a subject is mentioned, queried, or corroborated indicates its scale of importance.
+  - When Flow A (passive capture) or Flow D (33% likeness clustering) sees a recurring subject hit an existing note via the likeness gate, it increments `mention_count` (and reinforces `hebbian_weight` on related edges) rather than only counting direct recalls (`touch_count`).
+  - Prevalence feeds three places: online recall ranking (a bounded log-scaled boost from `mention_count + touch_count` so one noisy thread cannot drown out a core rule), ring promotion (`exterior` -> `connective` -> `core` / Tier 1 promotion candidates in Procedure A), and "Beauty Sleep" wiki prioritization.
+- **Workflow platforms (ClickUp, and future Linear/Jira/Notion) use explicit severity and priority:** ticket priority (`urgent`, `high`, `normal`, `low`) and severity custom fields are declared directly in `ChannelEvent.artifact_context` and normalized into `explicit_priority` (`4 = urgent/critical`, `3 = high`, `2 = normal`, `1 = low`).
+  - High/urgent workflow items receive an immediate importance multiplier at ingest and during recall/escalation routing without waiting to accumulate chat mentions.
+- **Tier mapping:** reserve **Tier 0** for hard safety/compliance axioms (immutable, `zg_admin` only). Founder-approved operational rulings (`sme:founder_rule`) default to **Tier 1** (`human_verified = true`, human approval required to supersede, zero decay). Day-to-day **Tier 2** notes scale dynamically in relevance and ring promotion via chat prevalence and explicit workflow priority, and surface as Tier 1 promotion candidates once corroborated.
+
 ## Consequences
 
 - **Positive:** One PostgreSQL database, one memory graph, one governance audit chain, and one sleep-cycle teacher ladder. Every M1 to M6 security guarantee (RLS, append-only content, Tier 0 immutability, cross-family teacher consent) automatically protects Multi-Channel SME.
 - **Trade-offs:** API serializers translate ring names (`exterior`/`connective` <-> `perimeter`/`active`) and ClickUp Doc updates use append-only `superseded_by` revisions rather than mutating `content` in place. Local CPU deployments rely on async thread replies rather than sub-1.5 s synchronous LLM responses.
-- **Open before SME-1 starts:**
-  1. Confirm whether `sme:founder_rule` locked rulings should default to **Tier 1** (high-friction anchor, human approval required to supersede, zero-or-near-zero decay) or **Tier 0** (immutable axiom, requires `zg_admin` to touch at all). Recommendation: **Tier 1** with `human_verified = true` and `decay_rate = 0` for normal operational SOP rulings, reserving Tier 0 for hard safety/compliance axioms.
-  2. Confirm whether `SME-1` should run before or after core `M7` (V2 topology).
+- **Resolved (2026-12-16):** D1 to D7 accepted by Justin; SME-1 proceeds in an isolated worktree (`sme-1-foundation`) in parallel with M7.

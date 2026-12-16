@@ -1,0 +1,292 @@
+/**
+ * Postgres-backed SME store: idempotency, identity resolution, Flow A passive
+ * queue & persistence, and Memory Radar graph query (ADR-0003 D1, D2, D3, D7).
+ */
+import type { MemoryRing } from "@zgres/core";
+import type { Embedder } from "@zgres/llm";
+import {
+  type Db,
+  type IngestResult,
+  ingestNote,
+  type TxContext,
+  type TxRunner,
+} from "@zgres/store";
+import {
+  type ChannelEvent,
+  normalizeExplicitPriority,
+  ringToSmeTier,
+  type SmePlatform,
+  type SmeRingTier,
+  type SmeRole,
+  smeTierToRing,
+} from "./contracts.ts";
+
+export interface IdempotencyStore {
+  /** Returns true if this (platform, eventId) is new and claimed; false on replay. */
+  claim(db: Db, platform: SmePlatform, eventId: string, ttlSeconds?: number): Promise<boolean>;
+  /** Removes expired idempotency rows; returns count deleted. */
+  pruneExpired(db: Db): Promise<number>;
+}
+
+/** Postgres UNLOGGED-table idempotency gate (ADR-0003 D2). */
+export class PostgresIdempotencyStore implements IdempotencyStore {
+  async claim(
+    db: Db,
+    platform: SmePlatform,
+    eventId: string,
+    ttlSeconds = 86_400,
+  ): Promise<boolean> {
+    const { rowCount } = await db.query(
+      `INSERT INTO sme_event_idempotency (platform, event_id, expires_at)
+       VALUES ($1, $2, clock_timestamp() + make_interval(secs => $3))
+       ON CONFLICT (tenant_id, platform, event_id) DO NOTHING`,
+      [platform, eventId, ttlSeconds],
+    );
+    return (rowCount ?? 0) > 0;
+  }
+
+  async pruneExpired(db: Db): Promise<number> {
+    const { rowCount } = await db.query(
+      "DELETE FROM sme_event_idempotency WHERE expires_at <= clock_timestamp()",
+    );
+    return rowCount ?? 0;
+  }
+}
+
+export interface IdentityRecord {
+  id: string;
+  internal_user_id: string;
+  role: SmeRole;
+  platform: SmePlatform;
+  platform_user_id: string;
+}
+
+/** Looks up a platform user's internal identity and role for the session tenant. */
+export async function resolveIdentity(
+  db: Db,
+  platform: SmePlatform,
+  platformUserId: string,
+): Promise<IdentityRecord | null> {
+  const { rows } = await db.query<IdentityRecord>(
+    `SELECT id, internal_user_id, role, platform, platform_user_id
+       FROM identities
+      WHERE platform = $1 AND platform_user_id = $2`,
+    [platform, platformUserId],
+  );
+  return rows[0] ?? null;
+}
+
+/** Enqueues a substantive leadership passive message into sme_ingest_queue. */
+export async function enqueuePassiveEvent(
+  db: Db,
+  event: ChannelEvent,
+  extractedTags: readonly string[],
+  explicitPriority: 1 | 2 | 3 | 4 | null,
+): Promise<number> {
+  const { rows } = await db.query<{ id: string }>(
+    `INSERT INTO sme_ingest_queue (event_id, platform, payload)
+     VALUES ($1, $2, $3::jsonb)
+     RETURNING id`,
+    [event.event_id, event.platform, JSON.stringify({ event, extractedTags, explicitPriority })],
+  );
+  return Number(rows[0]?.id ?? 0);
+}
+
+/** Derives a compact title from the first line of an event text. */
+function deriveTitle(text: string): string {
+  const firstLine = text.trim().split(/\r?\n/, 1)[0]?.trim() ?? "Untitled note";
+  return firstLine.length > 120 ? `${firstLine.slice(0, 117)}...` : firstLine;
+}
+
+/**
+ * Executes Flow A persistence into atomic_notes (ring_hint = exterior /
+ * perimeter) and updates SME metadata + chat prevalence (mention_count) or
+ * workflow explicit_priority (ADR-0003 D1, D7).
+ */
+export async function persistPassiveEvent(
+  deps: { tx: TxRunner; embedder: Embedder },
+  ctx: TxContext,
+  event: ChannelEvent,
+  extractedTags: readonly string[],
+): Promise<IngestResult> {
+  const explicitPriority = normalizeExplicitPriority(event.artifact_context);
+  const sourceUri = event.artifact_context
+    ? `${event.platform}://${event.artifact_context.artifact_type}/${event.artifact_context.external_id}`
+    : `${event.platform}://${event.channel_id}/${event.event_id}`;
+
+  const result = await ingestNote(deps, ctx, {
+    content: event.text,
+    source_uri: sourceUri,
+    initial_tags: extractedTags,
+    ring_hint: "exterior",
+  });
+
+  await deps.tx(ctx, async (db) => {
+    await db.query(
+      `UPDATE atomic_notes
+          SET title = coalesce(title, $2),
+              source_event_id = coalesce(source_event_id, $3),
+              external_ref_id = coalesce(external_ref_id, $4),
+              content_hash = coalesce(content_hash, $5),
+              created_by_role = coalesce(created_by_role, $6),
+              explicit_priority = coalesce(explicit_priority, $7)
+        WHERE id = $1`,
+      [
+        result.note_id,
+        deriveTitle(event.text),
+        event.event_id,
+        event.artifact_context?.external_id ?? null,
+        event.artifact_context?.content_hash ?? null,
+        event.resolved_role,
+        explicitPriority,
+      ],
+    );
+
+    // ADR-0003 D7: when the likeness gate reinforces an existing note, bump its
+    // chat prevalence counter (mention_count).
+    if (result.reinforced_note_id) {
+      await db.query(
+        `UPDATE atomic_notes
+            SET mention_count = mention_count + 1,
+                last_touched_at = clock_timestamp()
+          WHERE id = $1`,
+        [result.reinforced_note_id],
+      );
+    }
+  });
+
+  return result;
+}
+
+export interface MemoryGraphNode {
+  id: string;
+  title: string;
+  content: string;
+  ring_tier: SmeRingTier;
+  mutability: "immutable" | "malleable";
+  effective_tier: number;
+  confidence: number;
+  touch_count: number;
+  mention_count: number;
+  explicit_priority: number | null;
+  created_by_role: SmeRole | null;
+  created_at: string;
+}
+
+export interface MemoryGraphEdge {
+  id: string;
+  source_node_id: string;
+  target_node_id: string;
+  relation_type: string;
+  hebbian_weight: number;
+}
+
+export interface MemoryGraphResponse {
+  nodes: MemoryGraphNode[];
+  edges: MemoryGraphEdge[];
+  rings: { core: number; active: number; perimeter: number };
+}
+
+export interface MemoryGraphQuery {
+  tiers?: readonly SmeRingTier[];
+  limit?: number;
+}
+
+/** Queries tenant memory graph for GET /api/v1/memory/graph (doc 06 §6). */
+export async function getMemoryGraph(
+  db: Db,
+  opts: MemoryGraphQuery = {},
+): Promise<MemoryGraphResponse> {
+  const limit = Math.max(1, Math.min(opts.limit ?? 100, 500));
+  const ringsFilter: MemoryRing[] | null =
+    opts.tiers && opts.tiers.length > 0 ? opts.tiers.map(smeTierToRing) : null;
+
+  const { rows: ringCounts } = await db.query<{ ring: MemoryRing; cnt: string }>(
+    `SELECT ring, count(*)::text AS cnt
+       FROM atomic_notes
+      WHERE tenant_id = zg_current_tenant()
+        AND status = 'active'
+      GROUP BY ring`,
+  );
+  const rings = { core: 0, active: 0, perimeter: 0 };
+  for (const r of ringCounts) {
+    const tier = ringToSmeTier(r.ring);
+    rings[tier] = Number(r.cnt);
+  }
+
+  const { rows: nodeRows } = await db.query<{
+    id: string;
+    title: string | null;
+    summary: string | null;
+    content: string;
+    ring: MemoryRing;
+    effective_tier: number;
+    human_verified: boolean;
+    confidence: string;
+    touch_count: number;
+    mention_count: number;
+    explicit_priority: number | null;
+    created_by_role: SmeRole | null;
+    created_at: Date;
+  }>(
+    `SELECT id, title, summary, content, ring, effective_tier, human_verified,
+            confidence::text AS confidence, touch_count, mention_count,
+            explicit_priority, created_by_role, created_at
+       FROM atomic_notes
+      WHERE tenant_id = zg_current_tenant()
+        AND status = 'active'
+        AND ($1::memory_ring[] IS NULL OR ring = ANY($1::memory_ring[]))
+      ORDER BY
+        CASE ring WHEN 'core' THEN 3 WHEN 'connective' THEN 2 ELSE 1 END DESC,
+        coalesce(explicit_priority, 0) DESC,
+        (mention_count + touch_count) DESC,
+        created_at DESC
+      LIMIT $2`,
+    [ringsFilter, limit],
+  );
+
+  const nodes: MemoryGraphNode[] = nodeRows.map((n) => ({
+    id: n.id,
+    title: n.title ?? n.summary ?? deriveTitle(n.content),
+    content: n.content,
+    ring_tier: ringToSmeTier(n.ring),
+    mutability: n.effective_tier <= 1 || n.human_verified ? "immutable" : "malleable",
+    effective_tier: n.effective_tier,
+    confidence: Number(n.confidence),
+    touch_count: n.touch_count,
+    mention_count: n.mention_count,
+    explicit_priority: n.explicit_priority,
+    created_by_role: n.created_by_role,
+    created_at: n.created_at.toISOString(),
+  }));
+
+  if (nodes.length === 0) {
+    return { nodes: [], edges: [], rings };
+  }
+
+  const nodeIds = nodes.map((n) => n.id);
+  const { rows: edgeRows } = await db.query<{
+    id: string;
+    source_note_id: string;
+    target_note_id: string;
+    relation_type: string;
+    hebbian_weight: string;
+  }>(
+    `SELECT id, source_note_id, target_note_id, relation_type, hebbian_weight::text AS hebbian_weight
+       FROM memory_edges
+      WHERE tenant_id = zg_current_tenant()
+        AND source_note_id = ANY($1::uuid[])
+        AND target_note_id = ANY($1::uuid[])`,
+    [nodeIds],
+  );
+
+  const edges: MemoryGraphEdge[] = edgeRows.map((e) => ({
+    id: e.id,
+    source_node_id: e.source_note_id,
+    target_node_id: e.target_note_id,
+    relation_type: e.relation_type,
+    hebbian_weight: Number(e.hebbian_weight),
+  }));
+
+  return { nodes, edges, rings };
+}

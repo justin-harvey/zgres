@@ -32,6 +32,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastif
 import { z } from "zod";
 import type { Caller } from "./auth.ts";
 import { type RecallSink, RecallUnavailable, runRecall } from "./recall-run.ts";
+import { registerSmeRoutes, type SmeRouteOptions } from "./sme-routes.ts";
 
 export * from "./auth.ts";
 export * from "./recall-run.ts";
@@ -139,6 +140,8 @@ export interface ServerDeps {
   semanticBudgetMs?: number;
   /** Publish reconsolidation touches (default true; the M4 bench turns it off for a baseline). */
   publishTouches?: boolean;
+  /** Opt-in Multi-Channel SME routes (/api/v1/*, ADR-0003 D4). */
+  sme?: ({ enabled?: boolean } & SmeRouteOptions) | undefined;
 }
 
 export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): FastifyInstance {
@@ -332,6 +335,11 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
       return reply.code(503).send({ error: "audit_unavailable" });
     }
   });
+
+  const smeEnabled = deps.sme?.enabled ?? process.env.ZG_SME_ENABLED === "true";
+  if (smeEnabled) {
+    registerSmeRoutes(app, deps, deps.sme);
+  }
 
   return app;
 }
