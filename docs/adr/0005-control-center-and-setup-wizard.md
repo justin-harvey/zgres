@@ -6,7 +6,7 @@
 
 ## Context
 
-Doc 06 section 11 lists a Control Center UI (Memory Radar, Escalation Triage Inbox, Morning Diff, Multi-Channel Simulator, KPI dashboard) and marks it deferred until the webhook pipeline is live. Justin's direction (2026-12-16) moves it forward and widens it: the UI is how people set up and populate a subject matter expert, not only how they watch one. Doc 06 was written to "go crazy with the UI", and this ADR takes that literally. The Control Center is a first-class product surface, not an admin afterthought.
+Doc 06 section 11 lists a Control Center UI (Memory Radar, Escalation Triage Inbox, Morning Diff, Multi-Channel Simulator, KPI dashboard) and marks it deferred until the webhook pipeline is live. Justin's direction (2026-12-16) moves it forward and widens it: the UI is how people set up and populate a subject matter expert, not only how they watch one. Doc 06 was written to "go crazy with the UI": this ADR reads that as scope (the Control Center is a first-class product surface, not an admin afterthought), while the look stays utilitarian.
 
 A new SME today is empty and, under the ground-truth floor, fully paused until about 15% of its notes are human-verified (BACKLOG, "New tenants start paused"). A setup wizard where the founder reviews and approves what an agent extracted fixes both problems at once: the SME gets knowledge on day one, and every approval is a human verification that counts toward the floor.
 
@@ -38,7 +38,7 @@ Extraction runs on text that may contain prompt injection. The extraction agent 
 Supabase Auth (email magic link plus Google and Microsoft sign-in), with the JWT mapped to tenant and role through `tenant_members`. This closes the open BACKLOG item "Supabase Auth JWT to tenant mapping". API keys stay for machines (MCP, integrations).
 
 ### D7. Frontend
-A React + TypeScript + Vite app at `apps/control-center` in the pnpm workspace, built against the REST API only (headless, as doc 06 requires), served by `zettel-api` under `/app` for self-hosting or deployed separately. The visual centrepiece is the **Memory Radar**: a live concentric-ring view of core, connective and exterior notes, with ring migrations, contradictions, quarantine and tag clusters animated from the sleep-cycle events that M7 already emits.
+A React + TypeScript + Vite app at `apps/control-center` in the pnpm workspace, built against the REST API only (headless, as doc 06 requires), served by `zettel-api` under `/app` for self-hosting or deployed separately. The design is utilitarian (see Answers): dense tables, plain status text, keyboard-friendly forms. The **Memory Radar** is a functional concentric-ring chart of core, connective and exterior notes, filterable by tag cluster, with ring migrations, contradictions and quarantine counts from the sleep-cycle events M7 already emits.
 
 ## Milestones (CC-1 to CC-6)
 
@@ -72,7 +72,10 @@ A React + TypeScript + Vite app at `apps/control-center` in the pnpm workspace, 
 ## Sequencing
 M7 finishes first (route sessions, then ESC-1). CC-1 and CC-2 need no SME channel work and can start right after. CC-3 and CC-4 need only CC-1 and CC-2. CC-5 needs the SME-1 gateway. The Escalation Inbox in CC-6 needs SME-2. SME-6 in BACKLOG is replaced by CC-6.
 
-## Open questions for Justin
-1. **Hosted service, self-hosted, or both?** For a hosted Control Center, we register one Slack, Discord and ClickUp app and everyone clicks "Connect". For self-hosting, each operator registers their own apps (a guided step in the wizard). This also decides who pays for the extraction agent's model calls.
-2. **Extraction and interview agent model:** Claude by default (with the tenant's consent, like the teacher), plus a local option later?
-3. **Visual direction:** should the Control Center match an existing brand, or get its own identity? A clickable mockup of the wizard and the Memory Radar is a cheap way to settle this before CC-1.
+## Answers (Justin, 2026-12-16)
+1. **Hosting** asked as "does it cost to host?" Answered with an estimate (BACKLOG); decision still open between hosted with bring-your-own Claude key, self-hosted, or both.
+2. **Extraction and interview agent:** Claude (the tenant's consent recorded, like the teacher).
+3. **Visual direction:** utilitarian, and a cheap mockup first. The Control Center is dense, plain and fast: tables, status text, keyboard-friendly forms, system font, one accent colour, no decorative animation. "Go crazy" applies to scope and capability, not ornament. The Memory Radar stays, as a functional ring chart with counts and filters, not a showpiece.
+
+## Mockup
+Clickable utilitarian mockup (private claude.ai design canvas, 2026-12-16): https://claude.ai/artifact/2z5BXV1ATBZxj5Dr3n5eVJ. Two screens: the five-step setup wizard (name, models incl. escalation with connection test, populate via documents / interview / platforms, review queue with the floor meter, go live) and the Control Center overview (rings, needs attention, last night's clean-up, sources, escalation model). Sample data only.
