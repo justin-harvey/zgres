@@ -29,13 +29,15 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
     - **Threshold calibration** at M8: 0.88 misses billing~invoicing (0.83) and ci~continuous_integration (0.63) on Qwen3.
   - **Session 2026-12-16 log (one session, three commits, all pushed to `origin/m7-v2-topology`, no PR, not merged):** `f49dfa3` ring migration (0016, D21), `8dfc9b1` pruning under the floor (0017, D22, Justin's decision), `b6c9595` tag hygiene (0018, D23). Input was a pasted review of four spec-vs-schema mismatches (note vs edge citation counts, a dedicated 45-day citation stamp, asymmetric floor pause, decoupling promotion from edge weights); all four are built. Gates at the end: unit 61/61, db 98/98, lint and typecheck clean; dev DB migrated through 0018.
   - **Next session: route sessions + `qualifying_question`** (interactive decision-tree routing, BUILD-PLAN.md M7 line 125). Spec: doc 04 lines 38 to 55 (SSE `qualifying_question` event with `route_session_id`, paused traversal, 15-minute TTL, HTTP 410 on expiry), doc 02 table 9 `route_sessions` + `route_session_ttl_minutes`. Already there: the `route_sessions` table (0003, `hub_note_id`, `candidate_branches`, `status`, `expires_at`) and recall accepting `interactive`, `route_session_id`, `selected_branch_id` without acting on them (README line 286). To settle first: what makes a branch "ambiguous" (`branch_ambiguity_margin` between the top candidate branches at a hub), how the question text is built without a model call on CPU, resuming through both REST and MCP, and expiry cleanup (the sleep run or the worker). New migration = 0019. Then the two-tier cascade (needs a cross-family escalation model and credentials).
-- **Escalation model configuration (ADR-0004, Proposed 2026-12-16):** Justin picked option D: build the cascade plumbing and let each SME tenant configure its own escalation model through a workflow and configuration page. Milestones ESC-1 to ESC-5 in `docs/adr/0004-escalation-model-config.md`:
-  - **ESC-1** cascade plumbing, stub, env default (the M7 cascade item; after route sessions, since the ambiguity trigger uses their margin). Can start without further decisions.
-  - **ESC-2** per-tenant `tenant_escalation_policy`, two-way cross-family check, egress consent, host allow-list, caps, `zg escalation` CLI.
-  - **ESC-3** connection test, shadow mode and report.
-  - **ESC-4** admin API and MCP (needs an admin key scope).
-  - **ESC-5** configuration page with the setup wizard (`/admin` on `zettel-api`).
-  - **Open questions for Justin before ESC-2:** who configures (platform operator vs each SME's admin), secrets (env refs vs Supabase Vault), page in zgres vs SME-6 Control Center, default triggers.
+- **Escalation model configuration (ADR-0004, Proposed 2026-12-16):** option D. ESC-1 (cascade plumbing, stub, env default, all three triggers on) is the M7 cascade item, after route sessions. ESC-2 to ESC-5 (tenant policy, safety, test and shadow, API, page) now live inside the Control Center track (ADR-0005 CC-2). Justin's answers: each SME's admins configure; keys entered in the UI and stored encrypted; Control Center dashboard; all three triggers.
+- **Control Center, setup wizard and agent-assisted population (ADR-0005, Proposed 2026-12-16, Justin's "go crazy with the UI" direction for doc 06):** people sign in, run a setup wizard and populate their SME three ways (document upload, an interviewing onboarding agent, Slack/Discord/ClickUp connect + backfill) through one review queue; approvals are `human_verified`, which also lifts new tenants out of the floor pause. Milestones:
+  - **CC-1** sign-in (Supabase Auth, `tenant_members` roles), app shell (`apps/control-center`, React + Vite).
+  - **CC-2** setup wizard + settings, encrypted `tenant_secrets`, escalation model step (ESC-2 to ESC-5).
+  - **CC-3** document import, extraction agent, review queue.
+  - **CC-4** interview mode, "lock as rule".
+  - **CC-5** platform connections and backfill (shares adapters with SME-3/SME-5; needs SME-1 gateway).
+  - **CC-6** dashboards: Memory Radar, Escalation Inbox (needs SME-2), Morning Diff, KPI, Simulator, audit history. Replaces SME-6.
+  - **Open for Justin:** hosted vs self-hosted vs both (decides who registers the Slack/Discord/ClickUp apps and pays for extraction calls); extraction agent model (Claude default with consent?); visual direction (a clickable mockup before CC-1).
 - **Multi-Channel SME (in progress at SME-0, 2026-12-16):** `SME-0` to `SME-6` added below. Spec archived in `docs/spec/06 ...` and `docs/adr/0003-multi-channel-sme.md` drafted (Proposed; needs Justin's review to close `SME-0` and unlock `SME-1`).
 
 ## Resuming in a new session
@@ -172,7 +174,7 @@ Source spec: `docs/spec/06 - Zettel-Gres_ Multi-Channel SME Backend Architecture
 - **Overnight SOP drift detection:** cross-compare `ticket` rulings against `doc` sections during Flow D, create `contradicts` edges, log stale sections in `compaction_runs.diff_summary`, and optionally post inline proposed-change comments on outdated ClickUp Docs.
 - **Exit:** editing a ClickUp Doc heading updates the existing memory record in place with zero duplicates or severed edges; moving a ticket to `Needs Founder` either posts cited core rules in <1.5 s or escalates to Slack/SMS and syncs the ruling back; a contradicting founder ticket comment creates a `contradicts` edge in the next morning diff.
 
-### SME-6. Control Center and frontend UI (Spec Section 11 / Priority 2, deferred)
+### SME-6. Control Center and frontend UI (Spec Section 11; superseded by ADR-0005 CC-1 to CC-6, 2026-12-16)
 Build the headless frontend strictly against the Section 6 REST API after the backend webhook pipeline is live:
 - Memory Radar visualizer (`GET /api/v1/memory/graph`).
 - Escalation Triage Inbox and resolution modal (`GET /api/v1/escalations`, `POST /api/v1/escalations/:id/resolve`).

@@ -1,6 +1,6 @@
 # ADR-0004: Per-tenant escalation model configuration (two-tier online cascade)
 
-- Status: Proposed (2026-12-16). Justin chose option D (build the cascade plumbing, let each SME tenant pick its own escalation model). Needs Justin's review of the open questions below before ESC-2 code starts; ESC-1 can start now.
+- Status: Proposed (2026-12-16). Justin chose option D (build the cascade plumbing, let each SME tenant pick its own escalation model) and answered the open questions (see Answers). ESC-1 can start now; ESC-2 to ESC-5 continue inside ADR-0005 (Control Center).
 - Date: 2026-12-16
 - Related: ADR-0001 D10 (cross-family rule), D17 (teacher seam); ADR-0002 (shadow then supervised ladder, consent); ADR-0003 (Multi-Channel SME, Control Center SME-6); BUILD-PLAN M7 "Two-tier online cascade"; docs 01 and 04 (cascade triggers)
 
@@ -91,8 +91,8 @@ Timeout, cap, error or missing key: the fast-model answer is served with `escala
 - Screens: status card (mode, model, family, key found/missing, last test, caps used this month); setup wizard following D6 (preset, connect, test with live result, consent text, shadow, go live); shadow report table; change history from the audit chain.
 - **Exit:** an operator can take a tenant from `none` to `live` on the page alone, and every step shows up in the audit log.
 
-## Open questions for Justin
-1. Who configures this: the platform operator only (admin key), or each SME's own founder/admin? The second needs per-tenant admin roles, which zgres does not have yet (ADR-0003 D3 identities would cover it).
-2. Secrets: env-var references only to start (simplest, works self-hosted), or Supabase Vault from day one?
-3. Should the page live in zgres (`/admin`) or wait for the SME-6 Control Center frontend?
-4. Default triggers: all three on, or start with contradictions only (cheapest, clearest benefit)?
+## Answers (Justin, 2026-12-16)
+1. Each SME's own admins configure it (ADR-0005 D1).
+2. Whatever is user friendly: keys are pasted in the UI and stored encrypted (ADR-0005 D2). `credential_ref` env names stay as an operator fallback.
+3. The Control Center dashboard: ESC-4 and ESC-5 are folded into ADR-0005 CC-2.
+4. All three triggers on by default, bounded by the caps.

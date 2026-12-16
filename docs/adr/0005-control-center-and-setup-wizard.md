@@ -1,0 +1,78 @@
+# ADR-0005: Control Center, SME setup wizard and agent-assisted population
+
+- Status: Proposed (2026-12-16). Direction set by Justin; open questions at the end.
+- Date: 2026-12-16
+- Related: ADR-0003 (Multi-Channel SME, SME-1 to SME-6), ADR-0004 (per-tenant escalation model, ESC-1 to ESC-5), ADR-0001 D20 (ground-truth floor), doc 06 sections 6 and 11
+
+## Context
+
+Doc 06 section 11 lists a Control Center UI (Memory Radar, Escalation Triage Inbox, Morning Diff, Multi-Channel Simulator, KPI dashboard) and marks it deferred until the webhook pipeline is live. Justin's direction (2026-12-16) moves it forward and widens it: the UI is how people set up and populate a subject matter expert, not only how they watch one. Doc 06 was written to "go crazy with the UI", and this ADR takes that literally. The Control Center is a first-class product surface, not an admin afterthought.
+
+A new SME today is empty and, under the ground-truth floor, fully paused until about 15% of its notes are human-verified (BACKLOG, "New tenants start paused"). A setup wizard where the founder reviews and approves what an agent extracted fixes both problems at once: the SME gets knowledge on day one, and every approval is a human verification that counts toward the floor.
+
+## Decisions
+
+### D1. Who configures: each SME's own admins
+Each SME (tenant) has human members with roles `owner`, `admin` and `member`. The owner and admins run the wizard, connect platforms, pick models and approve knowledge. The platform operator keeps the existing CLI and `zg_admin` path for support and Tier 0 changes. This needs human sign-in (D6).
+
+### D2. Secrets are entered in the UI and stored encrypted
+User-friendly beats env vars: people paste an API key, or click "Connect Slack" and complete OAuth, in the browser. Secrets go to a `tenant_secrets` table, write-only from the UI (it can show "connected", the last four characters and the date, never the value):
+- Hosted on Supabase: Supabase Vault.
+- Self-hosted: envelope encryption (AES-256-GCM, a per-row data key wrapped by a master key in `ZG_SECRETS_KEY`).
+Only the API and worker processes decrypt, and only at call time. Every create, rotate and delete is audited on the hash chain. This replaces ADR-0004 D2's `credential_ref` (env names stay as an operator fallback).
+
+### D3. The escalation settings live in the Control Center
+ADR-0004 ESC-4 (admin API) and ESC-5 (configuration page) become part of this track: the escalation model is one step of the setup wizard and one card under Settings. All three triggers (contradictions, 3 hops, ambiguity) are on by default, bounded by the caps.
+
+### D4. Three ways to populate an SME, one review queue
+1. **Documents.** Upload PDF, DOCX, Markdown, TXT, HTML (later Google Drive and Notion). Files are chunked by heading, an extraction agent proposes atomic notes (summary, content, tags, suggested edges), and each note keeps its provenance (file, section, `content_hash`, `external_ref_id` per ADR-0003 D1) so a re-upload updates in place instead of duplicating.
+2. **Interview.** An onboarding agent chats with the founder. It looks at what the SME knows (tag clusters, thin areas, the floor status) and asks targeted questions ("What's your refund window?"), then proposes notes from the answers. This is where founder-locked rules come from.
+3. **Platforms.** Connect Slack, Discord or ClickUp with one click (OAuth or bot install), pick channels, lists or docs and a date range, and backfill history through the Flow A noise gate and the same extraction agent. The same connection then turns on live capture (SME-3, SME-5), so the setup path and the live path share one adapter.
+
+Everything lands in one **review queue**: approve, edit, merge or reject, one by one or in bulk, with the source shown beside each proposal. Approved notes are written as `human_verified` (verified by the approving member), which also lifts the tenant out of the floor pause. Nothing extracted becomes Tier 0 or Tier 1 without an explicit "lock as rule" by an owner or admin.
+
+### D5. Documents and platform content are untrusted input
+Extraction runs on text that may contain prompt injection. The extraction agent only proposes; its output is schema-validated (the same strict-JSON pattern as teacher verdicts), it cannot call tools or write to memory, and only the review queue writes. Platform backfill defaults to public channels, excludes DMs, and shows a notice the admin confirms that members' messages will be read.
+
+### D6. Human sign-in
+Supabase Auth (email magic link plus Google and Microsoft sign-in), with the JWT mapped to tenant and role through `tenant_members`. This closes the open BACKLOG item "Supabase Auth JWT to tenant mapping". API keys stay for machines (MCP, integrations).
+
+### D7. Frontend
+A React + TypeScript + Vite app at `apps/control-center` in the pnpm workspace, built against the REST API only (headless, as doc 06 requires), served by `zettel-api` under `/app` for self-hosting or deployed separately. The visual centrepiece is the **Memory Radar**: a live concentric-ring view of core, connective and exterior notes, with ring migrations, contradictions, quarantine and tag clusters animated from the sleep-cycle events that M7 already emits.
+
+## Milestones (CC-1 to CC-6)
+
+### CC-1. Sign-in, members and app shell
+- `tenant_members` (roles), Supabase Auth JWT verification in the API, role checks on new `/api/v1/*` routes.
+- App shell: sign in, create or switch SME, navigation, empty states, design system.
+- **Exit:** two users in two SMEs cannot see each other's data in the UI or API (RLS plus role tests).
+
+### CC-2. Setup wizard and settings (includes ADR-0004 ESC-2 to ESC-5)
+- Steps: name the SME and its domain, owner profile, models (embeddings and chat defaults; teacher with consent; escalation model with connection test, consent, shadow, go live), invite teammates.
+- `tenant_secrets` (D2) and the settings pages that edit them.
+- **Exit:** a new user goes from sign-up to a configured SME with a tested escalation model, entirely in the browser.
+
+### CC-3. Document import, extraction agent and review queue
+- Upload, parse, chunk, extract, dedupe against existing notes, provenance, re-upload updates in place.
+- Review queue with bulk actions; approvals write `human_verified` notes; floor status shown live.
+- **Exit:** importing a seeded handbook produces reviewable proposals; approving them lifts the tenant above the 15% floor and the next sleep run is no longer paused.
+
+### CC-4. Interview mode
+- Onboarding agent chat that finds gaps (thin clusters, unverified areas, open contradictions) and asks questions; answers become proposals in the same queue; "lock as rule" for owners.
+- **Exit:** an interview on a seeded gap produces an approved, locked rule visible in the Memory Radar core.
+
+### CC-5. Platform connections and backfill (shares adapters with SME-3 and SME-5)
+- Slack, Discord and ClickUp: install or OAuth, channel or list picker, date range, backfill with progress, privacy notice, disconnect (revokes tokens, keeps or removes imported notes as the admin chooses).
+- **Exit:** connecting a test workspace backfills a chosen channel into the review queue, and new messages arrive live afterwards.
+
+### CC-6. Control Center dashboards (the doc 06 views)
+- Memory Radar, Escalation Triage Inbox (needs SME-2), Morning Diff (sleep runs, ring migrations, tag hygiene, floor, verdicts), KPI deflection dashboard, Multi-Channel Simulator, audit history.
+- **Exit:** all views run against the REST API with no backend schema changes (doc 06 SME-6 exit).
+
+## Sequencing
+M7 finishes first (route sessions, then ESC-1). CC-1 and CC-2 need no SME channel work and can start right after. CC-3 and CC-4 need only CC-1 and CC-2. CC-5 needs the SME-1 gateway. The Escalation Inbox in CC-6 needs SME-2. SME-6 in BACKLOG is replaced by CC-6.
+
+## Open questions for Justin
+1. **Hosted service, self-hosted, or both?** For a hosted Control Center, we register one Slack, Discord and ClickUp app and everyone clicks "Connect". For self-hosting, each operator registers their own apps (a guided step in the wizard). This also decides who pays for the extraction agent's model calls.
+2. **Extraction and interview agent model:** Claude by default (with the tenant's consent, like the teacher), plus a local option later?
+3. **Visual direction:** should the Control Center match an existing brand, or get its own identity? A clickable mockup of the wizard and the Memory Radar is a cheap way to settle this before CC-1.
