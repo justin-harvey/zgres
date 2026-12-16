@@ -191,6 +191,9 @@ importers:
       '@zgres/cli':
         specifier: workspace:*
         version: link:packages/cli
+      '@zgres/control-center':
+        specifier: workspace:*
+        version: link:packages/control-center
       '@zgres/core':
         specifier: workspace:*
         version: link:packages/core
@@ -264,6 +267,8 @@ importers:
       pg:
         specifier: ^8.13.0
         version: 8.23.1
+
+  packages/control-center: {}
 
   packages/core: {}
 

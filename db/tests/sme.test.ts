@@ -10,6 +10,12 @@ import assert from "node:assert/strict";
 import { createHmac, generateKeyPairSync, sign } from "node:crypto";
 import { describe, it } from "node:test";
 import { buildServer, type Caller } from "@zgres/api";
+import {
+  computeRadarLayout,
+  renderMarkdown,
+  SmeApiClient,
+  startControlCenterServer,
+} from "@zgres/control-center";
 import { type ChatModel, StubChat, StubEmbedder, toVectorLiteral } from "@zgres/llm";
 import {
   type ChannelOutboundAction,
@@ -1866,5 +1872,151 @@ describe("SME-5 ClickUp adapter, in-place Doc diff sync, preflight & SOP drift",
       );
 
       await app.close();
+    }));
+});
+
+describe("SME-6 Control Center end-to-end across all six Section 6 views", { skip }, () => {
+  it("operates Memory Radar, Escalation Inbox, Living Wiki, Morning Diff, Deflection KPIs, and Simulator end-to-end with zero schema changes", () =>
+    inTx(async (s) => {
+      await s.as("zg_api", TENANT_A);
+      // Seed founder identity so Escalation Inbox resolution can lock a core rule.
+      await s.q(
+        `INSERT INTO identities (internal_user_id, role, platform, platform_user_id)
+         VALUES ('founder-ui', 'founder', 'simulator', 'sim-founder-ui')`,
+      );
+
+      const simulator = new SimulatorAdapter();
+      const apiApp = buildServer({
+        tx: savepointTx(s.client),
+        embedder: new StubEmbedder(),
+        chat: new StubChat(),
+        authenticate: makeAuth({
+          tokUI: { tenant: TENANT_A, actor: "founder-ui" },
+        }),
+        dbRole: "zg_api",
+        sme: { enabled: true, processPassiveInline: true, adapters: { simulator } },
+      });
+
+      const apiUrl = await apiApp.listen({ host: "127.0.0.1", port: 0 });
+      const uiServer = await startControlCenterServer({
+        apiBaseUrl: apiUrl,
+        host: "127.0.0.1",
+        port: 0,
+      });
+
+      try {
+        // Verify SPA shell is served from the Control Center server.
+        const pageRes = await fetch(`${uiServer.url}/`);
+        assert.equal(pageRes.status, 200);
+        assert.match(await pageRes.text(), /Zettel-Gres SME Control Center/);
+
+        const client = new SmeApiClient({ baseUrl: uiServer.url, token: "tokUI" });
+        const health = await client.healthz();
+        assert.equal(health.ok, true);
+
+        // View 6 (Simulator): 1) Capture two passive founder directives for Living Wiki + Radar
+        const p1 = await client.ingestEvent({
+          event_id: "ui-pass-1",
+          platform: "simulator",
+          channel_id: "ops",
+          platform_user_id: "sim-founder-ui",
+          resolved_role: "founder",
+          event_type: "passive_message",
+          text: "Billing policy: enterprise invoices over $5000 require CFO signoff before release. #billing",
+        });
+        assert.equal(p1.status, "processed");
+
+        const p2 = await client.ingestEvent({
+          event_id: "ui-pass-2",
+          platform: "simulator",
+          channel_id: "ops",
+          platform_user_id: "sim-founder-ui",
+          resolved_role: "founder",
+          event_type: "passive_message",
+          text: "Billing policy: all enterprise invoices over $5000 must receive CFO signoff before release. #billing",
+        });
+        assert.equal(p2.status, "processed");
+
+        // View 6 (Simulator): 2) Employee direct_query on unknown topic -> triggers Flow C escalation
+        const q1 = await client.ingestEvent({
+          event_id: "ui-query-1",
+          platform: "simulator",
+          channel_id: "support",
+          platform_user_id: "sim-emp-1",
+          resolved_role: "employee",
+          event_type: "direct_query",
+          text: "What is our warranty replacement policy for damaged hardware shipments?",
+        });
+        assert.equal(q1.status, "escalated");
+        assert.ok(q1.escalation_id);
+
+        // View 2 (Escalation Triage Inbox): list pending & resolve via modal endpoint
+        const pending = await client.listEscalations({ status: "pending" });
+        assert.equal(pending.escalations.length, 1);
+        assert.equal(pending.escalations[0]?.id, q1.escalation_id);
+
+        const resolved = await client.resolveEscalation(q1.escalation_id, {
+          action: "approve",
+          title: "Damaged Hardware Warranty Replacement",
+          content:
+            "Damaged hardware shipments are replaced free of charge within 30 days of delivery with photo proof. #warranty",
+        });
+        assert.equal(resolved.status, "resolved");
+        assert.ok(resolved.locked_node_id);
+
+        // View 6 (Simulator): 3) Re-ask the same question -> now answered automatically from Core Memory
+        const q2 = await client.ingestEvent({
+          event_id: "ui-query-2",
+          platform: "simulator",
+          channel_id: "support",
+          platform_user_id: "sim-emp-2",
+          resolved_role: "employee",
+          event_type: "direct_query",
+          text: "Damaged hardware shipments are replaced free of charge within 30 days of delivery with photo proof.",
+        });
+        assert.equal(q2.status, "processed");
+        assert.ok(
+          q2.response_action?.citations?.some((c) => c.node_id === resolved.locked_node_id),
+        );
+
+        // View 1 (Memory Radar): fetch graph and compute concentric radar layout
+        const graph = await client.getMemoryGraph({ limit: 100 });
+        assert.ok(graph.rings.core >= 1);
+        assert.ok(
+          graph.nodes.some((n) => n.id === resolved.locked_node_id && n.ring_tier === "core"),
+        );
+        const layout = computeRadarLayout(graph.nodes, graph.edges);
+        assert.equal(layout.nodes.length, graph.nodes.length);
+
+        // View 4 (Morning Diff / Operations Feed): run compaction and read latest
+        assert.equal(await client.getLatestCompaction(), null);
+        const runResp = await client.runCompaction({ force_full: true });
+        assert.equal(runResp.status, "completed");
+        const latest = await client.getLatestCompaction();
+        assert.ok(latest);
+        assert.equal(latest.run_id, runResp.job_id);
+        assert.ok(latest.diff_summary.wiki_slugs_updated.length >= 1);
+
+        // View 3 (Living Wiki): list compiled SOPs and render markdown safely
+        const wikiList = await client.listWikiDocuments();
+        assert.ok(wikiList.documents.length >= 1);
+        const firstSlug = wikiList.documents[0]?.slug;
+        assert.ok(firstSlug);
+        const wikiDoc = await client.getWikiDocument(firstSlug);
+        assert.equal(wikiDoc.slug, firstSlug);
+        assert.ok(wikiDoc.sources.length >= 1);
+        const renderedHtml = renderMarkdown(wikiDoc.markdown_body);
+        assert.match(renderedHtml, /<h1>/);
+
+        // View 5 (Executive KPI Deflection Dashboard): verify 1 automated + 1 escalated = 0.5
+        const metrics = await client.getDeflectionMetrics("7d");
+        assert.equal(metrics.total_queries, 2);
+        assert.equal(metrics.automated_resolutions, 1);
+        assert.equal(metrics.escalations, 1);
+        assert.equal(metrics.deflection_rate, 0.5);
+      } finally {
+        await uiServer.close();
+        await apiApp.close();
+      }
     }));
 });

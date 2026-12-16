@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "outDir": "../../.tsbuild/control-center", "rootDir": "." },
+  "include": ["src", "test"],
+  "references": []
+}

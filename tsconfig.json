@@ -5,6 +5,7 @@
     { "path": "packages/llm" },
     { "path": "packages/store" },
     { "path": "packages/sme" },
+    { "path": "packages/control-center" },
     { "path": "packages/api" },
     { "path": "packages/worker" },
     { "path": "packages/mcp" },

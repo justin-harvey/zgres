@@ -1,0 +1,157 @@
+/**
+ * Typed HTTP client strictly targeting the doc 06 Section 6 REST API surface.
+ */
+import type {
+  ChannelEventPayload,
+  CompactionRunRecord,
+  CompactionRunRequest,
+  CompactionRunResponse,
+  DeflectionMetricsResponse,
+  DeflectionTimeframe,
+  EscalationStatus,
+  EscalationsListResponse,
+  IngestEventResponse,
+  MemoryGraphResponse,
+  ResolveEscalationRequest,
+  ResolveEscalationResponse,
+  SmeRingTier,
+  WikiDocumentDetail,
+  WikiListResponse,
+} from "./types.ts";
+
+export class SmeApiError extends Error {
+  readonly status: number;
+  readonly body: unknown;
+
+  constructor(status: number, message: string, body: unknown) {
+    super(message);
+    this.name = "SmeApiError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
+export interface SmeApiClientOptions {
+  baseUrl: string;
+  token?: string;
+  fetchImpl?: typeof fetch;
+}
+
+export class SmeApiClient {
+  private readonly baseUrl: string;
+  private readonly token: string | undefined;
+  private readonly fetchImpl: typeof fetch;
+
+  constructor(opts: SmeApiClientOptions) {
+    this.baseUrl = opts.baseUrl.replace(/\/+$/, "");
+    this.token = opts.token;
+    this.fetchImpl = opts.fetchImpl ?? fetch;
+  }
+
+  private headers(hasBody: boolean): Record<string, string> {
+    const h: Record<string, string> = { accept: "application/json" };
+    if (hasBody) h["content-type"] = "application/json";
+    if (this.token) h.authorization = `Bearer ${this.token}`;
+    return h;
+  }
+
+  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const url = `${this.baseUrl}${path}`;
+    const res = await this.fetchImpl(url, {
+      method,
+      headers: this.headers(body !== undefined),
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+
+    const text = await res.text();
+    let parsed: unknown = null;
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = text;
+      }
+    }
+
+    if (!res.ok) {
+      const msg =
+        parsed &&
+        typeof parsed === "object" &&
+        "message" in parsed &&
+        typeof parsed.message === "string"
+          ? parsed.message
+          : parsed &&
+              typeof parsed === "object" &&
+              "error" in parsed &&
+              typeof parsed.error === "string"
+            ? parsed.error
+            : `HTTP ${res.status}`;
+      throw new SmeApiError(res.status, msg, parsed);
+    }
+
+    return parsed as T;
+  }
+
+  async healthz(): Promise<{ ok: boolean; embedder?: string; chat?: string }> {
+    return this.request("GET", "/healthz");
+  }
+
+  async getMemoryGraph(
+    opts: { tiers?: SmeRingTier[]; limit?: number } = {},
+  ): Promise<MemoryGraphResponse> {
+    const params = new URLSearchParams();
+    if (opts.tiers && opts.tiers.length > 0) params.set("tier", opts.tiers.join(","));
+    if (opts.limit !== undefined) params.set("limit", String(opts.limit));
+    const qs = params.toString();
+    return this.request("GET", `/api/v1/memory/graph${qs ? `?${qs}` : ""}`);
+  }
+
+  async listEscalations(
+    opts: { status?: EscalationStatus; limit?: number } = {},
+  ): Promise<EscalationsListResponse> {
+    const params = new URLSearchParams();
+    if (opts.status) params.set("status", opts.status);
+    if (opts.limit !== undefined) params.set("limit", String(opts.limit));
+    const qs = params.toString();
+    return this.request("GET", `/api/v1/escalations${qs ? `?${qs}` : ""}`);
+  }
+
+  async resolveEscalation(
+    id: string,
+    body: ResolveEscalationRequest,
+  ): Promise<ResolveEscalationResponse> {
+    return this.request("POST", `/api/v1/escalations/${encodeURIComponent(id)}/resolve`, body);
+  }
+
+  async listWikiDocuments(): Promise<WikiListResponse> {
+    return this.request("GET", "/api/v1/wiki");
+  }
+
+  async getWikiDocument(slug: string): Promise<WikiDocumentDetail> {
+    return this.request("GET", `/api/v1/wiki/${encodeURIComponent(slug)}`);
+  }
+
+  async getLatestCompaction(): Promise<CompactionRunRecord | null> {
+    try {
+      return await this.request<CompactionRunRecord>("GET", "/api/v1/compaction/latest");
+    } catch (err) {
+      if (err instanceof SmeApiError && err.status === 404) return null;
+      throw err;
+    }
+  }
+
+  async runCompaction(body: CompactionRunRequest = {}): Promise<CompactionRunResponse> {
+    return this.request("POST", "/api/v1/compaction/run", body);
+  }
+
+  async getDeflectionMetrics(
+    timeframe: DeflectionTimeframe = "7d",
+  ): Promise<DeflectionMetricsResponse> {
+    const params = new URLSearchParams({ timeframe });
+    return this.request("GET", `/api/v1/metrics/deflection?${params.toString()}`);
+  }
+
+  async ingestEvent(payload: ChannelEventPayload): Promise<IngestEventResponse> {
+    return this.request("POST", "/api/v1/events/ingest", payload);
+  }
+}

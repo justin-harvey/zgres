@@ -28,12 +28,14 @@
     "bench:sleep": "node bench/sleep-cycle.ts",
     "zg": "node packages/cli/src/main.ts",
     "mcp": "node packages/mcp/src/main.ts",
+    "ui": "node packages/control-center/src/main.ts",
     "db:logins": "node scripts/db-logins.ts",
     "mcp:smoke": "node scripts/mcp-smoke.ts"
   },
   "dependencies": {
     "@zgres/api": "workspace:*",
     "@zgres/cli": "workspace:*",
+    "@zgres/control-center": "workspace:*",
     "@zgres/core": "workspace:*",
     "@zgres/llm": "workspace:*",
     "@zgres/mcp": "workspace:*",

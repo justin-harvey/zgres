@@ -1,0 +1,255 @@
+/**
+ * Headless Section 6 REST API contracts for the zgres Multi-Channel SME
+ * Control Center (doc 06 §6, §11). Strictly decoupled from backend internals.
+ */
+
+export const SME_RING_TIERS = ["core", "active", "perimeter"] as const;
+export type SmeRingTier = (typeof SME_RING_TIERS)[number];
+
+export const SME_PLATFORMS = ["simulator", "discord", "slack", "sms", "email", "clickup"] as const;
+export type SmePlatform = (typeof SME_PLATFORMS)[number];
+
+export const SME_ROLES = ["founder", "admin", "employee", "external"] as const;
+export type SmeRole = (typeof SME_ROLES)[number];
+
+export const SME_EVENT_TYPES = ["direct_query", "passive_message", "approval_action"] as const;
+export type SmeEventType = (typeof SME_EVENT_TYPES)[number];
+
+export const ESCALATION_STATUSES = [
+  "pending",
+  "approved",
+  "edited_and_approved",
+  "rejected",
+] as const;
+export type EscalationStatus = (typeof ESCALATION_STATUSES)[number];
+
+export const DEFLECTION_TIMEFRAMES = ["24h", "7d", "30d", "90d", "all"] as const;
+export type DeflectionTimeframe = (typeof DEFLECTION_TIMEFRAMES)[number];
+
+// 1. Memory Radar (GET /api/v1/memory/graph)
+export interface MemoryGraphNode {
+  id: string;
+  title: string;
+  content: string;
+  ring_tier: SmeRingTier;
+  mutability: "immutable" | "malleable";
+  effective_tier: number;
+  confidence: number;
+  touch_count: number;
+  mention_count: number;
+  explicit_priority: number | null;
+  created_by_role: SmeRole | null;
+  created_at: string;
+}
+
+export interface MemoryGraphEdge {
+  id: string;
+  source_node_id: string;
+  target_node_id: string;
+  relation_type: string;
+  hebbian_weight: number;
+}
+
+export interface MemoryGraphResponse {
+  nodes: MemoryGraphNode[];
+  edges: MemoryGraphEdge[];
+  rings: {
+    core: number;
+    active: number;
+    perimeter: number;
+  };
+}
+
+// 2. Escalation Triage (GET /api/v1/escalations, POST /api/v1/escalations/:id/resolve)
+export interface OutboundCitation {
+  node_id: string;
+  title: string;
+  ring_tier: SmeRingTier;
+}
+
+export interface ChannelOutboundAction {
+  action_type: "thread_reply" | "approval_card" | "dm_notification";
+  target_platform: SmePlatform;
+  channel_id: string;
+  thread_id?: string | null;
+  recipient_user_id?: string | null;
+  body_markdown: string;
+  citations?: OutboundCitation[];
+  interactive_payload?: {
+    approval_id: string;
+    callbacks?: {
+      approve_action?: string;
+      edit_action?: string;
+      reject_action?: string;
+    };
+  } | null;
+}
+
+export interface ArtifactContext {
+  artifact_type: "ticket" | "doc";
+  external_id: string;
+  list_or_folder: string;
+  status_from?: string | null;
+  status_to?: string | null;
+  custom_fields?: Record<string, unknown>;
+  content_hash?: string | null;
+}
+
+export interface ChannelEventPayload {
+  event_id?: string;
+  platform?: SmePlatform;
+  channel_id?: string;
+  thread_id?: string | null;
+  platform_user_id?: string;
+  resolved_role?: SmeRole;
+  event_type?: SmeEventType;
+  text: string;
+  timestamp?: string;
+  artifact_context?: ArtifactContext | null;
+  raw_metadata?: Record<string, unknown>;
+}
+
+export interface EscalationItem {
+  id: string;
+  source_event: Record<string, unknown>;
+  employee_question: string;
+  question: string;
+  detected_gap: string;
+  candidate_note_ids: string[];
+  status: EscalationStatus;
+  routed_platform: SmePlatform;
+  founder_response: string | null;
+  locked_note_id: string | null;
+  created_at: string;
+  resolved_at: string | null;
+}
+
+export interface EscalationsListResponse {
+  escalations: EscalationItem[];
+}
+
+export interface ResolveEscalationRequest {
+  action: "approve" | "edit" | "reject";
+  content?: string;
+  title?: string;
+  resolver_identity_id?: string;
+}
+
+export interface ResolveEscalationResponse {
+  status: "resolved";
+  escalation_id: string;
+  resolution_status: EscalationStatus;
+  locked_node_id: string | null;
+  resolved_at: string;
+  dispatched_platforms: SmePlatform[];
+  closure_action: ChannelOutboundAction;
+}
+
+// 3. Living Wiki (GET /api/v1/wiki, GET /api/v1/wiki/:slug)
+export interface WikiDocumentSummary {
+  id: string;
+  slug: string;
+  title: string;
+  version: number;
+  source_node_ids: string[];
+  updated_at: string;
+}
+
+export interface WikiListResponse {
+  documents: WikiDocumentSummary[];
+}
+
+export interface WikiSourceCitation {
+  node_id: string;
+  title: string;
+  ring_tier: SmeRingTier;
+  status: string;
+}
+
+export interface WikiDocumentDetail {
+  id: string;
+  slug: string;
+  title: string;
+  markdown_body: string;
+  version: number;
+  updated_at: string;
+  sources: WikiSourceCitation[];
+}
+
+// 4. Morning Diff / Beauty Sleep Compaction (GET /api/v1/compaction/latest, POST /api/v1/compaction/run)
+export interface StaleDocSectionReport {
+  doc_note_id: string;
+  doc_external_ref_id: string | null;
+  doc_title: string;
+  ticket_note_id: string;
+  ticket_title: string;
+  inline_comment_posted: boolean;
+}
+
+export interface WorkflowFrictionBottleneck {
+  platform: SmePlatform;
+  external_ref_id: string;
+  friction_type: string;
+  occurrences: number;
+}
+
+export interface CompactionDiffSummary {
+  clusters_processed: number;
+  merged_note_ids: string[];
+  promoted_note_ids: string[];
+  decayed_note_ids: string[];
+  contradiction_edges: { source_note_id: string; target_note_id: string }[];
+  tags_normalized: number;
+  wiki_slugs_updated: string[];
+  tier1_promotion_candidates: { note_id: string; title: string; prevalence: number }[];
+  stale_doc_sections: StaleDocSectionReport[];
+  workflow_friction_bottlenecks: WorkflowFrictionBottleneck[];
+}
+
+export interface CompactionRunRecord {
+  run_id: string;
+  sleep_run_id: string | null;
+  started_at: string;
+  completed_at: string | null;
+  nodes_merged: number;
+  conflicts_flagged: number;
+  nodes_promoted: number;
+  nodes_decayed: number;
+  diff_summary: CompactionDiffSummary;
+}
+
+export interface CompactionRunRequest {
+  force_full?: boolean;
+  lookback_hours?: number;
+  decay_days?: number;
+  post_drift_comments?: boolean;
+}
+
+export interface CompactionRunResponse {
+  job_id: string;
+  status: "completed" | "enqueued";
+  run?: CompactionRunRecord;
+}
+
+// 5. Executive KPI Deflection Dashboard (GET /api/v1/metrics/deflection)
+export interface DeflectionMetricsResponse {
+  timeframe: DeflectionTimeframe;
+  deflection_rate: number;
+  total_queries: number;
+  automated_resolutions: number;
+  escalations: number;
+}
+
+// 6. Multi-Channel Simulator (POST /api/v1/events/ingest)
+export interface IngestEventResponse {
+  status: "processed" | "escalated" | "enqueued" | "dropped" | "duplicate" | "accepted_async";
+  event_id: string;
+  reason?: string;
+  note_id?: string;
+  queue_id?: number;
+  friction_event_id?: string;
+  escalation_id?: string;
+  locked_node_id?: string | null;
+  response_action?: ChannelOutboundAction;
+  approval_card?: ChannelOutboundAction;
+}
