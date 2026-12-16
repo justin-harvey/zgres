@@ -9,7 +9,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildServer, type Caller } from "@zgres/api";
-import { StubEmbedder } from "@zgres/llm";
+import { type ChatModel, StubChat, StubEmbedder, toVectorLiteral } from "@zgres/llm";
+import {
+  type ChannelOutboundAction,
+  HOLDING_REPLY_TEXT,
+  type IChannelAdapter,
+  SimulatorAdapter,
+} from "@zgres/sme";
 import { savepointTx } from "@zgres/store";
 import { inTx, skip, T0_NOTE, TENANT_A, TENANT_B } from "./helpers.ts";
 
@@ -263,6 +269,327 @@ describe("SME-1 HTTP gateway (/api/v1/events/ingest and /api/v1/memory/graph)", 
       assert.equal(graphB.statusCode, 200);
       assert.equal(graphB.json().nodes.length, 0);
       assert.equal(graphB.json().rings.perimeter, 0);
+
+      await app.close();
+    }));
+});
+
+describe("SME-2 online router, confidence gate and escalation engine", { skip }, () => {
+  it("escalates an uncovered query, locks an immutable core rule on resolve, and answers subsequent queries with citations", () =>
+    inTx(async (s) => {
+      // Seed Tenant A registry (founder prefers slack) and identities.
+      await s.as("zg_admin", TENANT_A, true);
+      await s.q(
+        `INSERT INTO tenants (id, name, founder_preferred_channel)
+         VALUES ($1, 'Acme Ops', 'slack')
+         ON CONFLICT (id) DO UPDATE SET founder_preferred_channel = 'slack'`,
+        [TENANT_A],
+      );
+      const founderSlack = await s.one<{ id: string }>(
+        `INSERT INTO identities (internal_user_id, role, platform, platform_user_id)
+         VALUES ('founder_a', 'founder', 'slack', 'U_SLACK_FOUNDER')
+         RETURNING id`,
+      );
+      const employeeSim = await s.one<{ id: string }>(
+        `INSERT INTO identities (internal_user_id, role, platform, platform_user_id)
+         VALUES ('emp_a', 'employee', 'simulator', 'U_SIM_EMP')
+         RETURNING id`,
+      );
+
+      const simulator = new SimulatorAdapter();
+      const slackDispatched: ChannelOutboundAction[] = [];
+      const mockSlack: IChannelAdapter = {
+        platform: "slack",
+        async verifySignature() {
+          return true;
+        },
+        async normalizeInbound() {
+          throw new Error("not used in test");
+        },
+        async dispatchOutbound(action) {
+          slackDispatched.push(action);
+          return { delivery_id: `slack_${slackDispatched.length}`, timestamp: new Date() };
+        },
+      };
+
+      const app = buildServer({
+        tx: savepointTx(s.client),
+        embedder: new StubEmbedder(),
+        chat: new StubChat(),
+        dbRole: "zg_api",
+        authenticate: makeAuth({
+          tokFounderA: { tenant: TENANT_A, actor: "founder_a" },
+          tokEmpA: { tenant: TENANT_A, actor: "emp_a" },
+          tokB: { tenant: TENANT_B, actor: "founder_b" },
+        }),
+        sme: {
+          enabled: true,
+          processPassiveInline: true,
+          adapters: { simulator, slack: mockSlack },
+        },
+      });
+
+      // 1. Employee asks a question with no authoritative rule -> escalates (Flow C).
+      const q1 = await app.inject({
+        method: "POST",
+        url: "/api/v1/events/ingest",
+        headers: { authorization: "Bearer tokEmpA" },
+        payload: {
+          event_id: "evt_q1",
+          channel_id: "sim_ops",
+          thread_id: "sim_thread_42",
+          platform_user_id: "U_SIM_EMP",
+          resolved_role: "employee",
+          event_type: "direct_query",
+          text: "Refunds above $500 require founder approval?",
+        },
+      });
+      assert.equal(q1.statusCode, 200);
+      const q1Body = q1.json();
+      assert.equal(q1Body.status, "escalated");
+      assert.equal(q1Body.reason, "no_matching_policy");
+      assert.ok(q1Body.escalation_id);
+      assert.equal(q1Body.response_action.action_type, "thread_reply");
+      assert.equal(q1Body.response_action.body_markdown, HOLDING_REPLY_TEXT);
+      assert.equal(q1Body.approval_card.action_type, "approval_card");
+      assert.equal(q1Body.approval_card.target_platform, "slack");
+      assert.equal(q1Body.approval_card.recipient_user_id, "U_SLACK_FOUNDER");
+      assert.equal(q1Body.approval_card.interactive_payload.approval_id, q1Body.escalation_id);
+
+      // Holding reply went to simulator; approval card went to founder's Slack.
+      assert.equal(simulator.outboundLog.length, 1);
+      assert.equal(slackDispatched.length, 1);
+
+      // 2. GET /api/v1/escalations lists pending escalation for Tenant A only.
+      const listA = await app.inject({
+        method: "GET",
+        url: "/api/v1/escalations?status=pending",
+        headers: { authorization: "Bearer tokFounderA" },
+      });
+      assert.equal(listA.statusCode, 200);
+      assert.equal(listA.json().escalations.length, 1);
+      assert.equal(listA.json().escalations[0].id, q1Body.escalation_id);
+      assert.equal(listA.json().escalations[0].routed_platform, "slack");
+
+      const listB = await app.inject({
+        method: "GET",
+        url: "/api/v1/escalations",
+        headers: { authorization: "Bearer tokB" },
+      });
+      assert.equal(listB.statusCode, 200);
+      assert.equal(listB.json().escalations.length, 0);
+
+      // 3. Employee cannot resolve escalation (403 forbidden).
+      const empResolve = await app.inject({
+        method: "POST",
+        url: `/api/v1/escalations/${q1Body.escalation_id}/resolve`,
+        headers: { authorization: "Bearer tokEmpA" },
+        payload: {
+          action: "approve",
+          content: "Self-approved refund rule",
+          resolver_identity_id: employeeSim.id,
+        },
+      });
+      assert.equal(empResolve.statusCode, 403);
+
+      // 4. Founder resolves escalation -> locks Tier 1 core/human_verified rule + audit row + closure reply.
+      const resolved = await app.inject({
+        method: "POST",
+        url: `/api/v1/escalations/${q1Body.escalation_id}/resolve`,
+        headers: { authorization: "Bearer tokFounderA" },
+        payload: {
+          action: "approve",
+          title: "Refund Cap Policy",
+          content: "Refunds above $500 require founder approval before payout.",
+          resolver_identity_id: founderSlack.id,
+        },
+      });
+      assert.equal(resolved.statusCode, 200);
+      const resBody = resolved.json();
+      assert.equal(resBody.status, "resolved");
+      assert.equal(resBody.resolution_status, "approved");
+      assert.ok(resBody.locked_node_id);
+      assert.deepEqual(resBody.dispatched_platforms, ["simulator"]);
+      assert.equal(resBody.closure_action.thread_id, "sim_thread_42");
+      assert.equal(resBody.closure_action.citations[0].node_id, resBody.locked_node_id);
+      assert.equal(resBody.closure_action.citations[0].ring_tier, "core");
+
+      // Double-resolution is rejected with 409.
+      const dupResolve = await app.inject({
+        method: "POST",
+        url: `/api/v1/escalations/${q1Body.escalation_id}/resolve`,
+        headers: { authorization: "Bearer tokFounderA" },
+        payload: { action: "reject", resolver_identity_id: founderSlack.id },
+      });
+      assert.equal(dupResolve.statusCode, 409);
+
+      // Verify locked note properties and hash-chained audit integrity.
+      await s.as("zg_api", TENANT_A);
+      const locked = await s.one<{
+        ring: string;
+        effective_tier: number;
+        human_verified: boolean;
+        touch_count: number;
+        created_by_role: string;
+      }>(
+        `SELECT ring::text, effective_tier, human_verified, touch_count, created_by_role
+           FROM atomic_notes WHERE id = $1`,
+        [resBody.locked_node_id],
+      );
+      assert.equal(locked.ring, "core");
+      assert.equal(locked.effective_tier, 1);
+      assert.equal(locked.human_verified, true);
+      assert.equal(locked.created_by_role, "founder");
+      const initialTouches = locked.touch_count;
+
+      await s.as("zg_admin", TENANT_A);
+      const auditCheck = await s.one<{ bad: string | null }>(
+        "SELECT zg_verify_audit_chain()::text AS bad",
+      );
+      assert.equal(auditCheck.bad, null);
+
+      const auditRow = await s.one<{ action: string }>(
+        `SELECT action FROM governance_audit_log
+          WHERE target_id = $1 AND action = 'sme:escalation_resolved'`,
+        [q1Body.escalation_id],
+      );
+      assert.equal(auditRow.action, "sme:escalation_resolved");
+
+      // 5. Repeat employee query now passes the confidence gate and cites the locked core rule.
+      const q2 = await app.inject({
+        method: "POST",
+        url: "/api/v1/events/ingest",
+        headers: { authorization: "Bearer tokEmpA" },
+        payload: {
+          event_id: "evt_q2",
+          channel_id: "sim_ops",
+          thread_id: "sim_thread_43",
+          platform_user_id: "U_SIM_EMP",
+          resolved_role: "employee",
+          event_type: "direct_query",
+          text: "Refunds above $500 require founder approval before payout.",
+        },
+      });
+      assert.equal(q2.statusCode, 200);
+      const q2Body = q2.json();
+      assert.equal(q2Body.status, "processed");
+      assert.equal(q2Body.reason, "high_confidence");
+      assert.equal(q2Body.response_action.action_type, "thread_reply");
+      assert.equal(q2Body.response_action.citations[0].node_id, resBody.locked_node_id);
+
+      // touch_count incremented atomically on the cited core rule.
+      await s.as("zg_api", TENANT_A);
+      const afterTouches = await s.one<{ touch_count: number }>(
+        "SELECT touch_count FROM atomic_notes WHERE id = $1",
+        [resBody.locked_node_id],
+      );
+      assert.equal(afterTouches.touch_count, initialTouches + 1);
+
+      await app.close();
+    }));
+
+  it("forces escalation when a matching core rule has an active contradicts edge", () =>
+    inTx(async (s) => {
+      const embedder = new StubEmbedder();
+      const [vec] = await embedder.embed(["Shipping expedited orders requires VP sign-off."]);
+      assert.ok(vec);
+
+      await s.as("zg_admin", TENANT_A, true);
+      const n1 = await s.one<{ id: string }>(
+        `INSERT INTO atomic_notes (content, title, ring, embedding, human_verified, verified_by, verified_at, created_by_role)
+         VALUES ('Shipping expedited orders requires VP sign-off.', 'Expedited Shipping Rule A', 'core', $1::vector, true, 'founder:f1', now(), 'founder')
+         RETURNING id`,
+        [toVectorLiteral(vec)],
+      );
+      const n2 = await s.one<{ id: string }>(
+        `INSERT INTO atomic_notes (content, title, ring, embedding, created_by_role)
+         VALUES ('Shipping expedited orders under $200 does not require sign-off.', 'Expedited Shipping Rule B', 'connective', $1::vector, 'admin')
+         RETURNING id`,
+        [toVectorLiteral(vec)],
+      );
+      await s.q(
+        `INSERT INTO memory_edges (source_note_id, target_note_id, relation_type, hebbian_weight)
+         VALUES ($1, $2, 'contradicts', 0.9)`,
+        [n1.id, n2.id],
+      );
+
+      const app = buildServer({
+        tx: savepointTx(s.client),
+        embedder,
+        chat: new StubChat(),
+        dbRole: "zg_api",
+        authenticate: makeAuth({ tokA: { tenant: TENANT_A, actor: "emp_a" } }),
+        sme: { enabled: true },
+      });
+
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/v1/events/ingest",
+        headers: { authorization: "Bearer tokA" },
+        payload: {
+          event_id: "evt_conflict_q",
+          event_type: "direct_query",
+          resolved_role: "employee",
+          text: "Shipping expedited orders requires VP sign-off.",
+        },
+      });
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.json().status, "escalated");
+      assert.equal(res.json().reason, "contradiction_detected");
+
+      await app.close();
+    }));
+
+  it("drops to accepted_async (202) when direct_query exceeds syncBudgetMs and dispatches asynchronously", () =>
+    inTx(async (s) => {
+      const embedder = new StubEmbedder();
+      const [vec] = await embedder.embed(["PTO requests require 14 days advance notice."]);
+      assert.ok(vec);
+
+      await s.as("zg_admin", TENANT_A, true);
+      await s.q(
+        `INSERT INTO atomic_notes (content, title, ring, embedding, human_verified, verified_by, verified_at, created_by_role)
+         VALUES ('PTO requests require 14 days advance notice.', 'PTO Policy', 'core', $1::vector, true, 'founder:f1', now(), 'founder')`,
+        [toVectorLiteral(vec)],
+      );
+
+      const slowChat: ChatModel = {
+        model: "slow-stub",
+        async *stream() {
+          await new Promise((r) => setTimeout(r, 60));
+          yield "PTO requests require 14 days advance notice. [1]";
+        },
+      };
+      const simulator = new SimulatorAdapter();
+
+      const app = buildServer({
+        tx: savepointTx(s.client),
+        embedder,
+        chat: slowChat,
+        dbRole: "zg_api",
+        authenticate: makeAuth({ tokA: { tenant: TENANT_A, actor: "emp_a" } }),
+        sme: { enabled: true, syncBudgetMs: 15, adapters: { simulator } },
+      });
+
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/v1/events/ingest",
+        headers: { authorization: "Bearer tokA" },
+        payload: {
+          event_id: "evt_slow_q",
+          event_type: "direct_query",
+          resolved_role: "employee",
+          text: "PTO requests require 14 days advance notice.",
+        },
+      });
+      assert.equal(res.statusCode, 202);
+      assert.equal(res.json().status, "accepted_async");
+      assert.equal(res.json().reason, "sync_budget_exceeded");
+
+      // Wait for the background completion to finish before closing the savepoint tx.
+      await new Promise((r) => setTimeout(r, 120));
+      assert.equal(simulator.outboundLog.length, 1);
+      assert.equal(simulator.outboundLog[0]?.action.action_type, "thread_reply");
 
       await app.close();
     }));

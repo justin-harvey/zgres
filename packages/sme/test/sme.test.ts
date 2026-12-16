@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { StubChat } from "@zgres/llm";
 import {
   ChannelEvent,
   ChannelOutboundAction,
+  evaluateConfidenceGate,
   evaluatePassiveMessage,
+  type MatchedMemoryNode,
   normalizeExplicitPriority,
   ringToSmeTier,
   SimulatorAdapter,
   smeTierToRing,
+  synthesizeSmeAnswer,
+  type TraversedEdgeNode,
 } from "../src/index.ts";
 
 const TENANT = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -195,5 +200,100 @@ describe("SimulatorAdapter", () => {
     });
     assert.ok(delivery.delivery_id.startsWith("sim_out_"));
     assert.equal(adapter.outboundLog.length, 1);
+  });
+});
+
+describe("SME-2 deterministic confidence gate and synthesis", () => {
+  const baseMatch = (overrides: Partial<MatchedMemoryNode> = {}): MatchedMemoryNode => ({
+    id: "11111111-0000-4000-8000-000000000001",
+    title: "Refund Cap Policy",
+    content: "Refunds above $500 always require founder approval.",
+    ring_tier: "core",
+    effective_tier: 1,
+    human_verified: true,
+    confidence: 1.0,
+    touch_count: 3,
+    mention_count: 2,
+    explicit_priority: null,
+    cosine_similarity: 0.78,
+    final_score: 1.21,
+    has_contradiction: false,
+    ...overrides,
+  });
+
+  const baseEdge = (overrides: Partial<TraversedEdgeNode> = {}): TraversedEdgeNode => ({
+    note_id: "22222222-0000-4000-8000-000000000002",
+    via_edge_id: "33333333-0000-4000-8000-000000000003",
+    from_note_id: "11111111-0000-4000-8000-000000000001",
+    relation_type: "supports",
+    hebbian_weight: 0.8,
+    hop_depth: 1,
+    title: "Enterprise Refund Exception",
+    content: "Enterprise annual contracts follow the MSA refund schedule.",
+    ring_tier: "active",
+    effective_tier: 2,
+    human_verified: false,
+    confidence: 0.9,
+    ...overrides,
+  });
+
+  it("passes on core/active match >= 0.85 without contradictions and includes supporting hops", () => {
+    const decision = evaluateConfidenceGate([baseMatch()], [baseEdge()]);
+    assert.equal(decision.pass, true);
+    assert.equal(decision.reason, "high_confidence");
+    assert.equal(decision.authoritativeNodes.length, 2);
+    assert.equal(decision.authoritativeNodes[1]?.title, "Enterprise Refund Exception");
+  });
+
+  it("fails when no matches exist", () => {
+    const decision = evaluateConfidenceGate([], []);
+    assert.equal(decision.pass, false);
+    assert.equal(decision.reason, "no_matching_policy");
+  });
+
+  it("fails when top match is perimeter-only even with high score", () => {
+    const decision = evaluateConfidenceGate(
+      [baseMatch({ ring_tier: "perimeter", final_score: 0.95 })],
+      [],
+    );
+    assert.equal(decision.pass, false);
+    assert.equal(decision.reason, "perimeter_only");
+  });
+
+  it("fails when top score is below threshold", () => {
+    const decision = evaluateConfidenceGate([baseMatch({ final_score: 0.84 })], []);
+    assert.equal(decision.pass, false);
+    assert.equal(decision.reason, "low_confidence");
+  });
+
+  it("fails when top node or traversed edge has a contradiction", () => {
+    const direct = evaluateConfidenceGate([baseMatch({ has_contradiction: true })], []);
+    assert.equal(direct.pass, false);
+    assert.equal(direct.reason, "contradiction_detected");
+
+    const viaHop = evaluateConfidenceGate(
+      [baseMatch()],
+      [baseEdge({ relation_type: "contradicts" })],
+    );
+    assert.equal(viaHop.pass, false);
+    assert.equal(viaHop.reason, "contradiction_detected");
+    assert.ok(viaHop.candidateNoteIds.includes("22222222-0000-4000-8000-000000000002"));
+  });
+
+  it("synthesizes a cited markdown answer with StubChat", async () => {
+    const chat = new StubChat();
+    const res = await synthesizeSmeAnswer(chat, "What is our refund cap?", [
+      {
+        id: "11111111-0000-4000-8000-000000000001",
+        title: "Refund Cap Policy",
+        content: "Refunds above $500 always require founder approval.",
+        ring_tier: "core",
+      },
+    ]);
+    assert.equal(res.citations.length, 1);
+    assert.equal(res.citations[0]?.ring_tier, "core");
+    assert.match(res.bodyMarkdown, /\[1\]/);
+    assert.match(res.bodyMarkdown, /\*\*Sources:\*\*/);
+    assert.match(res.bodyMarkdown, /11111111-0000-4000-8000-000000000001/);
   });
 });

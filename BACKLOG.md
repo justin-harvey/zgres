@@ -13,7 +13,7 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
   2. Done: MIT LICENSE added (2026-12-14).
   3. Done: `v0.1.0` tagged 2026-12-14 (commit `9e843b0`). The release workflow passed (gates, then a multi-arch image): `ghcr.io/justin-harvey/zgres:0.1.0` (also `0.1` and `latest`), anonymously pullable, labelled MIT.
 - **M7 (after M6 closes):** V2 topology (BUILD-PLAN.md M7).
-- **Multi-Channel SME (SME-1 done on `sme-1-foundation`, 2026-12-16):** `SME-0` done (`docs/adr/0003-multi-channel-sme.md` Accepted) and `SME-1` done in worktree `/home/nah/zgres-sme` (migration `0020_sme_foundation.sql`, `packages/sme`, opt-in `/api/v1/events/ingest` + `/api/v1/memory/graph`, 69 unit + 77 DB tests green). Next: `SME-2` (online router, confidence gate, escalation state machine).
+- **Multi-Channel SME (SME-2 done on `sme-2-router-escalation`, 2026-12-16):** `SME-0` (`docs/adr/0003-multi-channel-sme.md` Accepted), `SME-1` (`0020_sme_foundation.sql`, `packages/sme`, `/api/v1/events/ingest` + `/api/v1/memory/graph`), and `SME-2` (`0021_sme_router_escalation.sql`, Layer 3 router + confidence gate + multi-hop traversal, Layer 4 escalation state machine + `zg_sme_resolve_escalation`, `GET /api/v1/escalations`, `POST /api/v1/escalations/:id/resolve`, 1.5 s sync budget fallback, 75 unit + 80 DB tests green) done in `/home/nah/zgres-sme`. Next: `SME-3` (live Discord/Slack adapters + cross-platform identity wiring).
 
 ## Resuming in a new session
 - **Local stack:** `docker compose -f deploy/docker-compose.yml up -d` starts four services, all CPU:
@@ -108,12 +108,11 @@ Source spec: `docs/spec/06 - Zettel-Gres_ Multi-Channel SME Backend Architecture
 - Done: opt-in `/api/v1/events/ingest` and `/api/v1/memory/graph` routes in `packages/api/src/sme-routes.ts` (`ZG_SME_ENABLED=true` or `ServerDeps.sme.enabled`).
 - Done: verified with `pnpm typecheck`, `pnpm lint`, 69 unit tests, and 77 DB integration tests (`db/tests/sme.test.ts` on isolated `zettel_gres_sme_test`).
 
-### SME-2. Online SME router, confidence gate and escalation engine (Spec Phase 2)
-- **Layer 3 Router & Multi-Hop Recall:** ring-weighted hybrid vector search (`core` 1.5x, `active` 1.2x, `perimeter` 1.0x, plus bounded importance boost from chat prevalence `mention_count + touch_count` and workflow `explicit_priority`, excluding decayed nodes, flagging `has_contradiction`, via `match_zgres_memory` or shared `runRecall`), 1 to 2 hop traversal over `memory_edges` (`supports`, `refines`, `contradicts`, `supersedes`).
-- **Deterministic Confidence Gate:** pass when top result is `core`/`active`, has no active `contradicts` edge, and score >= 0.85 -> atomically increment `access_count`/`last_accessed_at` and synthesize markdown response with exact node citations; fail -> route to Flow C. Drop to async thread reply if latency exceeds 1.5 s.
-- **Layer 4 Escalation State Machine (Flow C):** create `pending` row in `escalations`, post holding reply to employee thread, dispatch interactive approval card (`[Approve]`, `[Edit Ruling]`, `[Reject]`) to `tenants.founder_preferred_channel`, run atomic resolution transaction (lock `core`/`immutable` rule + resolve escalation), and dispatch loop-closure reply back to original employee thread.
-- **REST API:** `GET /api/v1/escalations`, `POST /api/v1/escalations/:id/resolve`.
-- **Exit:** simulated employee query lacking an authoritative rule (or hitting a contradiction) creates a pending escalation, suspends execution, locks a new immutable core rule via `POST /api/v1/escalations/:id/resolve`, and emits the employee thread closure action.
+### SME-2. Online SME router, confidence gate and escalation engine (Spec Phase 2, done 2026-12-16 on `sme-2-router-escalation`)
+- Done: migration `0021_sme_router_escalation.sql` (`zg_sme_match_memory` ring-weighted vector search with bounded chat prevalence + workflow `explicit_priority` boost and active contradiction flag, `zg_sme_traverse_edges` 1-to-2 hop traversal, and `SECURITY DEFINER` `zg_sme_resolve_escalation` enforcing tenant ownership, pending state, verified founder/admin identity, Tier 1 `sme:founder_rule` core locking, and hash-chained `sme:escalation_resolved` audit rows).
+- Done: `packages/sme/src/router.ts` (`evaluateConfidenceGate`, `matchSmeMemory`, `traverseSmeEdges`, `recordRecallTouches`, `synthesizeSmeAnswer`, `routeDirectQuery`) and `packages/sme/src/escalation.ts` (`createEscalation`, `listEscalations`, `resolveEscalation`, holding reply + founder approval card + loop-closure dispatch).
+- Done: `packages/sme/src/gateway.ts` wired for Flow B (`direct_query` with 1.5 s `syncBudgetMs` fallback to `accepted_async`) and Flow C (`approval_action`), plus `GET /api/v1/escalations` and `POST /api/v1/escalations/:id/resolve` in `packages/api/src/sme-routes.ts`.
+- Done: verified with `pnpm typecheck`, `pnpm lint`, 75 unit tests, and 80 DB integration tests (`db/tests/sme.test.ts` on isolated `zettel_gres_sme_test`).
 
 ### SME-3. Live multi-channel adapters (Spec Phase 3 / Priority 1)
 - **Discord adapter (Priority 1):** Ed25519 signature verification (`X-Signature-Ed25519`, `X-Signature-Timestamp`), Interactions API, native `thread_id` replies, Rich Embeds + Button `MessageComponent` approval cards, channel-mention fallback.

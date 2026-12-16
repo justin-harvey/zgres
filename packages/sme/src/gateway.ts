@@ -1,10 +1,18 @@
 /**
- * Layer 2 Ingestion & Normalization Gateway (doc 06 §2, §5 Flow A, §7; ADR-0003 D2, D3).
+ * Layer 2 Ingestion & Normalization Gateway (doc 06 §2, §5 Flows A/B/C, §7;
+ * ADR-0003 D2, D3, D5).
  */
-import type { Embedder } from "@zgres/llm";
+import type { ChatModel, Embedder } from "@zgres/llm";
 import type { TxContext, TxRunner } from "@zgres/store";
 import type { ChannelEvent, ChannelOutboundAction } from "./contracts.ts";
+import {
+  type AdapterRegistry,
+  createEscalation,
+  type EscalationAction,
+  resolveEscalation,
+} from "./escalation.ts";
 import { evaluatePassiveMessage } from "./noise-gate.ts";
+import { routeDirectQuery } from "./router.ts";
 import {
   enqueuePassiveEvent,
   type IdempotencyStore,
@@ -13,31 +21,95 @@ import {
   resolveIdentity,
 } from "./store.ts";
 
+export const DEFAULT_SYNC_BUDGET_MS = 1500;
+
 export interface GatewayDeps {
   tx: TxRunner;
   embedder: Embedder;
+  chat?: ChatModel;
   idempotency?: IdempotencyStore;
+  adapters?: AdapterRegistry;
+  confidenceThreshold?: number;
+  /**
+   * Sync SLA budget for direct_query before dropping to async thread reply
+   * (doc 06 §7, ADR-0003 D5). Defaults to 1500 ms.
+   */
+  syncBudgetMs?: number;
   /**
    * When true, Flow A passive messages are persisted inline instead of only
    * queued (useful for simulator runs and integration tests).
    */
   processPassiveInline?: boolean;
+  /** Optional error hook for background async completions. */
+  onAsyncError?: (err: unknown, event: ChannelEvent) => void;
 }
 
 export interface IngestEventResult {
-  status: "processed" | "enqueued" | "dropped" | "duplicate" | "accepted";
+  status: "processed" | "escalated" | "enqueued" | "dropped" | "duplicate" | "accepted_async";
   event_id: string;
   reason?: string;
   note_id?: string;
   queue_id?: number;
+  escalation_id?: string;
+  locked_node_id?: string | null;
   response_action?: ChannelOutboundAction;
+  approval_card?: ChannelOutboundAction;
+}
+
+async function handleDirectQuery(
+  deps: GatewayDeps,
+  ctx: TxContext,
+  event: ChannelEvent,
+): Promise<IngestEventResult> {
+  const routed = await routeDirectQuery(
+    {
+      tx: deps.tx,
+      embedder: deps.embedder,
+      chat: deps.chat,
+      confidenceThreshold: deps.confidenceThreshold,
+    },
+    ctx,
+    event,
+  );
+
+  if (routed.outcome === "answered") {
+    const adapter = deps.adapters?.[routed.action.target_platform];
+    if (adapter) {
+      await adapter.dispatchOutbound(routed.action);
+    }
+    return {
+      status: "processed",
+      event_id: event.event_id,
+      reason: "high_confidence",
+      response_action: routed.action,
+    };
+  }
+
+  const esc = await createEscalation({ tx: deps.tx, adapters: deps.adapters }, ctx, {
+    event,
+    detectedGap: routed.detectedGap,
+    candidateNoteIds: routed.candidateNoteIds,
+  });
+
+  return {
+    status: "escalated",
+    event_id: event.event_id,
+    reason: routed.reason,
+    escalation_id: esc.escalation.id,
+    response_action: esc.holdingReply,
+    approval_card: esc.approvalCard,
+  };
 }
 
 /**
  * Normalizes and routes a verified ChannelEvent:
  * 1. Idempotency check (24h TTL) -> immediate duplicate return on replay.
  * 2. Identity lookup -> DB identities.role overrides untrusted payload role.
- * 3. Flow dispatch (Flow A passive capture; Flow B/C stubs until SME-2).
+ * 3. Flow dispatch:
+ *    - Flow A (`passive_message`): noise gate -> queue or inline persist
+ *    - Flow B/C (`direct_query`): online router -> confidence gate -> answer or escalate
+ *      (drops to `accepted_async` if latency exceeds `syncBudgetMs`)
+ *    - Flow C (`approval_action`): verified founder/admin escalation resolution
  */
 export async function ingestChannelEvent(
   deps: GatewayDeps,
@@ -87,14 +159,87 @@ export async function ingestChannelEvent(
     };
   }
 
-  // Flow B (direct_query) and Flow C (approval_action) ship in SME-2.
-  // Prompt-injection guarantee: untrusted queries never mutate memory here.
+  if (effectiveEvent.event_type === "direct_query") {
+    const budgetMs = deps.syncBudgetMs ?? DEFAULT_SYNC_BUDGET_MS;
+    if (!Number.isFinite(budgetMs) || budgetMs <= 0) {
+      return handleDirectQuery(deps, ctx, effectiveEvent);
+    }
+
+    const work = handleDirectQuery(deps, ctx, effectiveEvent);
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const timeout = new Promise<IngestEventResult>((resolve) => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        resolve({
+          status: "accepted_async",
+          event_id: effectiveEvent.event_id,
+          reason: "sync_budget_exceeded",
+        });
+      }, budgetMs);
+    });
+
+    // Attach error handler in case work fails after we already returned accepted_async.
+    work.catch((err) => {
+      if (timedOut) {
+        deps.onAsyncError?.(err, effectiveEvent);
+      }
+    });
+
+    try {
+      return await Promise.race([work, timeout]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  // Flow C: approval_action (interactive callback from founder/admin)
+  if (
+    !preflight.identity ||
+    (preflight.identity.role !== "founder" && preflight.identity.role !== "admin")
+  ) {
+    return {
+      status: "dropped",
+      event_id: effectiveEvent.event_id,
+      reason: "unauthorized_approval_actor",
+    };
+  }
+
+  const meta = effectiveEvent.raw_metadata ?? {};
+  const approvalId = typeof meta.approval_id === "string" ? meta.approval_id : null;
+  const action =
+    meta.action === "approve" || meta.action === "edit" || meta.action === "reject"
+      ? (meta.action as EscalationAction)
+      : null;
+  const title = typeof meta.title === "string" ? meta.title : null;
+
+  if (!approvalId || !action) {
+    return {
+      status: "dropped",
+      event_id: effectiveEvent.event_id,
+      reason: "invalid_approval_metadata",
+    };
+  }
+
+  const resolved = await resolveEscalation(
+    { tx: deps.tx, embedder: deps.embedder, adapters: deps.adapters },
+    ctx,
+    {
+      escalationId: approvalId,
+      action,
+      content: effectiveEvent.text,
+      title,
+      resolverIdentityId: preflight.identity.id,
+    },
+  );
+
   return {
-    status: "accepted",
+    status: "processed",
     event_id: effectiveEvent.event_id,
-    reason:
-      effectiveEvent.event_type === "direct_query"
-        ? "online_router_pending_sme2"
-        : "approval_handler_pending_sme2",
+    reason: `escalation_${resolved.resolution_status}`,
+    escalation_id: resolved.escalation_id,
+    locked_node_id: resolved.locked_node_id,
+    response_action: resolved.closure_action,
   };
 }
