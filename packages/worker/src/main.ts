@@ -11,6 +11,7 @@
  * ZG_TEACHER_LOCAL_MODEL). `--once` runs a single pass.
  */
 import { embedderFromEnv, teachersFromEnv } from "@zgres/llm";
+import { PostgresIdempotencyStore, runSmeCompaction } from "@zgres/sme";
 import { applyPendingTouches, poolTx, retryDueIngestJobs, runSleepPass } from "@zgres/store";
 import pg from "pg";
 
@@ -23,11 +24,14 @@ const deps = {
 };
 const interval = Number(process.env.ZG_WORKER_INTERVAL_MS ?? 5000);
 const sleepInterval = Number(process.env.ZG_SLEEP_INTERVAL_MIN ?? 240);
+const smeEnabled = process.env.ZG_SME_ENABLED === "true";
+const idempotencyStore = new PostgresIdempotencyStore();
 const teachers = teachersFromEnv();
 console.log(
   JSON.stringify({
     job: "startup",
     sleep_interval_min: sleepInterval,
+    sme_enabled: smeEnabled,
     teachers: { api: teachers.api?.model ?? null, local: teachers.local?.model ?? null },
   }),
 );
@@ -56,7 +60,39 @@ do {
   if (sleepInterval > 0) {
     try {
       const sp = await runSleepPass({ tx: deps.tx, teachers }, { intervalMinutes: sleepInterval });
-      for (const r of sp.runs) console.log(JSON.stringify({ job: "sleep_run", ...r }));
+      for (const r of sp.runs) {
+        console.log(JSON.stringify({ job: "sleep_run", ...r }));
+        if (smeEnabled && r.status === "completed") {
+          try {
+            const compaction = await runSmeCompaction(
+              { tx: deps.tx, teacher: teachers.api ?? teachers.local },
+              {
+                tenant: r.tenant,
+                actor: "worker:sme_compaction",
+                role: process.env.ZG_DB_ROLE || undefined,
+              },
+              { sleepRunId: r.run_id },
+            );
+            await deps.tx(
+              {
+                tenant: r.tenant,
+                actor: "worker:sme_compaction",
+                role: process.env.ZG_DB_ROLE || undefined,
+              },
+              (db) => idempotencyStore.pruneExpired(db),
+            );
+            console.log(JSON.stringify({ job: "sme_compaction", tenant: r.tenant, ...compaction }));
+          } catch (err) {
+            console.error(
+              JSON.stringify({
+                job: "sme_compaction",
+                tenant: r.tenant,
+                error: (err as Error).message,
+              }),
+            );
+          }
+        }
+      }
     } catch (err) {
       console.error(JSON.stringify({ job: "sleep", error: (err as Error).message }));
     }

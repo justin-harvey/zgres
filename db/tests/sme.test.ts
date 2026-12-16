@@ -1030,3 +1030,289 @@ describe("SME-3 live multi-channel adapters and cross-platform routing", { skip 
       await app.close();
     }));
 });
+
+describe(
+  'SME-4 "Beauty Sleep" compaction, living SOP wiki and deflection metrics',
+  { skip },
+  () => {
+    it("SME-4 exit: 20 overlapping perimeter notes -> compaction deduplicates to active, raises deflection rate, writes compaction_runs diff, and compiles versioned SOP wiki with citations", () =>
+      inTx(async (s) => {
+        const embedder = new StubEmbedder();
+        const app = buildServer({
+          tx: savepointTx(s.client),
+          embedder,
+          chat: new StubChat(),
+          dbRole: "zg_api",
+          authenticate: makeAuth({
+            tokA: { tenant: TENANT_A, actor: "founder_a" },
+            tokB: { tenant: TENANT_B, actor: "founder_b" },
+          }),
+          sme: { enabled: true },
+        });
+
+        // Inject 20 overlapping conversational perimeter notes across 2 domains
+        // (10 refund notes, 10 onboarding notes) using identical/near-identical topic embeddings
+        // plus a messy tag variant (#Refund_Policy) to exercise tag normalization.
+        await s.as("zg_api", TENANT_A);
+        const refundTag = await s.one<{ id: string }>(
+          "INSERT INTO tags (name, criticality_tier) VALUES ('#Refund_Policy', 2) RETURNING id",
+        );
+        const onboardTag = await s.one<{ id: string }>(
+          "INSERT INTO tags (name, criticality_tier) VALUES ('onboarding', 2) RETURNING id",
+        );
+
+        const refundBaseText =
+          "Customer refund requests above $500 require founder approval within 48 hours.";
+        const onboardBaseText =
+          "New engineers receive a $2,500 laptop stipend during their first week of onboarding.";
+        const [refundVec, onboardVec] = await embedder.embed([refundBaseText, onboardBaseText]);
+        assert.ok(refundVec && onboardVec);
+
+        for (let i = 0; i < 10; i++) {
+          const note = await s.one<{ id: string }>(
+            `INSERT INTO atomic_notes (content, title, ring, embedding, created_by_role)
+           VALUES ($1, $2, 'exterior', $3::vector, 'founder')
+           RETURNING id`,
+            [
+              i === 0 ? refundBaseText : `${refundBaseText} (chat note ${i})`,
+              `Refund note ${i}`,
+              toVectorLiteral(refundVec),
+            ],
+          );
+          await s.q("INSERT INTO note_tags (note_id, tag_id) VALUES ($1, $2)", [
+            note.id,
+            refundTag.id,
+          ]);
+        }
+
+        for (let i = 0; i < 10; i++) {
+          const note = await s.one<{ id: string }>(
+            `INSERT INTO atomic_notes (content, title, ring, embedding, created_by_role)
+           VALUES ($1, $2, 'exterior', $3::vector, 'founder')
+           RETURNING id`,
+            [
+              i === 0 ? onboardBaseText : `${onboardBaseText} (chat note ${i})`,
+              `Onboarding note ${i}`,
+              toVectorLiteral(onboardVec),
+            ],
+          );
+          await s.q("INSERT INTO note_tags (note_id, tag_id) VALUES ($1, $2)", [
+            note.id,
+            onboardTag.id,
+          ]);
+        }
+
+        // Before compaction, querying the perimeter-only notes escalates (0% deflection).
+        const preQuery = await app.inject({
+          method: "POST",
+          url: "/api/v1/events/ingest",
+          headers: { authorization: "Bearer tokA" },
+          payload: {
+            event_id: "evt_pre_compaction_q",
+            event_type: "direct_query",
+            resolved_role: "employee",
+            text: refundBaseText,
+          },
+        });
+        assert.equal(preQuery.statusCode, 200);
+        assert.equal(preQuery.json().status, "escalated");
+
+        const metricsBefore = await app.inject({
+          method: "GET",
+          url: "/api/v1/metrics/deflection?timeframe=7d",
+          headers: { authorization: "Bearer tokA" },
+        });
+        assert.equal(metricsBefore.statusCode, 200);
+        assert.equal(metricsBefore.json().deflection_rate, 0);
+        assert.equal(metricsBefore.json().total_queries, 1);
+        assert.equal(metricsBefore.json().escalations, 1);
+
+        // Trigger Flow D compaction via POST /api/v1/compaction/run
+        const runRes = await app.inject({
+          method: "POST",
+          url: "/api/v1/compaction/run",
+          headers: { authorization: "Bearer tokA" },
+          payload: { force_full: false },
+        });
+        assert.equal(runRes.statusCode, 200);
+        const runBody = runRes.json();
+        assert.equal(runBody.status, "completed");
+        assert.equal(runBody.run.nodes_merged, 18); // 20 notes -> 2 canonical active survivors
+        assert.equal(runBody.run.nodes_promoted, 2);
+        assert.ok(runBody.run.diff_summary.tags_normalized >= 1);
+        assert.ok(runBody.run.diff_summary.wiki_slugs_updated.includes("refund-policy"));
+        assert.ok(runBody.run.diff_summary.wiki_slugs_updated.includes("onboarding"));
+
+        // GET /api/v1/compaction/latest returns the recorded compaction_runs row
+        const latestRes = await app.inject({
+          method: "GET",
+          url: "/api/v1/compaction/latest",
+          headers: { authorization: "Bearer tokA" },
+        });
+        assert.equal(latestRes.statusCode, 200);
+        assert.equal(latestRes.json().run_id, runBody.job_id);
+        assert.equal(latestRes.json().nodes_merged, 18);
+
+        // GET /api/v1/wiki lists both compiled SOPs and GET /api/v1/wiki/refund-policy has verified sources
+        const wikiList = await app.inject({
+          method: "GET",
+          url: "/api/v1/wiki",
+          headers: { authorization: "Bearer tokA" },
+        });
+        assert.equal(wikiList.statusCode, 200);
+        assert.equal(wikiList.json().documents.length, 2);
+
+        const refundSop = await app.inject({
+          method: "GET",
+          url: "/api/v1/wiki/refund-policy",
+          headers: { authorization: "Bearer tokA" },
+        });
+        assert.equal(refundSop.statusCode, 200);
+        assert.equal(refundSop.json().version, 1);
+        assert.equal(refundSop.json().sources.length, 1);
+        assert.equal(refundSop.json().sources[0].ring_tier, "active");
+        assert.ok(refundSop.json().markdown_body.includes(refundSop.json().sources[0].node_id));
+
+        // After compaction, querying the same topics now deflects automatically -> deflection rate rises!
+        const postQ1 = await app.inject({
+          method: "POST",
+          url: "/api/v1/events/ingest",
+          headers: { authorization: "Bearer tokA" },
+          payload: {
+            event_id: "evt_post_compaction_q1",
+            event_type: "direct_query",
+            resolved_role: "employee",
+            text: refundBaseText,
+          },
+        });
+        assert.equal(postQ1.statusCode, 200);
+        assert.equal(postQ1.json().status, "processed");
+
+        const postQ2 = await app.inject({
+          method: "POST",
+          url: "/api/v1/events/ingest",
+          headers: { authorization: "Bearer tokA" },
+          payload: {
+            event_id: "evt_post_compaction_q2",
+            event_type: "direct_query",
+            resolved_role: "employee",
+            text: onboardBaseText,
+          },
+        });
+        assert.equal(postQ2.statusCode, 200);
+        assert.equal(postQ2.json().status, "processed");
+
+        const metricsAfter = await app.inject({
+          method: "GET",
+          url: "/api/v1/metrics/deflection?timeframe=7d",
+          headers: { authorization: "Bearer tokA" },
+        });
+        assert.equal(metricsAfter.statusCode, 200);
+        assert.equal(metricsAfter.json().total_queries, 3);
+        assert.equal(metricsAfter.json().automated_resolutions, 2);
+        assert.equal(metricsAfter.json().escalations, 1);
+        assert.ok(metricsAfter.json().deflection_rate > metricsBefore.json().deflection_rate);
+
+        // Tenant B sees zero wiki docs, 404 latest compaction, and 0 deflection queries (RLS isolation).
+        const wikiB = await app.inject({
+          method: "GET",
+          url: "/api/v1/wiki",
+          headers: { authorization: "Bearer tokB" },
+        });
+        assert.equal(wikiB.statusCode, 200);
+        assert.equal(wikiB.json().documents.length, 0);
+
+        const latestB = await app.inject({
+          method: "GET",
+          url: "/api/v1/compaction/latest",
+          headers: { authorization: "Bearer tokB" },
+        });
+        assert.equal(latestB.statusCode, 404);
+
+        await app.close();
+      }));
+
+    it("decays 30-day stale malleable notes, creates contradicts edges, and strictly skips Tier 1 immutable rules", () =>
+      inTx(async (s) => {
+        const embedder = new StubEmbedder();
+        const [vec] = await embedder.embed(["Shipping expedited orders requires VP sign-off."]);
+        assert.ok(vec);
+
+        await s.as("zg_admin", TENANT_A, true);
+        const t1Tag = await s.one<{ id: string }>(
+          "INSERT INTO tags (name, criticality_tier) VALUES ('sme:founder_rule', 1) RETURNING id",
+        );
+        // Old Tier 1 locked core rule (45 days old) -> MUST NOT decay
+        const lockedRule = await s.one<{ id: string }>(
+          `INSERT INTO atomic_notes (content, title, ring, embedding, human_verified, verified_by, verified_at, created_at)
+         VALUES ('Shipping expedited orders requires VP sign-off.', 'Expedited Rule', 'core', $1::vector, true, 'founder:f1', now(), now() - interval '45 days')
+         RETURNING id`,
+          [toVectorLiteral(vec)],
+        );
+        await s.q("INSERT INTO note_tags (note_id, tag_id) VALUES ($1, $2)", [
+          lockedRule.id,
+          t1Tag.id,
+        ]);
+
+        // Old malleable Tier 2 note (45 days old, unaccessed) -> MUST decay (quarantined + decayed_at)
+        const staleNote = await s.one<{ id: string }>(
+          `INSERT INTO atomic_notes (content, title, ring, embedding, created_at)
+         VALUES ('Temporary office parking pass code is 1234.', 'Old Parking', 'exterior', $1::vector, now() - interval '45 days')
+         RETURNING id`,
+          [toVectorLiteral(vec)],
+        );
+
+        // Fresh contradicting perimeter note opposing the core rule -> MUST create contradicts edge
+        await s.as("zg_api", TENANT_A);
+        await s.q(
+          `INSERT INTO atomic_notes (content, title, ring, embedding)
+         VALUES ('Shipping expedited orders does not require VP sign-off.', 'Contradicting Note', 'exterior', $1::vector)`,
+          [toVectorLiteral(vec)],
+        );
+
+        const app = buildServer({
+          tx: savepointTx(s.client),
+          embedder,
+          chat: new StubChat(),
+          dbRole: "zg_api",
+          authenticate: makeAuth({ tokA: { tenant: TENANT_A, actor: "founder_a" } }),
+          sme: { enabled: true },
+        });
+
+        const runRes = await app.inject({
+          method: "POST",
+          url: "/api/v1/compaction/run",
+          headers: { authorization: "Bearer tokA" },
+          payload: { force_full: false, decay_days: 30 },
+        });
+        assert.equal(runRes.statusCode, 200);
+        const run = runRes.json().run;
+        assert.equal(run.nodes_decayed, 1);
+        assert.ok(run.diff_summary.decayed_note_ids.includes(staleNote.id));
+        assert.ok(run.conflicts_flagged >= 1);
+
+        // Verify stale malleable note is quarantined with decayed_at & grace expiry
+        await s.as("zg_api", TENANT_A);
+        const staleRow = await s.one<{
+          status: string;
+          decayed_at: Date | null;
+          quarantine_expires_at: Date | null;
+        }>("SELECT status, decayed_at, quarantine_expires_at FROM atomic_notes WHERE id = $1", [
+          staleNote.id,
+        ]);
+        assert.equal(staleRow.status, "quarantined");
+        assert.ok(staleRow.decayed_at);
+        assert.ok(staleRow.quarantine_expires_at);
+
+        // Verify Tier 1 locked core rule was strictly untouched
+        const lockedRow = await s.one<{ status: string; decayed_at: Date | null }>(
+          "SELECT status, decayed_at FROM atomic_notes WHERE id = $1",
+          [lockedRule.id],
+        );
+        assert.equal(lockedRow.status, "active");
+        assert.equal(lockedRow.decayed_at, null);
+
+        await app.close();
+      }));
+  },
+);

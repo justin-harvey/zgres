@@ -342,6 +342,9 @@ importers:
       '@zgres/llm':
         specifier: workspace:*
         version: link:../llm
+      '@zgres/sme':
+        specifier: workspace:*
+        version: link:../sme
       '@zgres/store':
         specifier: workspace:*
         version: link:../store

@@ -1,14 +1,19 @@
 /**
- * Opt-in Multi-Channel SME REST & Webhook routes (doc 06 §6, §7; ADR-0003 D4, D5).
+ * Opt-in Multi-Channel SME REST & Webhook routes (doc 06 §6, §7; ADR-0003 D4, D5, D6).
  *
  * SME-1: POST /api/v1/events/ingest, GET /api/v1/memory/graph
  * SME-2: GET /api/v1/escalations, POST /api/v1/escalations/:id/resolve
  * SME-3: GET/POST/DELETE /api/v1/identities, POST /api/v1/webhooks/{discord,slack,twilio,email}
+ * SME-4: GET /api/v1/wiki, GET /api/v1/wiki/:slug, GET /api/v1/compaction/latest,
+ *        POST /api/v1/compaction/run, GET /api/v1/metrics/deflection
  */
+import type { Teacher } from "@zgres/llm";
 import {
   type AdapterHttpRequest,
   type AdapterRegistry,
   ChannelEvent,
+  DEFLECTION_TIMEFRAMES,
+  type DeflectionTimeframe,
   DISCORD_INTERACTION_TYPE,
   DISCORD_RESPONSE_TYPE,
   deleteIdentity,
@@ -18,15 +23,20 @@ import {
   EscalationNotFoundError,
   type EscalationStatus,
   EscalationValidationError,
+  getDeflectionMetrics,
+  getLatestCompactionRun,
   getMemoryGraph,
   getSlackUrlVerificationChallenge,
+  getWikiDocument,
   type IChannelAdapter,
   ingestChannelEvent,
   isDiscordPing,
   listEscalations,
   listIdentities,
+  listWikiDocuments,
   parseSlackInboundBody,
   resolveEscalation,
+  runSmeCompaction,
   SimulatorAdapter,
   SME_PLATFORMS,
   SME_RING_TIERS,
@@ -49,6 +59,8 @@ export interface SmeRouteOptions {
   syncBudgetMs?: number;
   /** Override deterministic confidence gate threshold (default 0.85). */
   confidenceThreshold?: number;
+  /** Optional cross-family teacher for POST /api/v1/compaction/run (ADR-0003 D6). */
+  teacher?: Teacher;
 }
 
 const VALID_TIERS = new Set<string>(SME_RING_TIERS);
@@ -99,6 +111,22 @@ const IdentityUpsertBodySchema = z.strictObject({
   role: z.enum(SME_ROLES),
   platform: z.enum(SME_PLATFORMS),
   platform_user_id: z.string().trim().min(1).max(255),
+});
+
+const TenantOptionalQuerySchema = z.strictObject({
+  tenant_id: z.string().uuid().optional(),
+});
+
+const CompactionRunBodySchema = z.strictObject({
+  tenant_id: z.string().uuid().optional(),
+  force_full: z.boolean().default(false),
+  lookback_hours: z.number().int().min(1).max(8760).optional(),
+  decay_days: z.number().int().min(1).max(3650).optional(),
+});
+
+const DeflectionMetricsQuerySchema = z.strictObject({
+  tenant_id: z.string().uuid().optional(),
+  timeframe: z.enum(DEFLECTION_TIMEFRAMES).default("7d"),
 });
 
 interface RawWebhookEnvelope {
@@ -383,6 +411,156 @@ export function registerSmeRoutes(
       return reply.code(503).send({ error: "sme_identities_unavailable" });
     }
   });
+
+  // -------------------------------------------------------------------------
+  // Living SOP Wiki, Compaction Audit & Deflection Metrics (SME-4, doc 06 §6)
+  // -------------------------------------------------------------------------
+
+  app.get<{ Querystring: Record<string, string> }>("/api/v1/wiki", async (req, reply) => {
+    const caller = deps.authenticate(req.headers.authorization);
+    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+
+    const parsed = TenantOptionalQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: "invalid_request",
+        issues: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+      });
+    }
+    if (parsed.data.tenant_id && parsed.data.tenant_id !== caller.tenant) {
+      return reply.code(403).send({ error: "tenant_mismatch" });
+    }
+
+    try {
+      const documents = await deps.tx(
+        { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole },
+        (db) => listWikiDocuments(db),
+      );
+      return reply.code(200).send({ documents });
+    } catch (err) {
+      req.log.error({ err }, "sme wiki list failed");
+      return reply.code(503).send({ error: "sme_wiki_unavailable" });
+    }
+  });
+
+  app.get<{ Params: { slug: string } }>("/api/v1/wiki/:slug", async (req, reply) => {
+    const caller = deps.authenticate(req.headers.authorization);
+    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+
+    const slug = req.params.slug.trim();
+    if (!slug || slug.length > 128) {
+      return reply.code(400).send({ error: "invalid_request", message: "invalid wiki slug" });
+    }
+
+    try {
+      const doc = await deps.tx(
+        { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole },
+        (db) => getWikiDocument(db, slug),
+      );
+      if (!doc) return reply.code(404).send({ error: "not_found" });
+      return reply.code(200).send(doc);
+    } catch (err) {
+      req.log.error({ err }, "sme wiki fetch failed");
+      return reply.code(503).send({ error: "sme_wiki_unavailable" });
+    }
+  });
+
+  app.get<{ Querystring: Record<string, string> }>(
+    "/api/v1/compaction/latest",
+    async (req, reply) => {
+      const caller = deps.authenticate(req.headers.authorization);
+      if (!caller) return reply.code(401).send({ error: "unauthorized" });
+
+      const parsed = TenantOptionalQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error: "invalid_request",
+          issues: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+        });
+      }
+      if (parsed.data.tenant_id && parsed.data.tenant_id !== caller.tenant) {
+        return reply.code(403).send({ error: "tenant_mismatch" });
+      }
+
+      try {
+        const latest = await deps.tx(
+          { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole },
+          (db) => getLatestCompactionRun(db),
+        );
+        if (!latest) return reply.code(404).send({ error: "not_found" });
+        return reply.code(200).send(latest);
+      } catch (err) {
+        req.log.error({ err }, "sme compaction latest failed");
+        return reply.code(503).send({ error: "sme_compaction_unavailable" });
+      }
+    },
+  );
+
+  app.post("/api/v1/compaction/run", async (req, reply) => {
+    const caller = deps.authenticate(req.headers.authorization);
+    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+
+    const parsed = CompactionRunBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: "invalid_request",
+        issues: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+      });
+    }
+    if (parsed.data.tenant_id && parsed.data.tenant_id !== caller.tenant) {
+      return reply.code(403).send({ error: "tenant_mismatch" });
+    }
+
+    try {
+      const run = await runSmeCompaction(
+        { tx: deps.tx, teacher: opts.teacher },
+        { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole },
+        {
+          forceFull: parsed.data.force_full,
+          lookbackHours: parsed.data.lookback_hours,
+          decayDays: parsed.data.decay_days,
+        },
+      );
+      return reply.code(200).send({
+        job_id: run.run_id,
+        status: "completed",
+        run,
+      });
+    } catch (err) {
+      req.log.error({ err }, "sme compaction run failed");
+      return reply.code(503).send({ error: "sme_compaction_unavailable" });
+    }
+  });
+
+  app.get<{ Querystring: Record<string, string> }>(
+    "/api/v1/metrics/deflection",
+    async (req, reply) => {
+      const caller = deps.authenticate(req.headers.authorization);
+      if (!caller) return reply.code(401).send({ error: "unauthorized" });
+
+      const parsed = DeflectionMetricsQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error: "invalid_request",
+          issues: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+        });
+      }
+      if (parsed.data.tenant_id && parsed.data.tenant_id !== caller.tenant) {
+        return reply.code(403).send({ error: "tenant_mismatch" });
+      }
+
+      try {
+        const metrics = await deps.tx(
+          { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole },
+          (db) => getDeflectionMetrics(db, parsed.data.timeframe as DeflectionTimeframe),
+        );
+        return reply.code(200).send(metrics);
+      } catch (err) {
+        req.log.error({ err }, "sme deflection metrics failed");
+        return reply.code(503).send({ error: "sme_metrics_unavailable" });
+      }
+    },
+  );
 
   // -------------------------------------------------------------------------
   // Layer 1 Webhook Ingress (scoped raw-body parsers for Ed25519 / HMAC)

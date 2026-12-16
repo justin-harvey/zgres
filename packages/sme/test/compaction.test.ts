@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  clusterByCosineDistance,
+  compileSopMarkdown,
+  cosineDistance,
+  detectDeterministicContradiction,
+  normalizeTagName,
+  parseVectorLiteral,
+} from "../src/index.ts";
+
+describe("SME-4 Flow D compaction pure helpers", () => {
+  it("normalizes tag variations to canonical hyphenated slugs", () => {
+    assert.equal(normalizeTagName("#Refund_Policy"), "refund-policy");
+    assert.equal(normalizeTagName("  Shipping & Handling  "), "shipping-handling");
+    assert.equal(normalizeTagName("##PTO__Rules"), "pto-rules");
+    assert.equal(normalizeTagName("sme:founder_rule"), "sme:founder-rule");
+  });
+
+  it("parses pgvector literals and clusters items within 0.33 cosine distance", () => {
+    const v1 = parseVectorLiteral("[1,0,0]");
+    const v2 = parseVectorLiteral("[0.95,0.31,0]");
+    const v3 = parseVectorLiteral("[0,1,0]");
+    assert.ok(cosineDistance(v1, v2) <= 0.33);
+    assert.ok(cosineDistance(v1, v3) > 0.33);
+
+    const clusters = clusterByCosineDistance(
+      [
+        { id: "a", embedding: v1 },
+        { id: "b", embedding: v2 },
+        { id: "c", embedding: v3 },
+      ],
+      0.33,
+    );
+    assert.equal(clusters.length, 2);
+    const sizes = clusters.map((c) => c.length).sort();
+    assert.deepEqual(sizes, [1, 2]);
+  });
+
+  it("detects negation asymmetry deterministically", () => {
+    assert.equal(
+      detectDeterministicContradiction(
+        "Refunds above $500 require founder approval.",
+        "Refunds above $500 do not require founder approval.",
+      ),
+      true,
+    );
+    assert.equal(
+      detectDeterministicContradiction(
+        "Refunds above $500 require founder approval.",
+        "Refunds over $500 need founder sign-off.",
+      ),
+      false,
+    );
+  });
+
+  it("compiles a structured Living SOP Markdown document with verified sources", () => {
+    const sop = compileSopMarkdown("refund-policy", [
+      {
+        id: "11111111-1111-4111-8111-111111111111",
+        title: "Refund Cap",
+        content: "Refunds above $500 require founder approval.",
+        ring_tier: "core",
+        mention_count: 5,
+        touch_count: 10,
+        explicit_priority: 4,
+        human_verified: true,
+      },
+      {
+        id: "22222222-2222-4222-8222-222222222222",
+        title: "Refund SLA",
+        content: "Process approved refunds within 3 business days.",
+        ring_tier: "active",
+        mention_count: 4,
+        touch_count: 2,
+        explicit_priority: null,
+        human_verified: false,
+      },
+    ]);
+
+    assert.equal(sop.title, "Refund Policy SOP");
+    assert.deepEqual(sop.sourceNoteIds, [
+      "11111111-1111-4111-8111-111111111111",
+      "22222222-2222-4222-8222-222222222222",
+    ]);
+    assert.ok(sop.markdownBody.includes("## Canonical Rules (Core Memory)"));
+    assert.ok(sop.markdownBody.includes("## Operational Guidance (Active Memory)"));
+    assert.ok(sop.markdownBody.includes("## Verified Sources"));
+    assert.ok(sop.markdownBody.includes("11111111-1111-4111-8111-111111111111"));
+  });
+});

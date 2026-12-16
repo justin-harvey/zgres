@@ -4,6 +4,7 @@
  */
 import type { ChatModel, Embedder } from "@zgres/llm";
 import type { TxContext, TxRunner } from "@zgres/store";
+import { recordQueryOutcome } from "./compaction.ts";
 import type { ChannelEvent, ChannelOutboundAction } from "./contracts.ts";
 import {
   type AdapterRegistry,
@@ -73,6 +74,14 @@ async function handleDirectQuery(
   );
 
   if (routed.outcome === "answered") {
+    await deps.tx(ctx, (db) =>
+      recordQueryOutcome(db, {
+        eventId: event.event_id,
+        platform: event.platform,
+        outcome: "answered",
+        topSimilarity: routed.topScore,
+      }),
+    );
     const adapter = deps.adapters?.[routed.action.target_platform];
     if (adapter) {
       await adapter.dispatchOutbound(routed.action);
@@ -90,6 +99,16 @@ async function handleDirectQuery(
     detectedGap: routed.detectedGap,
     candidateNoteIds: routed.candidateNoteIds,
   });
+
+  await deps.tx(ctx, (db) =>
+    recordQueryOutcome(db, {
+      eventId: event.event_id,
+      platform: event.platform,
+      outcome: "escalated",
+      topSimilarity: routed.topScore,
+      escalationId: esc.escalation.id,
+    }),
+  );
 
   return {
     status: "escalated",
