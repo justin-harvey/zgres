@@ -3,5 +3,7 @@ node_modules/
 .env
 *.gguf
 .tsbuild/
+.netlify/
+netlify/functions/api.mjs
 *.tsbuildinfo
 .quickstart.env
