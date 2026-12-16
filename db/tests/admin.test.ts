@@ -15,6 +15,8 @@ import {
   ingestParked,
   ingestRequeue,
   noteVerify,
+  tagList,
+  tagUnalias,
   validateRule,
   verdictApply,
   verdictList,
@@ -352,5 +354,32 @@ test("zg note verify and zg floor status (M7 ground-truth floor)", { skip }, () 
       [ids[0]],
     );
     assert.deepEqual(audits.actions, ["verify_note", "unverify_note"]);
+  }),
+);
+
+test("zg tag list and zg tag unalias (M7 tag hygiene)", { skip }, () =>
+  inTx(async (s) => {
+    await s.as("superuser", TENANT_A, true);
+    const auth = await s.one<{ id: string }>(
+      "INSERT INTO tags (name) VALUES ('auth') RETURNING id",
+    );
+    const author = await s.one<{ id: string }>(
+      "INSERT INTO tags (name, canonical_tag_id, aliased_at) VALUES ('author', $1, now()) RETURNING id",
+      [auth.id],
+    );
+    const a = admin(s);
+    const list = await tagList(a, TENANT_A);
+    assert.deepEqual(
+      list.map((t) => [t.name, t.alias_of]),
+      [["author", "auth"]],
+    );
+    await assert.rejects(tagUnalias(a, TENANT_A, author.id, {}), /--reason is required/);
+    const r = await tagUnalias(a, TENANT_A, author.id, { reason: "author is a person" });
+    assert.equal(r?.was_alias_of, auth.id);
+    const after = await tagList(a, TENANT_A);
+    assert.deepEqual(
+      after.map((t) => [t.name, t.alias_of, t.alias_blocked]),
+      [["author", null, true]],
+    );
   }),
 );

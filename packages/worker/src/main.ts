@@ -55,7 +55,10 @@ do {
   }
   if (sleepInterval > 0) {
     try {
-      const sp = await runSleepPass({ tx: deps.tx, teachers }, { intervalMinutes: sleepInterval });
+      const sp = await runSleepPass(
+        { tx: deps.tx, teachers, embedder: deps.embedder },
+        { intervalMinutes: sleepInterval },
+      );
       for (const r of sp.runs) console.log(JSON.stringify({ job: "sleep_run", ...r }));
     } catch (err) {
       console.error(JSON.stringify({ job: "sleep", error: (err as Error).message }));

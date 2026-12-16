@@ -192,6 +192,20 @@ Each paused cluster raises one escalation, `sleep:ground_truth_floor_breach`, ta
 
 2. **Approve the escalation** (`approve_mutation`, step 8). Promotion and contradiction verdicts then proceed in that cluster for `ground_truth_waiver_days` (7), and the next breach escalates again. `reject_mutation` or `acknowledge` keep the pause.
 
+## Step 10: watch tag hygiene (M7)
+
+Every run aliases synonym Tier 2 tags to the most-used one (tag-name cosine >= 0.88, needs the worker's embedder) and flags hub tags on more than 15% of active notes once the tenant has 50 (ADR-0001 D23). Review what it did:
+
+```bash
+pnpm zg tag list <tenant>
+```
+
+If an alias is wrong (two tags that only look alike), undo it. The tag is then never aliased again:
+
+```bash
+pnpm zg tag unalias <tenant> <tag_id> --reason "author is not auth" --actor <you> --yes
+```
+
 ## Reproducing this for a new deployment
 
 The same sequence, start to finish, for a new organization on a fresh database:

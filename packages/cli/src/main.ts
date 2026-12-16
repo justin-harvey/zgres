@@ -31,6 +31,10 @@
  *   zg floor status   <tenant>   (per-cluster human-verified ratio; paused clusters first)
  *   zg note verify    <tenant> <note_id> [--undo] --reason "..." --actor <you> --yes
  *
+ * Tag hygiene (M7, doc 03 Job 3):
+ *   zg tag list       <tenant>   (synonym aliases and hub-flagged tags)
+ *   zg tag unalias    <tenant> <tag_id> --reason "..." --actor <you> --yes
+ *
  * Parked ingest jobs:
  *   zg ingest parked  <tenant>
  *   zg ingest requeue <tenant> [--note <note_id>] --actor <you> --yes
@@ -53,6 +57,8 @@ import {
   ingestParked,
   ingestRequeue,
   noteVerify,
+  tagList,
+  tagUnalias,
   verdictApply,
   verdictList,
 } from "./commands.ts";
@@ -188,6 +194,14 @@ try {
           reason: flag("reason"),
         }),
       );
+      break;
+    case "tag list":
+      show(await tagList(ctx, arg(0, "tenant")));
+      break;
+    case "tag unalias":
+      needActor();
+      write();
+      show(await tagUnalias(ctx, arg(0, "tenant"), arg(1, "tag_id"), { reason: flag("reason") }));
       break;
     case "ingest parked":
       show(await ingestParked(ctx, arg(0, "tenant")));

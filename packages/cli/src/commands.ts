@@ -276,6 +276,41 @@ export async function noteVerify(
   });
 }
 
+// --- Tag hygiene (M7, doc 03 Job 3) -------------------------------------------
+
+/** Aliased and hub-flagged Tier 2 tags of a tenant. */
+export async function tagList(a: AdminCtx, tenant: string) {
+  return asAdmin(a, tenant, async (db) => {
+    const { rows } = await db.query(
+      `SELECT t.id::text AS tag_id, t.name, c.name AS alias_of, t.aliased_at, t.alias_blocked,
+              t.hub_flagged_at
+       FROM tags t LEFT JOIN tags c ON c.id = t.canonical_tag_id
+       WHERE t.tenant_id = zg_current_tenant()
+         AND (t.canonical_tag_id IS NOT NULL OR t.alias_blocked OR t.hub_flagged_at IS NOT NULL)
+       ORDER BY t.hub_flagged_at IS NULL, c.name NULLS LAST, t.name`,
+    );
+    return rows;
+  });
+}
+
+/** Undoes an automated synonym alias and blocks the tag from re-aliasing. */
+export async function tagUnalias(
+  a: AdminCtx,
+  tenant: string,
+  tagId: string,
+  opts: { reason?: string },
+) {
+  if (!UUID_RE.test(tagId)) throw new CliError("tag id must be a uuid");
+  const why = requireReason(opts.reason);
+  return asAdmin(a, tenant, async (db) => {
+    const { rows } = await db.query<{ r: Record<string, unknown> }>(
+      "SELECT zg_admin_unalias_tag($1, $2) AS r",
+      [tagId.toLowerCase(), why],
+    );
+    return rows[0]?.r;
+  });
+}
+
 /**
  * Re-evaluates the tenant's ground-truth clusters (no escalation is raised:
  * sleep runs do that) and lists them, paused first.
