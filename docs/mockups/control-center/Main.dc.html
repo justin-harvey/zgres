@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Set up a subject matter expert</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#111827;font-size:14px;line-height:1.45}
+a{color:#1d4ed8}a:hover{color:#1e3a8a}
+label{display:block;font-weight:600;margin:0 0 4px}
+input,select,textarea{font:inherit;box-sizing:border-box;width:100%;padding:8px 10px;border:1px solid #9ca3af;border-radius:4px;background:#fff;color:#111827}
+input[type=checkbox],input[type=radio]{width:auto;margin:0 6px 0 0}
+.btn{font:inherit;min-height:36px;padding:6px 14px;border:1px solid #9ca3af;border-radius:4px;background:#fff;color:#111827;cursor:pointer}
+.pri{background:#1d4ed8;border-color:#1d4ed8;color:#fff;font-weight:600}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid #d1d5db;border-radius:4px;background:#fff}
+.t th,.t td{text-align:left;padding:8px 10px;border-bottom:1px solid #e5e7eb;vertical-align:top}
+.t thead th{background:#f3f4f6;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#374151}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+</style>
+</helmet>
+<div style="min-height: 1000px; background: #f9fafb">
+<header style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 24px; background: #111827; color: #f9fafb">
+<div style="font-weight: 700">Zettel-Gres · New expert setup</div>
+<div style="font-size: 13px; color: #d1d5db">{{stepLabel}} · sample data</div>
+</header>
+<div style="max-width: 1200px; margin: 0 auto; padding: 24px; display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+<nav aria-label="Setup steps" style="flex: 1 1 200px; max-width: 240px; display: flex; flex-direction: column; gap: 4px">
+<sc-for list="{{steps}}" as="item" hint-placeholder-count="5">
+<sc-if value="{{item.cur}}" hint-placeholder-val="{{false}}">
+<button class="btn" onClick="{{item.go}}" aria-current="step" style="text-align: left; background: #dbeafe; border-color: #1d4ed8; color: #1e3a8a; font-weight: 700">{{item.label}}</button>
+</sc-if>
+<sc-if value="{{item.notCur}}" hint-placeholder-val="{{true}}">
+<button class="btn" onClick="{{item.go}}" style="text-align: left; border-color: transparent; background: transparent">{{item.label}}</button>
+</sc-if>
+</sc-for>
+</nav>
+<main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+
+<sc-if value="{{s1}}" hint-placeholder-val="{{true}}">
+<section style="display: flex; flex-direction: column; gap: 16px">
+<h1 style="margin: 0; font-size: 22px">Name your expert</h1>
+<p style="margin: 0; color: #4b5563">Each expert has its own memory, settings, keys and team. You can change all of this later under Settings.</p>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+<div><label for="n">Name</label><input id="n" placeholder="e.g. Support handbook"></div>
+<div><label for="o">Owner email</label><input id="o" placeholder="you@company.com"></div>
+</div>
+<div><label for="d">What should it know about?</label><textarea id="d" rows="3" placeholder="Refunds, shipping, onboarding new clients, internal SOPs"></textarea></div>
+<div><label for="i">Invite teammates (optional)</label><input id="i" placeholder="Comma-separated emails. Admins can approve knowledge; members can only ask."></div>
+</section>
+</sc-if>
+
+<sc-if value="{{s2}}" hint-placeholder-val="{{false}}">
+<section style="display: flex; flex-direction: column; gap: 16px">
+<h1 style="margin: 0; font-size: 22px">Models</h1>
+<p style="margin: 0; color: #4b5563">The defaults run on this server. Claude does the nightly clean-up and reads your documents. The escalation model is optional.</p>
+<table class="t" style="width: 100%">
+<thead><tr><th scope="col" style="width: 22%">Role</th><th scope="col" style="width: 30%">Model</th><th scope="col" style="width: 20%">Runs</th><th scope="col" style="width: 28%">Status</th></tr></thead>
+<tbody>
+<tr><th scope="row">Embeddings</th><td>Qwen3-Embedding-0.6B</td><td>This server</td><td>Ready</td></tr>
+<tr><th scope="row">Fast answers</th><td>SmolLM3-3B</td><td>This server</td><td>Ready</td></tr>
+<tr><th scope="row">Teacher and document reader</th><td>Claude Opus 5.5</td><td>Anthropic API</td><td style="color: #92400e; font-weight: 600">Needs key and consent</td></tr>
+<tr><th scope="row">Escalation (optional)</th><td>Not set</td><td><br></td><td>Off</td></tr>
+</tbody>
+</table>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+<div><label for="ck">Claude API key</label><input id="ck" type="password" placeholder="Paste key. Stored encrypted; shown later as the last 4 characters only."></div>
+<div style="display: flex; align-items: flex-end"><label style="font-weight: 400; display: flex; align-items: flex-start"><input type="checkbox">I agree that notes are sent to Anthropic for nightly clean-up and document reading.</label></div>
+</div>
+<fieldset style="border: 1px solid #d1d5db; border-radius: 4px; padding: 16px; display: flex; flex-direction: column; gap: 14px; background: #fff">
+<legend style="font-weight: 700; padding: 0 6px">Escalation model</legend>
+<p style="margin: 0; color: #4b5563">Hard questions go to a stronger model. It must be a different family from the teacher, so not Claude.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 16px">
+<label style="font-weight: 400; display: flex; align-items: center"><input type="radio" name="p">None</label>
+<label style="font-weight: 400; display: flex; align-items: center"><input type="radio" name="p" checked>Local (llama.cpp, Ollama, vLLM)</label>
+<label style="font-weight: 400; display: flex; align-items: center"><input type="radio" name="p">Hosted (OpenAI-compatible)</label>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+<div><label for="u">Endpoint URL</label><input id="u" placeholder="http://llm-escalate:8080"></div>
+<div><label for="m">Model</label><input id="m" placeholder="Qwen3-30B-A3B"></div>
+<div><label for="f">Family</label><select id="f"><option>qwen</option><option>mistral</option><option>gemma</option><option>llama</option><option>gpt</option><option>gemini</option></select></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 16px">
+<span style="font-weight: 600">Escalate when:</span>
+<label style="font-weight: 400; display: flex; align-items: center"><input type="checkbox" checked>Contradictions found</label>
+<label style="font-weight: 400; display: flex; align-items: center"><input type="checkbox" checked>Answer needs 3 hops</label>
+<label style="font-weight: 400; display: flex; align-items: center"><input type="checkbox" checked>Routing is ambiguous</label>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<button class="btn" onClick="{{test}}">Test connection</button>
+<sc-if value="{{tested}}" hint-placeholder-val="{{false}}">
+<span role="status" style="color: #166534; font-weight: 600">Reachable · streaming OK · family qwen ≠ teacher claude · first token [measured ms]</span>
+</sc-if>
+</div>
+</fieldset>
+</section>
+</sc-if>
+
+<sc-if value="{{s3}}" hint-placeholder-val="{{false}}">
+<section style="display: flex; flex-direction: column; gap: 16px">
+<h1 style="margin: 0; font-size: 22px">Fill it with knowledge</h1>
+<p style="margin: 0; color: #4b5563">Use any mix of the three. Nothing goes into memory until you approve it in the next step.</p>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px">
+<div style="border: 1px solid #d1d5db; border-radius: 4px; padding: 16px; background: #fff; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 16px">Documents</h2>
+<div style="border: 1px dashed #6b7280; border-radius: 4px; padding: 20px; text-align: center; color: #374151">Drop PDF, DOCX, Markdown, TXT or HTML<br><button class="btn" style="margin-top: 8px">Choose files</button></div>
+<div style="font-size: 13px">handbook.pdf · read · 48 proposals<br>refund-policy.docx · reading…</div>
+</div>
+<div style="border: 1px solid #d1d5db; border-radius: 4px; padding: 16px; background: #fff; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 16px">Interview</h2>
+<div style="font-size: 13px; display: flex; flex-direction: column; gap: 8px">
+<div><strong>Agent:</strong> Your handbook mentions refunds but no time limit. How long do customers have?</div>
+<div><strong>You:</strong> 30 days from delivery, 60 for annual plans.</div>
+<div style="color: #166534"><strong>Agent:</strong> 2 notes proposed → review queue.</div>
+</div>
+<label for="ans" style="position: absolute; left: -9999px">Your answer</label>
+<div style="display: flex; gap: 8px"><input id="ans" placeholder="Answer…"><button class="btn">Send</button></div>
+</div>
+<div style="border: 1px solid #d1d5db; border-radius: 4px; padding: 16px; background: #fff; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 16px">Platforms</h2>
+<div style="display: flex; justify-content: space-between; align-items: center"><span>Slack</span><button class="btn">Connect</button></div>
+<div style="display: flex; justify-content: space-between; align-items: center"><span>Discord</span><button class="btn">Connect</button></div>
+<div style="display: flex; justify-content: space-between; align-items: center"><span>ClickUp</span><span style="color: #166534; font-weight: 600">Connected · 3 lists</span></div>
+<div><label for="r">Import history from</label><select id="r"><option>Last 90 days</option><option>Last year</option><option>Everything</option></select></div>
+<label style="font-weight: 400; display: flex; align-items: flex-start; font-size: 13px"><input type="checkbox">Public channels only, no DMs. I have told members their messages will be read.</label>
+</div>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{s4}}" hint-placeholder-val="{{false}}">
+<section style="display: flex; flex-direction: column; gap: 14px">
+<h1 style="margin: 0; font-size: 22px">Review what it learned</h1>
+<div style="background: #fff; border: 1px solid #d1d5db; border-radius: 4px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px">
+<div><strong>Verified: 9 of 60 notes needed (15%).</strong> Below that, the nightly clean-up stays paused. Each approval counts.</div>
+<div style="height: 8px; background: #e5e7eb; border-radius: 4px"><div style="width: 15%; height: 8px; background: #1d4ed8; border-radius: 4px"></div></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+<button class="btn pri">Approve selected</button><button class="btn">Reject selected</button>
+<label for="src" style="margin: 0 0 0 auto; font-weight: 400">Source</label><select id="src" style="width: 180px"><option>All sources</option><option>handbook.pdf</option><option>Interview</option><option>ClickUp</option></select>
+</div>
+<div style="overflow-x: auto">
+<table class="t" style="width: 100%; min-width: 720px">
+<thead><tr><th scope="col" style="width: 5%"><input type="checkbox" aria-label="Select all"></th><th scope="col" style="width: 45%">Proposed note</th><th scope="col" style="width: 18%">Source</th><th scope="col" style="width: 12%">Tags</th><th scope="col" style="width: 20%">Action</th></tr></thead>
+<tbody>
+<tr><td><input type="checkbox" aria-label="Select row"></td><td>Refunds are accepted up to 30 days after delivery; annual plans get 60 days.</td><td>Interview</td><td>refunds</td><td><button class="btn">Approve</button> <button class="btn">Lock as rule</button></td></tr>
+<tr><td><input type="checkbox" aria-label="Select row"></td><td>Orders ship from the warehouse within 2 business days.</td><td>handbook.pdf §3.1</td><td>shipping</td><td><button class="btn">Approve</button> <button class="btn">Edit</button></td></tr>
+<tr><td><input type="checkbox" aria-label="Select row"></td><td>Escalate billing disputes over $500 to the finance lead.</td><td>ClickUp · Billing list</td><td>billing</td><td><button class="btn">Approve</button> <button class="btn">Edit</button></td></tr>
+<tr><td><input type="checkbox" aria-label="Select row"></td><td><span style="color: #92400e; font-weight: 600">Conflicts with an existing note:</span> refunds within 14 days.</td><td>handbook.pdf §4.2</td><td>refunds</td><td><button class="btn">Compare</button> <button class="btn">Reject</button></td></tr>
+</tbody>
+</table>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{s5}}" hint-placeholder-val="{{false}}">
+<section style="display: flex; flex-direction: column; gap: 16px">
+<h1 style="margin: 0; font-size: 22px">Go live</h1>
+<table class="t" style="width: 100%">
+<thead><tr><th scope="col" style="width: 40%">Check</th><th scope="col" style="width: 60%">State</th></tr></thead>
+<tbody>
+<tr><th scope="row">Claude key and consent</th><td style="color: #166534">Done</td></tr>
+<tr><th scope="row">Escalation model</th><td>Tested · starts in shadow (answers compared, not served)</td></tr>
+<tr><th scope="row">Sources</th><td>2 documents, 1 interview, ClickUp</td></tr>
+<tr><th scope="row">Ground-truth floor (15% verified)</th><td style="color: #166534">Met · nightly clean-up will run</td></tr>
+</tbody>
+</table>
+<div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center">
+<a href="Dashboard.dc.html" class="btn pri" style="display: inline-flex; align-items: center; text-decoration: none">Open Control Center</a>
+<span style="color: #4b5563">Ask questions from Slack, Discord, the API or MCP once a channel is live.</span>
+</div>
+</section>
+</sc-if>
+
+<div style="display: flex; justify-content: space-between; border-top: 1px solid #d1d5db; padding-top: 16px">
+<sc-if value="{{notFirst}}" hint-placeholder-val="{{false}}"><button class="btn" onClick="{{back}}">Back</button></sc-if>
+<sc-if value="{{first}}" hint-placeholder-val="{{true}}"><span></span></sc-if>
+<sc-if value="{{notLast}}" hint-placeholder-val="{{true}}"><button class="btn pri" onClick="{{next}}">Next</button></sc-if>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const s = st.step || 1;
+    const names = ['Name', 'Models', 'Populate', 'Review', 'Go live'];
+    const steps = names.map((n, i) => ({
+      label: (i + 1) + '. ' + n,
+      cur: s === i + 1,
+      notCur: s !== i + 1,
+      go: () => this.setState({ step: i + 1 })
+    }));
+    return {
+      steps,
+      s1: s === 1, s2: s === 2, s3: s === 3, s4: s === 4, s5: s === 5,
+      first: s === 1, notFirst: s > 1, notLast: s < 5,
+      stepLabel: 'Step ' + s + ' of 5',
+      tested: !!st.tested,
+      test: () => this.setState({ tested: true }),
+      next: () => this.setState({ step: Math.min(5, s + 1) }),
+      back: () => this.setState({ step: Math.max(1, s - 1) })
+    };
+  }
+}
+</script>
+</body>
+</html>

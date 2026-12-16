@@ -73,9 +73,9 @@ A React + TypeScript + Vite app at `apps/control-center` in the pnpm workspace, 
 M7 finishes first (route sessions, then ESC-1). CC-1 and CC-2 need no SME channel work and can start right after. CC-3 and CC-4 need only CC-1 and CC-2. CC-5 needs the SME-1 gateway. The Escalation Inbox in CC-6 needs SME-2. SME-6 in BACKLOG is replaced by CC-6.
 
 ## Answers (Justin, 2026-12-16)
-1. **Hosting** asked as "does it cost to host?" Answered with an estimate (BACKLOG); decision still open between hosted with bring-your-own Claude key, self-hosted, or both.
+1. **Hosting:** hosted by us, with each SME pasting its own Claude key in the wizard, so our cost is the server and database; the same image stays self-hostable (accepted 2026-12-16 after the cost estimate in BACKLOG).
 2. **Extraction and interview agent:** Claude (the tenant's consent recorded, like the teacher).
 3. **Visual direction:** utilitarian, and a cheap mockup first. The Control Center is dense, plain and fast: tables, status text, keyboard-friendly forms, system font, one accent colour, no decorative animation. "Go crazy" applies to scope and capability, not ornament. The Memory Radar stays, as a functional ring chart with counts and filters, not a showpiece.
 
 ## Mockup
-Clickable utilitarian mockup (private claude.ai design canvas, 2026-12-16): https://claude.ai/artifact/2z5BXV1ATBZxj5Dr3n5eVJ. Two screens: the five-step setup wizard (name, models incl. escalation with connection test, populate via documents / interview / platforms, review queue with the floor meter, go live) and the Control Center overview (rings, needs attention, last night's clean-up, sources, escalation model). Sample data only.
+Clickable utilitarian mockup (private claude.ai design canvas, 2026-12-16): https://claude.ai/artifact/2z5BXV1ATBZxj5Dr3n5eVJ. Two screens: the five-step setup wizard (name, models incl. escalation with connection test, populate via documents / interview / platforms, review queue with the floor meter, go live) and the Control Center overview (rings, needs attention, last night's clean-up, sources, escalation model). Sample data only. Source copy in `docs/mockups/control-center/` (design-canvas `.dc.html` files; they render on the canvas, not standalone).
