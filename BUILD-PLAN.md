@@ -125,9 +125,9 @@ Each milestone ships as one or more PRs to `main`, with CI green and an exit gat
 - Interactive decision-tree routing: `branch_ambiguity_margin`, `route_sessions` (15 min TTL, HTTP 410 on expiry), `qualifying_question` SSE event, `selected_branch_id` resume, `interactive=false` auto-pick.
 - Two-tier online cascade: escalate when contradictions > 0, hops == 3, or ambiguity high; escalation model must be a different family from the teacher.
 - Job 3 tag hygiene (synonym canonicalisation at cos >= 0.88, hub tags over 15% flagged for split).
-- 15% human ground-truth floor enforced per cluster (pauses pruning, logs escalation).
-- **Exit:** ring telemetry stable over a 10-cycle run; route-session tests incl. TTL expiry; floor breach pauses pruning in a test cluster.
-- **Progress (2026-12-16, ADR-0001 D20):** ground-truth floor done (migration 0015): tag and residual clusters, pause of noise, quarantine pruning, edge deletion and pending verdicts, one escalation per paused cluster with an approve-to-waive window, `zg note verify` and `zg floor status`. `db/tests/floor.test.ts` covers the floor part of the exit (a breach pauses pruning in a test cluster). Ring migration, Job 3, routing sessions and the cascade are next.
+- 15% human ground-truth floor enforced per cluster (pauses inward promotion and contradiction verdicts, logs escalation; pruning continues, ADR-0001 D22).
+- **Exit:** ring telemetry stable over a 10-cycle run; route-session tests incl. TTL expiry; floor breach pauses ring promotion and pending contradiction verdicts in a test cluster while pruning continues (amended by ADR-0001 D22, Justin, 2026-12-16).
+- **Progress (2026-12-16):** done and pushed to `m7-v2-topology` (not merged): ground-truth floor (0015, D20; `zg note verify`, `zg floor status`), ring migration (0016, D21; 10-cycle stability exit check in `db/tests/rings.test.ts`), pruning under the floor (0017, D22; only promotion and pending contradiction verdicts pause, covered by `db/tests/floor.test.ts`), Job 3 tag hygiene (0018, D23; hubs flagged, split not built). Next: route sessions + `qualifying_question` (0019), then the two-tier cascade.
 
 ### M8. Evaluation, observability, hardening (Phase 5)
 - Multi-hop benchmark vs flat RAG on a public multi-hop set (MuSiQue or 2WikiMultiHopQA subset) plus the synthetic corpus; report F1 and latency.
