@@ -203,7 +203,7 @@ test("read-only mode: writes are refused before the database, reads and recall p
     assert.equal(r.statusCode, 403, `${method} ${url}`);
     assert.equal(r.json().error, "read_only");
   }
-  // Recall gets past the gate: the bad body is a 400 from the route itself.
+  // Recall and hydrate get past the gate: bad bodies return 400 from the routes themselves.
   const recall = await app.inject({
     method: "POST",
     url: "/v1/memories/recall?x=1",
@@ -211,6 +211,50 @@ test("read-only mode: writes are refused before the database, reads and recall p
     payload: {},
   });
   assert.equal(recall.statusCode, 400);
+  const hydrate = await app.inject({
+    method: "POST",
+    url: "/v1/memories/hydrate",
+    headers,
+    payload: {},
+  });
+  assert.equal(hydrate.statusCode, 400);
+});
+
+test("recall fidelity and hydrate schemas validate inputs before touching the database", async () => {
+  const { app, headers } = appWith(neverTx);
+  const unauth = await app.inject({
+    method: "POST",
+    url: "/v1/memories/hydrate",
+    payload: { note_ids: [TENANT] },
+  });
+  assert.equal(unauth.statusCode, 401);
+
+  for (const payload of [
+    {},
+    { note_ids: [] },
+    { note_ids: ["not-a-uuid"] },
+    { note_ids: [TENANT], token_budget: 10 },
+    { note_ids: [TENANT], extra: true },
+  ]) {
+    const r = await app.inject({ method: "POST", url: "/v1/memories/hydrate", headers, payload });
+    assert.equal(r.statusCode, 400, JSON.stringify(payload));
+  }
+
+  const badFidelity = await app.inject({
+    method: "POST",
+    url: "/v1/memories/recall",
+    headers,
+    payload: { query: "test", fidelity: "raw" },
+  });
+  assert.equal(badFidelity.statusCode, 400);
+
+  const badSummary = await app.inject({
+    method: "POST",
+    url: "/v1/memories/ingest",
+    headers,
+    payload: { content: "ok", summary: "   " },
+  });
+  assert.equal(badSummary.statusCode, 400);
 });
 
 test("writable mode: healthz does not claim read-only", async () => {

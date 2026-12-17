@@ -10,14 +10,26 @@
 import { randomUUID } from "node:crypto";
 import {
   buildContext,
+  buildIndex,
+  type CriticalityTier,
+  estimateTokens,
+  evaluateHydrationHint,
   type FinalCheck,
   finalChecks,
+  type GateOutcome,
   type GateRule,
   gateOutcome,
+  type HydrationHint,
+  maskTier0Text,
   OutputGate,
+  type PackedHydratedNote,
   parseCitations,
+  type RecallFidelity,
+  type RuleExpression,
   recallMessages,
   redraftInstruction,
+  type Violation,
+  type ViolationAction,
 } from "@zgres/core";
 import {
   buildEscalationModel,
@@ -34,18 +46,20 @@ import {
   finishRecall,
   getEscalationUsageSummary,
   getTenantEscalationPolicy,
+  hydrateNotesByIds,
   insertEscalationShadowResult,
   openTouch,
   type RecallSystemEvent,
   RouteSessionError,
   recall,
   recordEscalationUsage,
+  recordHydrateAudit,
   resolveTenantSecret,
   resumeRecall,
   type TenantEscalationPolicyRecord,
 } from "@zgres/store";
 import type { Caller } from "./auth.ts";
-import type { RecallRequest, ServerDeps } from "./server.ts";
+import type { HydrateRequest, RecallRequest, ServerDeps } from "./server.ts";
 
 export const NO_CONTEXT_ANSWER = "The stored memory does not cover this question.";
 
@@ -129,6 +143,92 @@ export type RecallDeps = Pick<
   | "readOnly"
 >;
 
+export type HydrateDeps = Pick<ServerDeps, "tx" | "dbRole" | "readOnly">;
+
+export interface HydrateResponse {
+  notes: PackedHydratedNote[];
+  missing_note_ids: string[];
+  omitted_note_ids: string[];
+  estimated_tokens: number;
+  tokens_saved_vs_full: number;
+  governance: {
+    post_check: GateOutcome;
+    tier_0_conflicts: number;
+    violations: {
+      rule: string;
+      tier: CriticalityTier;
+      check_type: RuleExpression["check_type"];
+      severity: "veto" | "friction";
+      action: ViolationAction;
+      count: number;
+    }[];
+    audit_id: string | null;
+    audit?: "failed" | "skipped_read_only";
+  };
+}
+
+/**
+ * Fetches full `content` only for caller-selected notes inside a caller-scoped
+ * RLS transaction with Tier 0 secret/PII masking and `token_budget` enforcement
+ * (ADR-0006 D1). Shared between REST POST /v1/memories/hydrate and MCP
+ * tool_memory_hydrate.
+ */
+export async function runHydrate(
+  deps: HydrateDeps,
+  caller: Caller,
+  body: HydrateRequest,
+  log: RecallLog,
+): Promise<HydrateResponse> {
+  const readOnly = deps.readOnly ?? false;
+  const txCtx = { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole };
+  const hydrated = await hydrateNotesByIds(deps.tx, txCtx, {
+    noteIds: body.note_ids,
+    tokenBudget: body.token_budget,
+  });
+  const outcome = gateOutcome(hydrated.violations, false, hydrated.blocked);
+  let auditId: string | null = null;
+  let auditFailed = false;
+  if (!readOnly && hydrated.violations.length > 0) {
+    try {
+      auditId = await recordHydrateAudit(deps.tx, txCtx, {
+        hydrate_id: randomUUID(),
+        outcome,
+        violations: hydrated.violations,
+        note_ids: hydrated.notes.map((n) => n.note_id),
+      });
+    } catch (err) {
+      auditFailed = true;
+      log.error({ err }, "hydrate governance audit failed");
+    }
+  }
+  return {
+    notes: hydrated.notes,
+    missing_note_ids: hydrated.missing_note_ids,
+    omitted_note_ids: hydrated.omitted_note_ids,
+    estimated_tokens: hydrated.estimated_tokens,
+    tokens_saved_vs_full: hydrated.tokens_saved_vs_full,
+    governance: {
+      post_check: outcome,
+      tier_0_conflicts: hydrated.violations
+        .filter((v) => v.tier === 0)
+        .reduce((a, v) => a + v.count, 0),
+      violations: hydrated.violations.map(
+        ({ rule, tier, check_type, severity, action, count }) => ({
+          rule,
+          tier,
+          check_type,
+          severity,
+          action,
+          count,
+        }),
+      ),
+      audit_id: auditId,
+      ...(auditFailed ? { audit: "failed" as const } : {}),
+      ...(readOnly ? { audit: "skipped_read_only" as const } : {}),
+    },
+  };
+}
+
 /**
  * Runs one recall for `caller`. `signal` aborts synthesis when the client goes
  * away (finish_reason client_closed). Throws RecallUnavailable only before
@@ -142,6 +242,7 @@ export async function runRecall(
   signal: AbortSignal,
   log: RecallLog,
 ): Promise<void> {
+  const fidelity: RecallFidelity = body.fidelity ?? "full";
   const chat = deps.chat ?? new StubChat();
   const maxAnswerTokens = deps.maxAnswerTokens ?? 512;
   // Read-only (the public demo): no touch events, friction flags or audit
@@ -152,16 +253,17 @@ export async function runRecall(
 
   const txCtx = { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole };
 
-  // ADR-0004 ESC-2: load per-tenant escalation policy (falls back to env deps.escalation).
+  // ADR-0004 ESC-2: load per-tenant escalation policy (skipped in index mode since no synthesis runs).
   let tenantPolicy: TenantEscalationPolicyRecord | null = null;
-  try {
-    const loaded = await deps.tx(txCtx, (db) => getTenantEscalationPolicy(db, caller.tenant));
-    if (!loaded.is_default) tenantPolicy = loaded;
-  } catch {
-    // Graceful fallback when running against unit-test mock tx or pre-0025 schema.
+  if (fidelity !== "index") {
+    try {
+      const loaded = await deps.tx(txCtx, (db) => getTenantEscalationPolicy(db, caller.tenant));
+      if (!loaded.is_default) tenantPolicy = loaded;
+    } catch {
+      // Graceful fallback when running against unit-test mock tx or pre-0025 schema.
+    }
   }
 
-  const mayEscalate = tenantPolicy ? tenantPolicy.mode !== "none" : Boolean(deps.escalation);
   const isResume = Boolean(body.route_session_id && body.selected_branch_id);
   let queryText = body.query;
   let found: Awaited<ReturnType<typeof recall>>;
@@ -181,7 +283,8 @@ export async function runRecall(
         maxHops: body.max_hops,
         maxForks: body.max_forks,
         interactive: body.interactive,
-        checkAmbiguity: mayEscalate,
+        // Always check ambiguity on non-interactive recall for deterministic hydration_hint + cascade triggers.
+        checkAmbiguity: !body.interactive,
       });
     }
   } catch (err) {
@@ -190,9 +293,11 @@ export async function runRecall(
   }
 
   if (found.qualifying_question) {
+    const qTokens = estimateTokens(found.qualifying_question.question);
     sink.open();
     sink.send("traversal_trace", {
       ...found.trace,
+      fidelity,
       context_notes: 0,
       context_tokens: 0,
       omitted_notes: 0,
@@ -204,6 +309,10 @@ export async function runRecall(
       citation_ids: [],
       context_note_ids: [],
       finish_reason: "awaiting_clarification" satisfies RecallFinish,
+      fidelity,
+      hydration_hint: "hydrate_local_notes" satisfies HydrationHint,
+      estimated_tokens: qTokens,
+      tokens_saved_vs_full: 0,
       route_session_id: found.qualifying_question.route_session_id,
       model: null,
       ttft_ms: null,
@@ -214,17 +323,154 @@ export async function runRecall(
     return;
   }
 
-  const context = buildContext(found.notes, body.token_budget);
+  const fullContext = buildContext(found.notes, body.token_budget, { mode: "full" });
+  const byIdFound = new Map(found.notes.map((n) => [n.id, n]));
+
+  // ADR-0006 D1/D2: index fidelity skips chat synthesis (0 chat-LLM tokens)
+  // and returns compact ranked stubs, edges, token accounting, and hydration_hint.
+  if (fidelity === "index") {
+    const violationMap = new Map<string, Violation>();
+    let anyBlocked = false;
+    const index = buildIndex(found.notes, body.token_budget, {
+      maskSummary(text) {
+        const res = maskTier0Text(text, found.rules);
+        if (res.blocked) anyBlocked = true;
+        for (const v of res.violations) {
+          const key = `${v.rule}:${v.action}`;
+          const existing = violationMap.get(key);
+          if (existing) existing.count += v.count;
+          else violationMap.set(key, { ...v });
+        }
+        return res.text;
+      },
+    });
+    const indexIds = index.nodes.map((n) => n.note_id);
+    const inIdx = new Set(indexIds);
+    const idxNotes = found.notes.filter((n) => inIdx.has(n.id));
+    const idxContradictions = idxNotes.filter((n) => n.relation_type === "contradicts").length;
+    const contradictionCount = Math.max(idxContradictions, found.subgraph_contradictions ?? 0);
+    const maxDepth = idxNotes.reduce((m, n) => Math.max(m, n.depth), 0);
+    const hydrationHint = evaluateHydrationHint({
+      notes: idxNotes,
+      contradictions: contradictionCount,
+      maxDepth,
+      ambiguous: Boolean(found.ambiguity),
+    });
+    const tokensSavedVsFull = Math.max(0, fullContext.tokens - index.tokens);
+    const violations = [...violationMap.values()];
+    const outcome = gateOutcome(violations, false, anyBlocked);
+    const recallId = randomUUID();
+
+    let auditId: string | null = null;
+    let auditFailed = false;
+    if (!readOnly && violations.length > 0) {
+      try {
+        auditId = await finishRecall(deps.tx, txCtx, {
+          friction: [],
+          audit: {
+            recall_id: recallId,
+            outcome,
+            violations,
+            model: "index",
+            context_note_ids: indexIds,
+          },
+        });
+      } catch (err) {
+        auditFailed = true;
+        log.error({ err }, "index governance audit failed");
+      }
+    }
+
+    sink.open();
+    sink.send("traversal_trace", {
+      ...found.trace,
+      fidelity,
+      context_notes: index.nodes.length,
+      context_tokens: index.tokens,
+      omitted_notes: index.omitted,
+      context_path: indexIds.map((id) => {
+        const n = byIdFound.get(id);
+        const parent = n?.parent_id ?? null;
+        return { id, depth: n?.depth ?? 0, parent_id: parent && inIdx.has(parent) ? parent : null };
+      }),
+      ...(isResume
+        ? {
+            interactive: "resumed",
+            route_session_id: body.route_session_id,
+            selected_branch_id: body.selected_branch_id,
+          }
+        : body.interactive
+          ? { interactive: "clear" }
+          : {}),
+    });
+    sink.send("index", {
+      nodes: index.nodes,
+      edges: index.edges,
+      hydration_hint: hydrationHint,
+      estimated_tokens: index.tokens,
+      tokens_saved_vs_full: tokensSavedVsFull,
+      omitted_notes: index.omitted,
+    });
+    sink.send("governance_status", {
+      phase: "final",
+      post_check: outcome,
+      tier_0_conflicts: violations.filter((v) => v.tier === 0).reduce((a, v) => a + v.count, 0),
+      tier_1_flags: 0,
+      violations: violations.map(
+        ({ rule, tier, check_type, severity, action, count, details }) => ({
+          rule,
+          tier,
+          check_type,
+          severity,
+          action,
+          count,
+          ...(body.include_governance_trace ? { details } : {}),
+        }),
+      ),
+      audit_id: auditId,
+      ...(auditFailed ? { audit: "failed" } : {}),
+      ...(readOnly ? { audit: "skipped_read_only" } : {}),
+      ...(body.include_governance_trace
+        ? {
+            recall_id: recallId,
+            rules_evaluated: found.rules.filter((r) => r.tier === 0).map((r) => r.name),
+          }
+        : {}),
+    });
+    sink.send("complete", {
+      citation_ids: [],
+      context_note_ids: indexIds,
+      finish_reason: (index.nodes.length === 0 ? "no_context" : "stop") satisfies RecallFinish,
+      fidelity,
+      hydration_hint: hydrationHint,
+      estimated_tokens: index.tokens,
+      tokens_saved_vs_full: tokensSavedVsFull,
+      model: null,
+      ttft_ms: null,
+      model_ttft_ms: null,
+      total_ms: Math.round(performance.now() - t0),
+      queue_touch_id: null,
+    });
+    return;
+  }
+
+  const context =
+    fidelity === "summary"
+      ? buildContext(found.notes, body.token_budget, { mode: "summary" })
+      : fullContext;
   const contextIds = context.refs.map((r) => r.id);
+  const estimatedTokens = context.tokens;
+  const tokensSavedVsFull =
+    fidelity === "summary" ? Math.max(0, fullContext.tokens - context.tokens) : 0;
 
   sink.open();
   const send = sink.send;
 
   // How each context note was reached (depth 0 = anchor), so a client can draw the walk.
-  const byIdFound = new Map(found.notes.map((n) => [n.id, n]));
   const inCtx = new Set(contextIds);
   send("traversal_trace", {
     ...found.trace,
+    fidelity,
     context_notes: context.refs.length,
     context_tokens: context.tokens,
     omitted_notes: context.omitted,
@@ -318,6 +564,12 @@ export async function runRecall(
 
   const maxDepth = found.notes.reduce((m, n) => Math.max(m, n.depth), 0);
   const contradictionCount = Math.max(contradictions.length, found.subgraph_contradictions ?? 0);
+  const hydrationHint = evaluateHydrationHint({
+    notes: ctxNotes,
+    contradictions: contradictionCount,
+    maxDepth,
+    ambiguous: Boolean(found.ambiguity),
+  });
 
   let escalation: EscalationModel | null = null;
   let escalationMode: "none" | "shadow" | "live" = "none";
@@ -874,6 +1126,10 @@ export async function runRecall(
     citation_ids: citationIds,
     context_note_ids: contextIds,
     finish_reason: finish,
+    fidelity,
+    hydration_hint: hydrationHint,
+    estimated_tokens: estimatedTokens,
+    tokens_saved_vs_full: tokensSavedVsFull,
     model: activeModel,
     ttft_ms: ttftMs === null ? null : Math.round(ttftMs),
     model_ttft_ms: modelTtftMs === null ? null : Math.round(modelTtftMs),

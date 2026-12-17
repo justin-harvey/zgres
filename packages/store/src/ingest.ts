@@ -27,6 +27,8 @@ export const INLINE_LEASE_SECONDS = 60;
 
 export interface IngestInput {
   content: string;
+  /** Optional caller-supplied summary for low-fidelity recall (ADR-0006 D1). */
+  summary?: string | undefined;
   source_uri?: string | undefined;
   initial_tags?: readonly string[] | undefined;
   tier_hint?: 0 | 1 | 2 | undefined;
@@ -135,10 +137,11 @@ async function persistRaw(db: Db, input: IngestInput): Promise<Persisted> {
   }
   // Raw insert first and alone: nothing before it inspects or alters content.
   const { rows } = await db.query<{ id: string; created_at: Date }>(
-    `INSERT INTO atomic_notes (content, source_uri, ring, metadata)
-     VALUES ($1, $2, $3, $4) RETURNING id, created_at`,
+    `INSERT INTO atomic_notes (content, summary, source_uri, ring, metadata)
+     VALUES ($1, $2, $3, $4, $5) RETURNING id, created_at`,
     [
       input.content,
+      input.summary?.trim() || null,
       input.source_uri ?? null,
       assignRing(input.ring_hint, null).ring,
       JSON.stringify(meta),

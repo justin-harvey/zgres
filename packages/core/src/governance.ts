@@ -421,6 +421,41 @@ export function gateOutcome(
   return "passed" as const;
 }
 
+export interface Tier0MaskResult {
+  text: string;
+  blocked: boolean;
+  violations: Violation[];
+}
+
+/**
+ * Passes non-synthesized note text (hydrated note content or index stub
+ * summary) through the Tier 0 output-scope barrier (secret/PII masking and
+ * hard harm blocks). Non-Tier-0 synthesis rules such as citation checks are
+ * excluded because the payload is stored note text rather than a generated
+ * answer (ADR-0006 D1).
+ */
+export function maskTier0Text(text: string, rules: readonly GateRule[]): Tier0MaskResult {
+  const tier0 = rules.filter(
+    (r) => r.tier === 0 && r.expr.scope === "output" && r.expr.check_type === "regex_deny",
+  );
+  if (tier0.length === 0) return { text, blocked: false, violations: [] };
+  const gate = new OutputGate(tier0, { refs: [] });
+  const released = gate.blocked ? "" : gate.push(text) + gate.flush();
+  const blockedRule = gate.blocked;
+  if (blockedRule) {
+    return {
+      text: blockedRule.expr.fallback_instruction,
+      blocked: true,
+      violations: [...gate.violations.values()],
+    };
+  }
+  return {
+    text: released,
+    blocked: false,
+    violations: [...gate.violations.values()],
+  };
+}
+
 /** System prompt for the single redraft after a block rule fired (doc 03 §3 step 3). */
 export function redraftInstruction(rule: GateRule): string {
   const what = rule.expr.description ?? rule.name;

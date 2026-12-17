@@ -3,11 +3,16 @@ import { test } from "node:test";
 import {
   branchLabel,
   buildContext,
+  buildIndex,
   buildQualifyingQuestion,
   type CandidateBranch,
   detectBranchAmbiguity,
   estimateTokens,
+  evaluateHydrationHint,
+  hasExternalPointer,
   hopWeight,
+  noteSummary,
+  packHydratedNotes,
   parseCitations,
   type RecallNote,
   recallMessages,
@@ -145,4 +150,227 @@ test("buildQualifyingQuestion uses hub routing_prompt or lists candidate labels"
   assert.ok(auto2.includes('"SQL CTE guard" or "App-level visited set"'));
   const auto3 = buildQualifyingQuestion("   ", [...b, branch(3, 0.81, "Graph index")]);
   assert.ok(auto3.includes('"SQL CTE guard", "App-level visited set", or "Graph index"'));
+});
+
+test("noteSummary uses caller-supplied summary verbatim and falls back deterministically when null", () => {
+  const longExplicit =
+    "Explicit caller summary that is deliberately longer than eighty characters to verify verbatim return.";
+  assert.equal(noteSummary("Full body ignored.", longExplicit), longExplicit);
+  assert.equal(
+    noteSummary("First sentence ends here. Second sentence is excluded.", null),
+    "First sentence ends here.",
+  );
+  assert.equal(noteSummary("   ", null), "");
+  const fallback = noteSummary("alpha ".repeat(30).trim(), "   ");
+  assert.ok(fallback.length <= 80);
+  assert.ok(fallback.endsWith("…"));
+});
+
+test("buildContext summary mode packs summaries instead of full content and saves tokens", () => {
+  const longNote: RecallNote = {
+    ...note(ID(1), "Detailed operational procedure. ".repeat(60)),
+    summary: "Short operational rule.",
+  };
+  const full = buildContext([longNote], 1200, { mode: "full" });
+  const summary = buildContext([longNote], 1200, { mode: "summary" });
+  assert.ok(summary.text.includes("Short operational rule."));
+  assert.equal(summary.text.includes("Detailed operational procedure."), false);
+  assert.ok(summary.tokens < full.tokens);
+});
+
+test("buildIndex returns ranked stubs and traversed edges within token_budget with masking hook", () => {
+  const n1: RecallNote = {
+    ...note(ID(1), "Core policy body. ".repeat(40), 0),
+    summary: "Refund window is 14 days.",
+    tier: 1,
+    external_ref_id: "proc:refund-v1",
+    source_uri: "mcp://ops/refund-v1",
+  };
+  const n2: RecallNote = {
+    ...note(ID(2), "Secondary note without summary. Extra details follow.", 1),
+    edge_id: ID(90),
+    parent_id: ID(1),
+    relation_type: "depends_on",
+    weight: 0.75,
+  };
+  const idx = buildIndex([n1, n2], 1200, {
+    maskSummary: (s) => s.replace("14 days", "[MASKED]"),
+  });
+  assert.equal(idx.omitted, 0);
+  assert.equal(idx.nodes.length, 2);
+  assert.equal(idx.nodes[0]?.note_id, ID(1));
+  assert.equal(idx.nodes[0]?.summary, "Refund window is [MASKED].");
+  assert.equal(idx.nodes[0]?.external_ref_id, "proc:refund-v1");
+  assert.equal(idx.nodes[0]?.source_uri, "mcp://ops/refund-v1");
+  assert.equal(idx.nodes[1]?.summary, "Secondary note without summary.");
+  assert.equal(idx.edges.length, 1);
+  assert.deepEqual(idx.edges[0], {
+    edge_id: ID(90),
+    source_note_id: ID(1),
+    target_note_id: ID(2),
+    relation_type: "depends_on",
+    depth: 1,
+    weight: 0.75,
+  });
+
+  // Tight budget omits trailing stubs cleanly.
+  const tight = buildIndex([n1, n2], 30);
+  assert.equal(tight.nodes.length, 1);
+  assert.equal(tight.omitted, 1);
+  assert.equal(tight.edges.length, 0);
+});
+
+test("hasExternalPointer distinguishes external process pointers from system/local notes", () => {
+  assert.equal(hasExternalPointer({ external_ref_id: "proc:1", source_uri: null }), true);
+  assert.equal(hasExternalPointer({ external_ref_id: null, source_uri: "mcp://ops/step-1" }), true);
+  assert.equal(
+    hasExternalPointer({ external_ref_id: null, source_uri: "https://wiki.example/sop" }),
+    true,
+  );
+  assert.equal(
+    hasExternalPointer({
+      external_ref_id: "proc:1",
+      source_uri: "https://wiki.example/sop",
+      system: true,
+    }),
+    false,
+  );
+  assert.equal(
+    hasExternalPointer({
+      external_ref_id: null,
+      source_uri: "urn:zettel-gress:seed:05:axiom:no_harm",
+    }),
+    false,
+  );
+  assert.equal(hasExternalPointer({ external_ref_id: null, source_uri: "docs/local.md" }), false);
+});
+
+test("evaluateHydrationHint returns deterministic hints across core, local, and external cases", () => {
+  const coreHit: RecallNote = {
+    ...note(ID(1), "Refunds are processed within 14 days of purchase."),
+    summary: "14-day refund window.",
+    ring: "core",
+    tier: 1,
+  };
+  assert.equal(
+    evaluateHydrationHint({
+      notes: [coreHit],
+      contradictions: 0,
+      maxDepth: 0,
+      ambiguous: false,
+    }),
+    "sufficient_at_index",
+  );
+  assert.equal(
+    evaluateHydrationHint({
+      notes: [],
+      contradictions: 0,
+      maxDepth: 0,
+      ambiguous: false,
+    }),
+    "sufficient_at_index",
+  );
+  // Ambiguity or non-core ring -> hydrate_local_notes.
+  assert.equal(
+    evaluateHydrationHint({
+      notes: [coreHit],
+      contradictions: 0,
+      maxDepth: 1,
+      ambiguous: true,
+    }),
+    "hydrate_local_notes",
+  );
+  assert.equal(
+    evaluateHydrationHint({
+      notes: [{ ...coreHit, ring: "exterior" }],
+      contradictions: 0,
+      maxDepth: 0,
+      ambiguous: false,
+    }),
+    "hydrate_local_notes",
+  );
+  // Long unsummarized Tier 2 core note -> hydrate_local_notes.
+  assert.equal(
+    evaluateHydrationHint({
+      notes: [{ ...note(ID(2), "Detail sentence. ".repeat(30)), ring: "core", tier: 2 }],
+      contradictions: 0,
+      maxDepth: 0,
+      ambiguous: false,
+    }),
+    "hydrate_local_notes",
+  );
+  // Contradictions, max_hops == 3, procedural_detail_required, or external pointer -> hydrate_external_source.
+  assert.equal(
+    evaluateHydrationHint({
+      notes: [coreHit],
+      contradictions: 1,
+      maxDepth: 1,
+      ambiguous: false,
+    }),
+    "hydrate_external_source",
+  );
+  assert.equal(
+    evaluateHydrationHint({
+      notes: [coreHit],
+      contradictions: 0,
+      maxDepth: 3,
+      ambiguous: false,
+    }),
+    "hydrate_external_source",
+  );
+  assert.equal(
+    evaluateHydrationHint({
+      notes: [coreHit],
+      contradictions: 0,
+      maxDepth: 0,
+      ambiguous: false,
+      proceduralDetailRequired: true,
+    }),
+    "hydrate_external_source",
+  );
+  assert.equal(
+    evaluateHydrationHint({
+      notes: [{ ...coreHit, external_ref_id: "process:onboarding-v2" }],
+      contradictions: 0,
+      maxDepth: 0,
+      ambiguous: false,
+    }),
+    "hydrate_external_source",
+  );
+});
+
+test("packHydratedNotes respects token_budget, truncates or omits overflow, and reports savings", () => {
+  const n1 = {
+    note_id: ID(1),
+    content: "alpha ".repeat(100).trim(),
+    summary: "Alpha",
+    ring: "core" as const,
+    effective_tier: 2 as const,
+    external_ref_id: null,
+    source_uri: null,
+    blocked: false,
+  };
+  const n2 = {
+    ...n1,
+    note_id: ID(2),
+    content: "beta ".repeat(200).trim(),
+  };
+  const n3 = {
+    ...n1,
+    note_id: ID(3),
+    content: "gamma short note",
+  };
+  const full = packHydratedNotes([n1, n2, n3], 1200);
+  assert.equal(full.notes.length, 3);
+  assert.deepEqual(full.omitted_note_ids, []);
+  assert.equal(full.tokens_saved_vs_full, 0);
+
+  const bounded = packHydratedNotes([n1, n2, n3], 220);
+  assert.equal(bounded.notes.length, 2);
+  assert.equal(bounded.notes[0]?.truncated, false);
+  assert.equal(bounded.notes[1]?.truncated, true);
+  assert.ok(bounded.notes[1]?.content.endsWith("…"));
+  assert.deepEqual(bounded.omitted_note_ids, [ID(3)]);
+  assert.ok(bounded.estimated_tokens <= 220);
+  assert.ok(bounded.tokens_saved_vs_full > 0);
 });

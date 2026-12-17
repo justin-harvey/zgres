@@ -18,11 +18,13 @@ import {
   AuditListQuery,
   AuditResolveRequest,
   type Caller,
+  HydrateRequest,
   IngestRequest,
   NeighborhoodQuery,
   type RecallDeps,
   RecallRequest,
   RecallUnavailable,
+  runHydrate,
   runRecall,
   SleepTriggerRequest,
 } from "@zgres/api";
@@ -131,10 +133,11 @@ export function createMemoryServer(
       title: "Recall from memory",
       description:
         "Answer a question from stored notes: hybrid search, multi-hop traversal, synthesis, then the Tier 0/1 " +
-        "post-check gate. Returns the final answer text with citation ids and the governance outcome (not a " +
-        "stream). finish_reason no_context means memory does not cover the question. With interactive=true, " +
-        "an ambiguous hub pauses with finish_reason awaiting_clarification and a qualifying_question; call " +
-        "again with route_session_id and selected_branch_id to resume along the chosen branch.",
+        "post-check gate. Supports fidelity='index' (0 chat tokens, returns ranked node stubs, edges, and " +
+        "hydration_hint), 'summary' (compact summary synthesis), or 'full' (default). finish_reason no_context " +
+        "means memory does not cover the question. With interactive=true, an ambiguous hub pauses with " +
+        "finish_reason awaiting_clarification and a qualifying_question; call again with route_session_id and " +
+        "selected_branch_id to resume along the chosen branch.",
       inputSchema: RecallRequest,
       annotations: {
         readOnlyHint: false,
@@ -173,16 +176,43 @@ export function createMemoryServer(
       const final = governance.find((g) => g.phase === "final") ?? null;
       const trace = pick("traversal_trace")[0] ?? null;
       const question = pick("qualifying_question")[0] ?? null;
+      const index = pick("index")[0] ?? null;
       const error = pick("error")[0];
       return ok({
         answer,
         ...complete,
+        ...(index ? { nodes: index.nodes, edges: index.edges } : {}),
         ...(question ? { qualifying_question: question } : {}),
         governance: final,
         governance_phases: governance.filter((g) => g.phase !== "final"),
         traversal: trace,
         ...(error ? { error: error.error } : {}),
       });
+    },
+  );
+
+  server.registerTool(
+    "tool_memory_hydrate",
+    {
+      title: "Hydrate memory notes",
+      description:
+        "Fetch full note content only for caller-selected note_ids within token_budget, enforcing caller-scoped " +
+        "RLS and the Tier 0 secret/PII masking barrier. Pair with tool_memory_recall(fidelity='index') for " +
+        "progressive hydration.",
+      inputSchema: HydrateRequest,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async (input) => {
+      try {
+        return ok(await runHydrate(deps, caller, input, log));
+      } catch (err) {
+        return failFrom(err, "hydrate_unavailable", log, "mcp hydrate failed");
+      }
     },
   );
 

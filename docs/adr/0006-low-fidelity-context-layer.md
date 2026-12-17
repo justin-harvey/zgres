@@ -1,6 +1,6 @@
 # ADR-0006: Low-Fidelity Context Layer & Progressive Hydration (Token-Reduction Front-End)
 
-- Status: Proposed (2026-12-16). Pending Justin's review before LFC-1 starts.
+- Status: Accepted (2026-12-17). Open questions resolved by Justin; LFC-1 and LFC-2 starting on `lfc-context-layer`.
 - Date: 2026-12-16
 - Related: ADR-0001 D15 (recall & context builder), D21 (ring migration), D24 (interactive route sessions); ADR-0003 D1 (`external_ref_id`, `content_hash`, append-only `superseded_by`); ADR-0004 (two-tier escalation cascade); ADR-0005 D5 (untrusted input validation); BACKLOG `LFC-1` to `LFC-5`
 
@@ -79,6 +79,6 @@ Low-fidelity atomic notes are suited for routing, policy checks, disambiguation,
 - **LFC-3** depends on merging `m7-v2-topology` with `main` (ADR-0003 `external_ref_id` / `content_hash` columns).
 - **LFC-4 and LFC-5** follow `LFC-3`, with `LFC-5` feeding directly into M8 evaluation and Control Center dashboards.
 
-## Open questions (for Justin)
-1. Should `atomic_notes.summary` be populated automatically at ingest (via a cheap extraction pass or deterministic truncation) when callers omit it, or remain caller-supplied with deterministic fallback in `fidelity: "index"`?
-2. For `LFC-4`, is pointer handoff (letting the host agent call an upstream MCP server directly) sufficient for V1, deferring the optional MCP federation proxy until a tenant requests server-side proxying?
+## Resolved decisions (2026-12-17, Justin)
+1. **`atomic_notes.summary` population:** Remains caller-supplied (optional `summary` on ingest/projection, `NULL` when omitted so ingest adds zero latency) with deterministic fallback to first sentence / 80-char label in `fidelity: "index"` and `fidelity: "summary"`.
+2. **`LFC-4` external hydration scope:** Build both pointer handoff (default) and the optional governed MCP federation proxy (Tier 0 `OutputGate` masking, host allow-list, egress consent, and `lfc:external_hydration` audit rows) in `LFC-4`.
