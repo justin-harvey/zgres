@@ -10,6 +10,7 @@
     "start": "node src/main.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
     "@zgres/core": "workspace:*",
     "@zgres/llm": "workspace:*",
     "@zgres/sme": "workspace:*",

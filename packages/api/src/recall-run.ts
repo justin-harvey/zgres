@@ -10,10 +10,12 @@
 import { randomUUID } from "node:crypto";
 import {
   buildContext,
+  buildExternalHandoff,
   buildIndex,
   type CriticalityTier,
   estimateTokens,
-  evaluateHydrationHint,
+  evaluateProceduralDetailRequired,
+  explainHydration,
   type FinalCheck,
   finalChecks,
   type GateOutcome,
@@ -59,6 +61,7 @@ import {
   type TenantEscalationPolicyRecord,
 } from "@zgres/store";
 import type { Caller } from "./auth.ts";
+import { runExternalHydrate } from "./external-hydration.ts";
 import type { HydrateRequest, RecallRequest, ServerDeps } from "./server.ts";
 
 export const NO_CONTEXT_ANSWER = "The stored memory does not cover this question.";
@@ -141,6 +144,9 @@ export type RecallDeps = Pick<
   | "semanticBudgetMs"
   | "publishTouches"
   | "readOnly"
+  | "federationAllowedHosts"
+  | "federationFetch"
+  | "federationCallHook"
 >;
 
 export type HydrateDeps = Pick<ServerDeps, "tx" | "dbRole" | "readOnly">;
@@ -350,11 +356,24 @@ export async function runRecall(
     const idxContradictions = idxNotes.filter((n) => n.relation_type === "contradicts").length;
     const contradictionCount = Math.max(idxContradictions, found.subgraph_contradictions ?? 0);
     const maxDepth = idxNotes.reduce((m, n) => Math.max(m, n.depth), 0);
-    const hydrationHint = evaluateHydrationHint({
+    const proceduralRequired = evaluateProceduralDetailRequired(
+      queryText,
+      idxNotes,
+      body.procedural_detail_required,
+    );
+    const { hint: hydrationHint, reasons: hydrationReasons } = explainHydration({
       notes: idxNotes,
       contradictions: contradictionCount,
       maxDepth,
       ambiguous: Boolean(found.ambiguity),
+      proceduralDetailRequired: proceduralRequired,
+    });
+    const handoff = buildExternalHandoff({
+      notes: idxNotes,
+      hint: hydrationHint,
+      reasons: hydrationReasons,
+      contradictionPairs: found.contradiction_pairs,
+      proceduralDetailRequired: proceduralRequired,
     });
     const tokensSavedVsFull = Math.max(0, fullContext.tokens - index.tokens);
     const violations = [...violationMap.values()];
@@ -407,10 +426,37 @@ export async function runRecall(
       nodes: index.nodes,
       edges: index.edges,
       hydration_hint: hydrationHint,
+      hydration_reasons: hydrationReasons,
+      ...(handoff ? { external_hydration: handoff } : {}),
       estimated_tokens: index.tokens,
       tokens_saved_vs_full: tokensSavedVsFull,
       omitted_notes: index.omitted,
     });
+    // LFC-4 federation (opt-in): fetch only the 1-2 targeted upstream nodes.
+    let upstreamCalls = 0;
+    if (body.external_hydration === "federate" && handoff) {
+      const federable = handoff.targets.filter((t) => t.federable).map((t) => t.note_id);
+      if (federable.length > 0) {
+        try {
+          const fed = await runExternalHydrate(
+            deps,
+            caller,
+            {
+              note_ids: federable,
+              token_budget: body.token_budget,
+              reasons: hydrationReasons,
+              trigger: "recall",
+            },
+            log,
+          );
+          upstreamCalls = fed.upstream_calls;
+          sink.send("external_hydration", fed);
+        } catch (err) {
+          log.error({ err }, "recall federation failed");
+          sink.send("external_hydration", { error: "external_hydrate_unavailable" });
+        }
+      }
+    }
     sink.send("governance_status", {
       phase: "final",
       post_check: outcome,
@@ -443,6 +489,10 @@ export async function runRecall(
       finish_reason: (index.nodes.length === 0 ? "no_context" : "stop") satisfies RecallFinish,
       fidelity,
       hydration_hint: hydrationHint,
+      hydration_reasons: hydrationReasons,
+      procedural_detail_required: proceduralRequired,
+      ...(handoff ? { external_hydration: handoff } : {}),
+      upstream_calls: upstreamCalls,
       estimated_tokens: index.tokens,
       tokens_saved_vs_full: tokensSavedVsFull,
       model: null,
@@ -564,11 +614,24 @@ export async function runRecall(
 
   const maxDepth = found.notes.reduce((m, n) => Math.max(m, n.depth), 0);
   const contradictionCount = Math.max(contradictions.length, found.subgraph_contradictions ?? 0);
-  const hydrationHint = evaluateHydrationHint({
+  const proceduralRequired = evaluateProceduralDetailRequired(
+    queryText,
+    ctxNotes,
+    body.procedural_detail_required,
+  );
+  const { hint: hydrationHint, reasons: hydrationReasons } = explainHydration({
     notes: ctxNotes,
     contradictions: contradictionCount,
     maxDepth,
     ambiguous: Boolean(found.ambiguity),
+    proceduralDetailRequired: proceduralRequired,
+  });
+  const handoff = buildExternalHandoff({
+    notes: ctxNotes,
+    hint: hydrationHint,
+    reasons: hydrationReasons,
+    contradictionPairs: found.contradiction_pairs,
+    proceduralDetailRequired: proceduralRequired,
   });
 
   let escalation: EscalationModel | null = null;
@@ -1128,6 +1191,9 @@ export async function runRecall(
     finish_reason: finish,
     fidelity,
     hydration_hint: hydrationHint,
+    hydration_reasons: hydrationReasons,
+    procedural_detail_required: proceduralRequired,
+    ...(handoff ? { external_hydration: handoff } : {}),
     estimated_tokens: estimatedTokens,
     tokens_saved_vs_full: tokensSavedVsFull,
     model: activeModel,

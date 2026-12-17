@@ -22,6 +22,7 @@ import {
   type MemoryRing,
   maskTier0Text,
   type PackedHydratedNote,
+  type ProjectedCardMeta,
   packHydratedNotes,
   RECALL_ANCHORS,
   RECALL_CANDIDATES,
@@ -183,7 +184,25 @@ interface NoteRow {
   effective_tier: number;
   external_ref_id: string | null;
   source_uri: string | null;
+  lfc?: Record<string, unknown> | null;
 }
+
+/** Narrows `metadata.lfc` (written only by the LFC-3 projection) to what recall uses. */
+function projectedMeta(raw: unknown): ProjectedCardMeta | null {
+  if (!raw || typeof raw !== "object") return null;
+  const m = raw as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" && v.length > 0 ? v : null);
+  return {
+    source_id: str(m.source_id),
+    kind: str(m.kind),
+    node_id: str(m.node_id),
+    procedural: m.procedural === true,
+    lossy: m.lossy === true,
+  };
+}
+
+const NOTE_COLUMNS =
+  "id, tenant_id, content, summary, ring, effective_tier, external_ref_id, source_uri, CASE WHEN artifact_type = 'process_card' THEN metadata->'lfc' END AS lfc";
 
 export interface RecallTrace {
   anchors_identified: number;
@@ -253,6 +272,24 @@ export interface RecallResult {
    * subgraph (catches contradicting anchors that both entered at depth 0).
    */
   subgraph_contradictions?: number;
+  /** The same edges as [source, target] note-id pairs (LFC-4 conflict_note_ids), first 20. */
+  contradiction_pairs?: [string, string][];
+}
+
+async function subgraphContradictionPairs(
+  db: Db,
+  ids: readonly string[],
+): Promise<[string, string][]> {
+  if (ids.length < 2) return [];
+  const { rows } = await db.query<{ s: string; t: string }>(
+    `SELECT source_note_id AS s, target_note_id AS t FROM memory_edges
+      WHERE relation_type = 'contradicts'
+        AND source_note_id = ANY($1::uuid[])
+        AND target_note_id = ANY($1::uuid[])
+      ORDER BY source_note_id, target_note_id`,
+    [ids],
+  );
+  return rows.map((r) => [String(r.s), String(r.t)]);
 }
 
 export interface RecallParams {
@@ -410,6 +447,7 @@ function hydrateNotes(
       system: n.tenant_id === SYSTEM_TENANT_ID,
       external_ref_id: n.external_ref_id,
       source_uri: n.source_uri,
+      lfc: projectedMeta(n.lfc),
     });
   }
   notes.sort((a, b) => {
@@ -471,22 +509,13 @@ export async function recall(
     );
     const ids = walked.map((w) => w.note_id);
     const { rows } = await db.query<NoteRow>(
-      `SELECT id, tenant_id, content, summary, ring, effective_tier, external_ref_id, source_uri
+      `SELECT ${NOTE_COLUMNS}
          FROM atomic_notes WHERE id = ANY($1::uuid[])`,
       [ids],
     );
     const rules = await loadGateRules(db, ids);
-    let subgraphContradictions = 0;
-    if (ids.length >= 2) {
-      const cRes = await db.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM memory_edges
-          WHERE relation_type = 'contradicts'
-            AND source_note_id = ANY($1::uuid[])
-            AND target_note_id = ANY($1::uuid[])`,
-        [ids],
-      );
-      subgraphContradictions = Number(cRes.rows[0]?.n ?? 0);
-    }
+    const contradictionPairs = await subgraphContradictionPairs(db, ids);
+    const subgraphContradictions = contradictionPairs.length;
     const execMs = performance.now() - t1;
     const anchorScore = new Map(anchors.map((a) => [a.id, a.rrf_score]));
     const top = anchors[0]?.rrf_score || 1;
@@ -503,7 +532,12 @@ export async function recall(
         semantic: vector ? "ok" : "unavailable",
       },
       ...(ambiguity ? { ambiguity } : {}),
-      ...(subgraphContradictions > 0 ? { subgraph_contradictions: subgraphContradictions } : {}),
+      ...(subgraphContradictions > 0
+        ? {
+            subgraph_contradictions: subgraphContradictions,
+            contradiction_pairs: contradictionPairs.slice(0, 20),
+          }
+        : {}),
     };
   });
 }
@@ -642,22 +676,13 @@ export async function resumeRecall(
       }));
       const ids = walked.map((w) => w.note_id);
       const { rows: noteRows } = await db.query<NoteRow>(
-        `SELECT id, tenant_id, content, summary, ring, effective_tier, external_ref_id, source_uri
+        `SELECT ${NOTE_COLUMNS}
            FROM atomic_notes WHERE id = ANY($1::uuid[])`,
         [ids],
       );
       const rules = await loadGateRules(db, ids);
-      let subgraphContradictions = 0;
-      if (ids.length >= 2) {
-        const cRes = await db.query<{ n: number }>(
-          `SELECT count(*)::int AS n FROM memory_edges
-            WHERE relation_type = 'contradicts'
-              AND source_note_id = ANY($1::uuid[])
-              AND target_note_id = ANY($1::uuid[])`,
-          [ids],
-        );
-        subgraphContradictions = Number(cRes.rows[0]?.n ?? 0);
-      }
+      const contradictionPairs = await subgraphContradictionPairs(db, ids);
+      const subgraphContradictions = contradictionPairs.length;
       const execMs = performance.now() - t1;
       const hubAnchor: Anchor = {
         id: session.hub_note_id,
@@ -684,7 +709,10 @@ export async function resumeRecall(
             semantic: "ok",
           },
           ...(subgraphContradictions > 0
-            ? { subgraph_contradictions: subgraphContradictions }
+            ? {
+                subgraph_contradictions: subgraphContradictions,
+                contradiction_pairs: contradictionPairs.slice(0, 20),
+              }
             : {}),
         },
       };

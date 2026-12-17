@@ -326,7 +326,9 @@ test("evaluateHydrationHint returns deterministic hints across core, local, and 
       ambiguous: false,
       proceduralDetailRequired: true,
     }),
-    "hydrate_external_source",
+    // LFC-4: procedural detail routes upstream only when a procedural projected
+    // card is in context; over local notes there is nothing upstream to fetch.
+    "sufficient_at_index",
   );
   assert.equal(
     evaluateHydrationHint({

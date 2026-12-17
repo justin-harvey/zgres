@@ -18,12 +18,14 @@ import {
   AuditListQuery,
   AuditResolveRequest,
   type Caller,
+  HydrateExternalRequest,
   HydrateRequest,
   IngestRequest,
   NeighborhoodQuery,
   type RecallDeps,
   RecallRequest,
   RecallUnavailable,
+  runExternalHydrate,
   runHydrate,
   runRecall,
   SleepTriggerRequest,
@@ -137,7 +139,10 @@ export function createMemoryServer(
         "hydration_hint), 'summary' (compact summary synthesis), or 'full' (default). finish_reason no_context " +
         "means memory does not cover the question. With interactive=true, an ambiguous hub pauses with " +
         "finish_reason awaiting_clarification and a qualifying_question; call again with route_session_id and " +
-        "selected_branch_id to resume along the chosen branch.",
+        "selected_branch_id to resume along the chosen branch. When hydration_hint is hydrate_external_source " +
+        "the result carries external_hydration: 1-2 targeted upstream pointers (external_ref_ids, source_uris, " +
+        "conflict_note_ids) to fetch from your own upstream server; procedural_detail_required=true says you " +
+        "will execute a procedure. external_hydration='federate' (index only) has zettel-gres fetch them.",
       inputSchema: RecallRequest,
       annotations: {
         readOnlyHint: false,
@@ -212,6 +217,33 @@ export function createMemoryServer(
         return ok(await runHydrate(deps, caller, input, log));
       } catch (err) {
         return failFrom(err, "hydrate_unavailable", log, "mcp hydrate failed");
+      }
+    },
+  );
+
+  server.registerTool(
+    "tool_memory_hydrate_external",
+    {
+      title: "Hydrate upstream nodes (federation proxy)",
+      description:
+        "Fetch the full high-fidelity upstream node behind 1-2 projected process cards (note_ids from an index " +
+        "recall's external_hydration.targets with federable=true) through the upstream MCP server configured on " +
+        "the card's projection source. Requires federation enabled by a workspace admin, the endpoint host on " +
+        "the server allow-list and recorded egress consent; the text is Tier 0 masked, never stored, and every " +
+        "call is written to the audit chain. Prefer fetching pointers yourself when you have the upstream server.",
+      inputSchema: HydrateExternalRequest,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
+    },
+    async (input) => {
+      try {
+        return ok(await runExternalHydrate(deps, caller, { ...input, trigger: "explicit" }, log));
+      } catch (err) {
+        return failFrom(err, "external_hydrate_unavailable", log, "mcp external hydrate failed");
       }
     },
   );

@@ -234,6 +234,9 @@ importers:
 
   packages/api:
     dependencies:
+      '@modelcontextprotocol/client':
+        specifier: 2.5.0
+        version: 2.5.0
       '@zgres/core':
         specifier: workspace:*
         version: link:../core

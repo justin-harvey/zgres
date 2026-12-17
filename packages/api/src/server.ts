@@ -6,6 +6,7 @@
  */
 import type { ServerResponse } from "node:http";
 import {
+  MAX_EXTERNAL_TARGETS,
   MAX_FORKS,
   MAX_HOPS,
   MEMORY_RINGS,
@@ -49,6 +50,7 @@ import { type Caller, extractBearerToken, hasWorkspaceAdminRole } from "./auth.t
 import { registerAuthRoutes } from "./auth-routes.ts";
 import { registerConnectionRoutes } from "./connection-routes.ts";
 import { registerDashboardRoutes } from "./dashboard-routes.ts";
+import { runExternalHydrate } from "./external-hydration.ts";
 import { registerImportRoutes } from "./import-routes.ts";
 import { registerInterviewRoutes } from "./interview-routes.ts";
 import type { JwtUser, SupabaseJwtVerifier } from "./jwt.ts";
@@ -58,6 +60,7 @@ import { registerSettingsRoutes } from "./settings-routes.ts";
 import { registerSmeRoutes, type SmeRouteOptions } from "./sme-routes.ts";
 
 export * from "./auth.ts";
+export * from "./external-hydration.ts";
 export * from "./jwt.ts";
 export * from "./recall-run.ts";
 
@@ -113,10 +116,20 @@ export const RecallRequest = z
     interactive: z.boolean().optional(),
     route_session_id: z.string().regex(UUID_RE, "route_session_id must be a UUID").optional(),
     selected_branch_id: z.string().regex(UUID_RE, "selected_branch_id must be a UUID").optional(),
+    // LFC-4: the caller says it will execute a procedure (else inferred from the query).
+    procedural_detail_required: z.boolean().optional(),
+    // LFC-4: "pointer" (default) returns upstream pointers; "federate" (index
+    // fidelity only) also fetches the 1-2 targeted upstream nodes through the
+    // governed federation proxy.
+    external_hydration: z.enum(["pointer", "federate"]).optional(),
   })
   .refine(
     (r) => Boolean(r.route_session_id) === Boolean(r.selected_branch_id),
     "route_session_id and selected_branch_id must be provided together",
+  )
+  .refine(
+    (r) => r.external_hydration !== "federate" || r.fidelity === "index",
+    'external_hydration "federate" requires fidelity "index"',
   );
 export type RecallRequest = z.infer<typeof RecallRequest>;
 
@@ -131,6 +144,17 @@ export const HydrateRequest = z.strictObject({
   token_budget: bounded(TOKEN_BUDGET),
 });
 export type HydrateRequest = z.infer<typeof HydrateRequest>;
+
+/** LFC-4 federation proxy: 1 to MAX_EXTERNAL_TARGETS projected cards per call. */
+export const HydrateExternalRequest = z.strictObject({
+  note_ids: z
+    .array(z.string().regex(UUID_RE, "note_ids must contain UUIDs"))
+    .min(1)
+    .max(MAX_EXTERNAL_TARGETS)
+    .transform((ids) => [...new Set(ids.map((id) => id.toLowerCase()))]),
+  token_budget: bounded(TOKEN_BUDGET),
+});
+export type HydrateExternalRequest = z.infer<typeof HydrateExternalRequest>;
 
 export const NeighborhoodQuery = z.strictObject({
   depth: z.coerce.number().int().min(1).max(NEIGHBORHOOD_MAX_DEPTH).default(1),
@@ -198,6 +222,12 @@ export interface ServerDeps {
   backfillHook?: (promise: Promise<unknown>) => void;
   /** Optional backfill source factory override for CC-5 platform connections (tests). */
   backfillSourceFactory?: BackfillSourceFactory;
+  /** Hosts the LFC-4 federation proxy may call (ZG_FEDERATION_ALLOWED_HOSTS; empty = off). */
+  federationAllowedHosts?: readonly string[];
+  /** Optional fetch for upstream MCP calls (tests). */
+  federationFetch?: typeof fetch;
+  /** Observes every upstream MCP call the federation proxy makes (tests, metrics). */
+  federationCallHook?: (call: { url: string; tool: string; node_id: string }) => void;
   /** Upper bound on generated answer tokens. */
   maxAnswerTokens?: number;
   /** Maps the Authorization header to a caller, or null for 401. */
@@ -368,6 +398,29 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
     } catch (err) {
       req.log.error({ err }, "hydrate failed");
       return reply.code(503).send({ error: "hydrate_unavailable" });
+    }
+  });
+
+  app.post("/v1/memories/hydrate-external", async (req, reply) => {
+    const resolved = await resolveCaller(deps, req);
+    if (!resolved.ok)
+      return reply.code(resolved.status).send({
+        error: resolved.error,
+        ...(resolved.message ? { message: resolved.message } : {}),
+      });
+    const { caller } = resolved;
+    const parsed = HydrateExternalRequest.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send(invalid(parsed.error));
+    try {
+      return await runExternalHydrate(
+        deps,
+        caller,
+        { ...parsed.data, trigger: "explicit" },
+        req.log,
+      );
+    } catch (err) {
+      req.log.error({ err }, "external hydrate failed");
+      return reply.code(503).send({ error: "external_hydrate_unavailable" });
     }
   });
 
