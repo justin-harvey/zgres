@@ -219,6 +219,12 @@ export class RouteSessionError extends Error {
   }
 }
 
+export interface RecallAmbiguity {
+  hub_note_id: string;
+  confidence_delta: number;
+  margin: number;
+}
+
 export interface RecallResult {
   anchors: Anchor[];
   /** Output-scope rules active for this recall (ADR-0001 D16). */
@@ -228,6 +234,17 @@ export interface RecallResult {
   trace: RecallTrace;
   /** Present when interactive=true paused at an ambiguous hub (M7, ADR D24). */
   qualifying_question?: QualifyingQuestion;
+  /**
+   * Present when a non-interactive recall detected an ambiguous anchor hub
+   * (top1 - top2 < branch_ambiguity_margin) for cascade trigger evaluation
+   * (ADR-0004 ESC-1).
+   */
+  ambiguity?: RecallAmbiguity;
+  /**
+   * Count of `contradicts` edges connecting any two notes in the retrieved
+   * subgraph (catches contradicting anchors that both entered at depth 0).
+   */
+  subgraph_contradictions?: number;
 }
 
 export interface RecallParams {
@@ -236,6 +253,8 @@ export interface RecallParams {
   maxForks?: number;
   anchors?: number;
   interactive?: boolean;
+  /** When true on a non-interactive recall, detect hub ambiguity without pausing. */
+  checkAmbiguity?: boolean;
 }
 
 interface OutgoingBranchRow {
@@ -264,12 +283,20 @@ async function loadRoutingConfig(db: Db): Promise<{ margin: number; ttlMinutes: 
   return { margin, ttlMinutes };
 }
 
-async function checkAmbiguousHub(
+interface AmbiguousHubMatch {
+  hub_note_id: string;
+  prompt: string | null;
+  branches: CandidateBranch[];
+  confidence_delta: number;
+  margin: number;
+  ttlMinutes: number;
+}
+
+async function findAmbiguousHub(
   db: Db,
-  query: string,
   anchors: readonly Anchor[],
   maxForks: number | undefined,
-): Promise<QualifyingQuestion | null> {
+): Promise<AmbiguousHubMatch | null> {
   if (anchors.length === 0) return null;
   const { margin, ttlMinutes } = await loadRoutingConfig(db);
   if (margin <= 0) return null;
@@ -314,24 +341,39 @@ async function checkAmbiguousHub(
     if (!entry) continue;
     const delta = detectBranchAmbiguity(entry.branches, margin);
     if (delta === null) continue;
-    const question = buildQualifyingQuestion(entry.prompt, entry.branches);
-    const ins = await db.query<{ session_id: string; expires_at: string }>(
-      `INSERT INTO route_sessions (query_text, hub_note_id, candidate_branches, expires_at)
-       VALUES ($1, $2, $3::jsonb, clock_timestamp() + make_interval(mins => $4))
-       RETURNING session_id, expires_at`,
-      [query, a.id, JSON.stringify(entry.branches), ttlMinutes],
-    );
-    const saved = ins.rows[0] as { session_id: string; expires_at: string };
     return {
-      route_session_id: saved.session_id,
       hub_note_id: a.id,
-      question,
-      candidate_branches: entry.branches,
+      prompt: entry.prompt,
+      branches: entry.branches,
       confidence_delta: delta,
-      expires_at: new Date(saved.expires_at).toISOString(),
+      margin,
+      ttlMinutes,
     };
   }
   return null;
+}
+
+async function createRouteSession(
+  db: Db,
+  query: string,
+  match: AmbiguousHubMatch,
+): Promise<QualifyingQuestion> {
+  const question = buildQualifyingQuestion(match.prompt, match.branches);
+  const ins = await db.query<{ session_id: string; expires_at: string }>(
+    `INSERT INTO route_sessions (query_text, hub_note_id, candidate_branches, expires_at)
+     VALUES ($1, $2, $3::jsonb, clock_timestamp() + make_interval(mins => $4))
+     RETURNING session_id, expires_at`,
+    [query, match.hub_note_id, JSON.stringify(match.branches), match.ttlMinutes],
+  );
+  const saved = ins.rows[0] as { session_id: string; expires_at: string };
+  return {
+    route_session_id: saved.session_id,
+    hub_note_id: match.hub_note_id,
+    question,
+    candidate_branches: match.branches,
+    confidence_delta: match.confidence_delta,
+    expires_at: new Date(saved.expires_at).toISOString(),
+  };
 }
 
 function hydrateNotes(
@@ -384,22 +426,31 @@ export async function recall(
   return deps.tx(ctx, async (db) => {
     const t1 = performance.now();
     const anchors = await hybridSearch(db, vector, params.query, { anchors: params.anchors });
-    if (params.interactive) {
-      const paused = await checkAmbiguousHub(db, params.query, anchors, params.maxForks);
-      if (paused) {
-        const execMs = performance.now() - t1;
-        return {
-          anchors,
-          rules: [],
-          notes: [],
-          trace: {
-            anchors_identified: anchors.length,
-            traversed_nodes: 0,
-            execution_ms: Math.round(execMs * 10) / 10,
-            embed_ms: Math.round(embedMs * 10) / 10,
-            semantic: vector ? "ok" : "unavailable",
-          },
-          qualifying_question: paused,
+    let ambiguity: RecallAmbiguity | undefined;
+    if (params.interactive || params.checkAmbiguity) {
+      const match = await findAmbiguousHub(db, anchors, params.maxForks);
+      if (match) {
+        if (params.interactive) {
+          const paused = await createRouteSession(db, params.query, match);
+          const execMs = performance.now() - t1;
+          return {
+            anchors,
+            rules: [],
+            notes: [],
+            trace: {
+              anchors_identified: anchors.length,
+              traversed_nodes: 0,
+              execution_ms: Math.round(execMs * 10) / 10,
+              embed_ms: Math.round(embedMs * 10) / 10,
+              semantic: vector ? "ok" : "unavailable",
+            },
+            qualifying_question: paused,
+          };
+        }
+        ambiguity = {
+          hub_note_id: match.hub_note_id,
+          confidence_delta: match.confidence_delta,
+          margin: match.margin,
         };
       }
     }
@@ -414,6 +465,17 @@ export async function recall(
       [ids],
     );
     const rules = await loadGateRules(db, ids);
+    let subgraphContradictions = 0;
+    if (params.checkAmbiguity && ids.length >= 2) {
+      const cRes = await db.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM memory_edges
+          WHERE relation_type = 'contradicts'
+            AND source_note_id = ANY($1::uuid[])
+            AND target_note_id = ANY($1::uuid[])`,
+        [ids],
+      );
+      subgraphContradictions = Number(cRes.rows[0]?.n ?? 0);
+    }
     const execMs = performance.now() - t1;
     const anchorScore = new Map(anchors.map((a) => [a.id, a.rrf_score]));
     const top = anchors[0]?.rrf_score || 1;
@@ -429,6 +491,8 @@ export async function recall(
         embed_ms: Math.round(embedMs * 10) / 10,
         semantic: vector ? "ok" : "unavailable",
       },
+      ...(ambiguity ? { ambiguity } : {}),
+      ...(subgraphContradictions > 0 ? { subgraph_contradictions: subgraphContradictions } : {}),
     };
   });
 }

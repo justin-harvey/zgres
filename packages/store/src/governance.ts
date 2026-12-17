@@ -70,9 +70,16 @@ export interface RecallAudit {
   context_note_ids: string[];
 }
 
+export interface RecallSystemEvent {
+  event_type: string;
+  severity?: "debug" | "info" | "warn" | "error" | "critical";
+  payload: Record<string, unknown>;
+}
+
 /**
  * One transaction at the end of a recall: finalise the touch row, queue
- * friction flags, and write the audit row when the gate found anything.
+ * friction flags, record operational system events (e.g. cascade escalation),
+ * and write the audit row when the gate found anything.
  * Returns the audit id, or null when nothing needed auditing.
  */
 export async function finishRecall(
@@ -81,52 +88,63 @@ export async function finishRecall(
   w: {
     touch?: { id: string; payload: TouchPayload };
     friction: FrictionFlag[];
+    events?: RecallSystemEvent[];
     audit?: RecallAudit;
   },
 ): Promise<string | null> {
-  // Without an audit row this is touch telemetry only: commit asynchronously.
-  return tx({ ...ctx, asyncCommit: !w.audit && w.friction.length === 0 }, async (db) => {
-    if (w.touch)
-      await db.query(
-        "UPDATE reconsolidation_queue SET payload = $2 WHERE id = $1 AND NOT processed",
-        [w.touch.id, JSON.stringify(w.touch.payload)],
-      );
-    for (const f of w.friction)
-      await db.query(
-        `INSERT INTO reconsolidation_queue (event_type, note_id, related_note_id, payload)
-         VALUES ('friction_flag', $1, $2, $3)`,
-        [f.note_id, f.related_note_id ?? null, JSON.stringify(f.payload)],
-      );
-    if (!w.audit) return null;
-    const a = w.audit;
-    const veto = a.violations.some((v) => v.severity === "veto");
-    const { rows } = await db.query<{ id: string }>(
-      `INSERT INTO governance_audit_log (action, target_table, target_id, new_state, reason, requires_review)
+  const events = w.events ?? [];
+  // Without an audit row this is telemetry only: commit asynchronously.
+  return tx(
+    { ...ctx, asyncCommit: !w.audit && w.friction.length === 0 && events.length === 0 },
+    async (db) => {
+      if (w.touch)
+        await db.query(
+          "UPDATE reconsolidation_queue SET payload = $2 WHERE id = $1 AND NOT processed",
+          [w.touch.id, JSON.stringify(w.touch.payload)],
+        );
+      for (const f of w.friction)
+        await db.query(
+          `INSERT INTO reconsolidation_queue (event_type, note_id, related_note_id, payload)
+           VALUES ('friction_flag', $1, $2, $3)`,
+          [f.note_id, f.related_note_id ?? null, JSON.stringify(f.payload)],
+        );
+      for (const e of events)
+        await db.query(
+          `INSERT INTO system_event_log (event_type, severity, payload)
+           VALUES ($1, $2, $3)`,
+          [e.event_type, e.severity ?? "info", JSON.stringify(e.payload)],
+        );
+      if (!w.audit) return null;
+      const a = w.audit;
+      const veto = a.violations.some((v) => v.severity === "veto");
+      const { rows } = await db.query<{ id: string }>(
+        `INSERT INTO governance_audit_log (action, target_table, target_id, new_state, reason, requires_review)
        VALUES ($1, 'recall', $2, $3, $4, $5) RETURNING id`,
-      [
-        `post_check:${a.outcome}`,
-        a.recall_id,
-        JSON.stringify({
-          outcome: a.outcome,
-          model: a.model,
-          context_note_ids: a.context_note_ids,
-          violations: a.violations.map(({ rule, tier, check_type, severity, action, count }) => ({
-            rule,
-            tier,
-            check_type,
-            severity,
-            action,
-            count,
-          })),
-        }),
-        a.violations
-          .map((v) => `${v.rule} ${v.action}${v.count > 1 ? ` x${v.count}` : ""}: ${v.details}`)
-          .join("; "),
-        veto,
-      ],
-    );
-    return String(rows[0]?.id);
-  });
+        [
+          `post_check:${a.outcome}`,
+          a.recall_id,
+          JSON.stringify({
+            outcome: a.outcome,
+            model: a.model,
+            context_note_ids: a.context_note_ids,
+            violations: a.violations.map(({ rule, tier, check_type, severity, action, count }) => ({
+              rule,
+              tier,
+              check_type,
+              severity,
+              action,
+              count,
+            })),
+          }),
+          a.violations
+            .map((v) => `${v.rule} ${v.action}${v.count > 1 ? ` x${v.count}` : ""}: ${v.details}`)
+            .join("; "),
+          veto,
+        ],
+      );
+      return String(rows[0]?.id);
+    },
+  );
 }
 
 /** Open touch rows older than this are treated as abandoned (no citation data). */

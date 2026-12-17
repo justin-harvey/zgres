@@ -3,7 +3,7 @@
  * ZG_CHAT_URL (unset = deterministic stubs), ZG_CHAT_MAX_TOKENS (default 512),
  * ZG_DB_ROLE (optional SET LOCAL ROLE), HOST, PORT.
  */
-import { chatFromEnv, embedderFromEnv } from "@zgres/llm";
+import { chatFromEnv, embedderFromEnv, escalationFromEnv } from "@zgres/llm";
 import { poolTx } from "@zgres/store";
 import pg from "pg";
 import { bearerAuth, buildServer, parseApiKeys } from "./server.ts";
@@ -17,12 +17,21 @@ if (keys.size === 0)
 const pool = new pg.Pool({ connectionString: url, max: 10 });
 const embedder = embedderFromEnv();
 const chat = chatFromEnv();
+const escalation = escalationFromEnv();
 const maxAnswerTokens = process.env.ZG_CHAT_MAX_TOKENS
   ? Number(process.env.ZG_CHAT_MAX_TOKENS)
   : 512;
 const dbRole = process.env.ZG_DB_ROLE || undefined;
 const app = buildServer(
-  { tx: poolTx(pool), embedder, chat, maxAnswerTokens, authenticate: bearerAuth(keys), dbRole },
+  {
+    tx: poolTx(pool),
+    embedder,
+    chat,
+    escalation,
+    maxAnswerTokens,
+    authenticate: bearerAuth(keys),
+    dbRole,
+  },
   { logger: { level: process.env.LOG_LEVEL ?? "info" } },
 );
 

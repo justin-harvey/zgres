@@ -12,7 +12,7 @@ import {
   type SemanticVerifier,
   TOKEN_BUDGET,
 } from "@zgres/core";
-import { type ChatModel, type Embedder, StubChat } from "@zgres/llm";
+import { type ChatModel, type Embedder, type EscalationModel, StubChat } from "@zgres/llm";
 import {
   AuditResolveError,
   DEFAULT_SLEEP_JOBS,
@@ -133,6 +133,10 @@ export interface ServerDeps {
   embedder: Embedder;
   /** Synthesis model for recall; defaults to the deterministic stub. */
   chat?: ChatModel;
+  /** Optional escalation model for the two-tier online cascade (ADR-0004 ESC-1). */
+  escalation?: EscalationModel | null;
+  /** Per-call timeout for escalation before falling back to `chat` (default 15 000 ms). */
+  escalationTimeoutMs?: number;
   /** Upper bound on generated answer tokens. */
   maxAnswerTokens?: number;
   /** Maps the Authorization header to a caller, or null for 401. */

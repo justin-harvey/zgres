@@ -23,7 +23,7 @@ import {
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { bearerAuth, type Caller, parseApiKeys } from "@zgres/api";
-import { chatFromEnv, embedderFromEnv } from "@zgres/llm";
+import { chatFromEnv, embedderFromEnv, escalationFromEnv } from "@zgres/llm";
 import { poolTx } from "@zgres/store";
 import pg from "pg";
 import { createMemoryServer, createSleepAgentServer, type McpDeps } from "./server.ts";
@@ -57,6 +57,7 @@ if (profile === "sleep-agent") {
     tx: poolTx(pool),
     embedder: embedderFromEnv(),
     chat: chatFromEnv(),
+    escalation: escalationFromEnv(),
     maxAnswerTokens: process.env.ZG_CHAT_MAX_TOKENS ? Number(process.env.ZG_CHAT_MAX_TOKENS) : 512,
     dbRole: process.env.ZG_DB_ROLE || undefined,
   };

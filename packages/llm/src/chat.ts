@@ -132,8 +132,8 @@ export class LlamaCppChat implements ChatModel {
             const line = buf.slice(0, nl).replace(/\r$/, "");
             buf = buf.slice(nl + 1);
             nl = buf.indexOf("\n");
-            const piece = parseSseLine(line);
-            if (piece === DONE) return;
+            const piece = parseOpenAiSseLine(line);
+            if (piece === SSE_DONE) return;
             if (piece) yield piece;
           }
         }
@@ -141,8 +141,8 @@ export class LlamaCppChat implements ChatModel {
         if (opts.signal?.aborted) return;
         throw new ChatError(`chat stream failed: ${reasonOf(ctrl, err)}`);
       }
-      const tail = parseSseLine(buf.trim());
-      if (tail && tail !== DONE) yield tail;
+      const tail = parseOpenAiSseLine(buf.trim());
+      if (tail && tail !== SSE_DONE) yield tail;
     } finally {
       clearTimeout(timer);
       opts.signal?.removeEventListener("abort", onAbort);
@@ -151,18 +151,18 @@ export class LlamaCppChat implements ChatModel {
   }
 }
 
-const DONE = Symbol("done");
+export const SSE_DONE = Symbol("done");
 
 function reasonOf(ctrl: AbortController, err: unknown): string {
   const r = ctrl.signal.aborted ? ctrl.signal.reason : err;
   return r instanceof Error ? r.message : String(r);
 }
 
-/** One SSE line from an OpenAI-style stream: answer text, DONE, or null. */
-function parseSseLine(line: string): string | typeof DONE | null {
+/** One SSE line from an OpenAI-style stream: answer text, SSE_DONE, or null. */
+export function parseOpenAiSseLine(line: string): string | typeof SSE_DONE | null {
   if (!line.startsWith("data:")) return null;
   const data = line.slice(5).trim();
-  if (data === "[DONE]") return DONE;
+  if (data === "[DONE]") return SSE_DONE;
   let json: unknown;
   try {
     json = JSON.parse(data);
