@@ -3,7 +3,7 @@
 Living list of open items. Milestone scope lives in `BUILD-PLAN.md`; this file tracks open engineering work across milestones.
 
 ## ▶ NEXT SESSION PICKUP
-- **Updated:** 2026-12-16 · **Branch:** `main` (merged `cc-2-setup-wizard` via `013170c`) · **Working tree:** clean, ahead of `origin/main` by 3 commits (run `git push origin main` with your GitHub credentials).
+- **Updated:** 2026-12-16 · **Branch:** `main` (merged `cc-2-setup-wizard` + `origin/main` UX-14..19) · **Working tree:** clean, pushed to `origin/main`.
 - **Verified gates (2026-12-16):** `pnpm typecheck` (0 errors), `pnpm test` (123/123 unit), `db/tests/cc2_setup_escalation.test.ts` (2/2), `pnpm test:db` (127/128; `governance.test.ts:183` only saw 28 pre-existing committed touch rows in dev `zettel_gres`). Local `zettel_gres` DB is migrated through `0025_cc2_setup_secrets_escalation.sql`.
 - **Landed this session:**
   - `ce68d43` / `013170c`: **CC-2 + ADR-0004 ESC-2..5** — migration `0025_cc2_setup_secrets_escalation.sql`, AES-256-GCM envelope-encrypted `tenant_secrets`, `tenant_escalation_policy` (two-way `ERR-CROSS-FAMILY` + `ERR-EGRESS-CONSENT`), `AnthropicEscalation` + host allow-list + canary test in `packages/llm`, per-tenant cascade + background shadow mode + caps in `packages/api/src/recall-run.ts`, `/api/v1/settings/*` + `/api/v1/secrets/*` + `/v1/admin/tenants/:id/escalation*`, `zg escalation` CLI, and Control Center 5-step Setup Wizard + `#settings` view.
