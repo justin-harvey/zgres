@@ -51,6 +51,7 @@ export interface ProposedNoteRecord {
   id: string;
   tenant_id: string;
   import_job_id: string | null;
+  interview_session_id: string | null;
   source_kind: ImportSourceKind;
   source_name: string;
   source_section: string | null;
@@ -66,6 +67,7 @@ export interface ProposedNoteRecord {
   matched_note_id: string | null;
   matched_similarity: number | null;
   status: ProposalStatus;
+  suggest_lock_as_rule: boolean;
   lock_as_rule: boolean;
   published_note_id: string | null;
   reviewed_by: string | null;
@@ -162,6 +164,9 @@ function mapProposedRow(row: Record<string, unknown>): ProposedNoteRecord {
       ? (row.suggested_edges as SuggestedEdge[])
       : [],
     proposed_tags: Array.isArray(row.proposed_tags) ? (row.proposed_tags as string[]) : [],
+    interview_session_id:
+      typeof row.interview_session_id === "string" ? row.interview_session_id : null,
+    suggest_lock_as_rule: Boolean(row.suggest_lock_as_rule),
   };
 }
 
@@ -202,6 +207,7 @@ export async function listProposedNotes(
   opts: {
     status?: ProposalStatus | "all";
     importJobId?: string;
+    interviewSessionId?: string;
     sourceKind?: ImportSourceKind;
     limit?: number;
   } = {},
@@ -216,6 +222,10 @@ export async function listProposedNotes(
   if (opts.importJobId) {
     params.push(opts.importJobId);
     clauses.push(`import_job_id = $${params.length}::uuid`);
+  }
+  if (opts.interviewSessionId) {
+    params.push(opts.interviewSessionId);
+    clauses.push(`interview_session_id = $${params.length}::uuid`);
   }
   if (opts.sourceKind) {
     params.push(opts.sourceKind);

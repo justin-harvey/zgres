@@ -14,6 +14,7 @@ const ROUTES = {
   kpis: "metrics",
   channels: "simulator",
   setup: "setup",
+  interview: "interview",
   account: "account",
   settings: "settings",
 };
@@ -36,7 +37,13 @@ const state = {
   simFeed: [],
   reviewer: sessionStorage.getItem("zg_reviewer") || "",
   wizStep: 1,
+  wizPopTab: "documents",
   wizAdded: [],
+  interviewGaps: null,
+  interviewSessions: [],
+  interviewSession: null,
+  interviewMessages: [],
+  interviewProposals: [],
   profile: null,
   secrets: [],
   secretsEncConfigured: false,
@@ -1220,11 +1227,15 @@ async function loadReviewProposals(status = "pending") {
   }
 }
 
-function renderProposalsTable() {
-  const el = $("prop-table");
+function renderProposalRows(el, proposals, emptyMsg) {
   if (!el) return;
-  const rows = (state.proposals || []).map((p) => {
+  const rows = (proposals || []).map((p) => {
     const pending = p.status === "pending";
+    const sourcePill = `<span class="pill">${esc(p.source_kind || "document")}</span>`;
+    const ruleHint =
+      pending && p.suggest_lock_as_rule
+        ? `<span class="pill ok" title="Interview agent flagged this as a policy or rule candidate">rule candidate</span>`
+        : "";
     const dedupeBadge =
       p.dedupe_status === "update_existing"
         ? `<span class="pill warn">updates existing</span>`
@@ -1235,16 +1246,17 @@ function renderProposalsTable() {
     const actions = pending
       ? `<div class="toolbar">
            <button class="btn pri sm" type="button" data-prop-act="approve" data-prop-id="${esc(p.id)}"${ro()}>Approve</button>
+           <button class="btn sm" type="button" data-prop-act="approve-lock" data-prop-id="${esc(p.id)}"${ro()}>Approve &amp; lock as rule</button>
            <button class="btn sm" type="button" data-prop-act="edit" data-prop-id="${esc(p.id)}"${ro()}>Save edit &amp; approve</button>
            ${p.matched_note_id ? `<button class="btn sm" type="button" data-prop-act="merge" data-prop-id="${esc(p.id)}" data-merge-target="${esc(p.matched_note_id)}"${ro()}>Merge</button>` : ""}
            <button class="btn sm ghost" type="button" data-prop-act="reject" data-prop-id="${esc(p.id)}"${ro()}>Reject</button>
          </div>
-         <label class="inline small muted" style="margin-top:4px"><input type="checkbox" class="prop-lock"${ro()} /> Lock as Tier 1 rule</label>`
-      : `<span class="pill">${esc(p.status.replace(/_/g, " "))}</span>${p.published_note_id ? ` ${citeBtn(p.published_note_id, "view note")}` : ""}`;
+         <label class="inline small muted" style="margin-top:4px"><input type="checkbox" class="prop-lock"${p.suggest_lock_as_rule ? " checked" : ""}${ro()} /> Lock as Tier 1 rule (for edit/merge)</label>`
+      : `<span class="pill">${esc(p.status.replace(/_/g, " "))}</span>${p.lock_as_rule ? ' <span class="pill ok">locked rule</span>' : ""}${p.published_note_id ? ` ${citeBtn(p.published_note_id, "view note")}` : ""}`;
     return `<tr data-prop="${esc(p.id)}">
       <td>${pending ? `<input type="checkbox" class="prop-sel" value="${esc(p.id)}" aria-label="Select proposal" />` : ""}</td>
       <td>
-        <div><strong>${esc(p.title || p.summary)}</strong> ${dedupeBadge}</div>
+        <div><strong>${esc(p.title || p.summary)}</strong> ${sourcePill} ${dedupeBadge} ${ruleHint}</div>
         ${pending ? `<textarea class="prop-edit" rows="3">${esc(p.content)}</textarea><input class="prop-tags" type="text" value="${esc(tagsStr)}" placeholder="comma-separated tags" style="width:100%;margin-top:4px;font-size:12px" />` : `<p class="small">${esc(p.content)}</p><div class="muted small">${esc(tagsStr)}</div>`}
       </td>
       <td>
@@ -1254,11 +1266,14 @@ function renderProposalsTable() {
       <td>${actions}</td>
     </tr>`;
   });
-  table(
-    el,
-    ["", "Proposed note", "Source & excerpt", "Decision"],
-    rows,
-    "No imported proposals matching this status. Upload a document in Setup step 4 to extract proposals.",
+  table(el, ["", "Proposed note", "Source & excerpt", "Decision"], rows, emptyMsg);
+}
+
+function renderProposalsTable() {
+  renderProposalRows(
+    $("prop-table"),
+    state.proposals,
+    "No proposals matching this status. Upload a document in Setup step 4 or start an Interview to create proposals.",
   );
 }
 
@@ -1273,14 +1288,21 @@ async function decideOneProposal(id, action, tr, mergeTarget) {
         .map((t) => t.trim())
         .filter(Boolean)
     : undefined;
+  const isApproveLock = action === "approve-lock";
+  const apiAction = isApproveLock ? "approve" : action;
+  const lockAsRule = isApproveLock
+    ? true
+    : apiAction === "reject"
+      ? false
+      : Boolean(lockEl?.checked);
   try {
     const body = {
-      action,
-      ...(action === "edit" || action === "merge"
+      action: apiAction,
+      ...(apiAction === "edit" || apiAction === "merge"
         ? { content: contentEl?.value?.trim() || undefined, tags }
         : {}),
-      ...(action === "merge" && mergeTarget ? { merge_target_note_id: mergeTarget } : {}),
-      lock_as_rule: Boolean(lockEl?.checked),
+      ...(apiAction === "merge" && mergeTarget ? { merge_target_note_id: mergeTarget } : {}),
+      lock_as_rule: lockAsRule,
     };
     const res = await api(
       "POST",
@@ -1289,13 +1311,21 @@ async function decideOneProposal(id, action, tr, mergeTarget) {
     );
     state.floor = res.floor;
     renderFloorMeter($("review-floor-box"), state.floor);
+    renderFloorMeter($("int-floor-box"), state.floor);
+    renderFloorMeter($("wiz-floor-box"), state.floor);
+    state.graph = null;
     toast(
-      action === "reject"
+      apiAction === "reject"
         ? "Proposal rejected"
-        : `Published human-verified note (${res.decision.status.replace(/_/g, " ")})`,
+        : lockAsRule
+          ? "Published & locked as Tier 1 core rule"
+          : `Published human-verified note (${res.decision.status.replace(/_/g, " ")})`,
       "ok",
     );
     await loadReviewProposals($("prop-status")?.value || "pending");
+    if (state.interviewSession?.id) {
+      await loadInterviewSession(state.interviewSession.id);
+    }
   } catch (err) {
     toast(err.message, "err");
   }
@@ -2180,25 +2210,54 @@ cd zgres</code></pre></li>
         .catch(() => {});
     }
   } else if (s === 4) {
-    body.innerHTML = `<p>Upload a handbook or SOP (<code>.md</code>, <code>.txt</code>, <code>.html</code>, <code>.docx</code>, <code>.pdf</code>) or paste text below. Sections are chunked by heading and extracted into the Review Queue. Approving proposals writes <code>human_verified</code> notes toward the 15% ground-truth floor.</p>
+    const popTab = state.wizPopTab || "documents";
+    const isInt = popTab === "interview";
+    body.innerHTML = `<div class="toolbar review-tabs" role="tablist" aria-label="Populate methods">
+        <button class="btn${!isInt ? " on" : ""}" type="button" role="tab" data-wiz-pop-tab="documents" aria-selected="${String(!isInt)}">Documents</button>
+        <button class="btn${isInt ? " on" : ""}" type="button" role="tab" data-wiz-pop-tab="interview" aria-selected="${String(isInt)}">Interview</button>
+      </div>
       <div id="wiz-floor-box" class="floor-box hidden" aria-live="polite"></div>
-      <div class="drop" id="wiz-drop">Drop files here, or <label style="display:inline"><u>choose files</u><input type="file" id="wiz-files" accept=".txt,.md,.markdown,.html,.htm,.docx,.pdf,text/plain,text/markdown,text/html,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple class="sr"${ro()} /></label></div>
-      <div id="wiz-file-list" class="muted small" style="margin:6px 0"></div>
-      <textarea id="wiz-text" rows="8" style="width:100%"${ro()} placeholder="# Refunds&#10;Refunds are accepted up to 30 days after delivery.&#10;&#10;# Shipping&#10;Orders ship within 2 business days."></textarea>
-      <div class="toolbar" style="margin-top:8px">
-        <label class="inline grow">Tags <input id="wiz-tags" placeholder="comma separated, optional" /></label>
-        <label class="inline small"><input type="checkbox" id="wiz-use-claude"${ro()} /> Use Claude extractor (consent)</label>
-        <span id="wiz-count" class="muted">0 notes</span>
-        <button class="btn pri" type="button" id="wiz-extract"${ro()}>Extract to review queue</button>
-        <button class="btn" type="button" id="wiz-add"${ro()}>Quick add directly</button>
-      </div>${isReadOnly() ? `<p class="muted small">${RO_HINT}</p>` : ""}
-      <div id="wiz-import-summary" style="margin-top:10px"></div>
-      <table class="t" id="wiz-results"></table>`;
+      <div id="wiz-pop-docs" class="${isInt ? "hidden" : ""}">
+        <p>Upload a handbook or SOP (<code>.md</code>, <code>.txt</code>, <code>.html</code>, <code>.docx</code>, <code>.pdf</code>) or paste text below. Sections are chunked by heading and extracted into the Review Queue. Approving proposals writes <code>human_verified</code> notes toward the 15% ground-truth floor.</p>
+        <div class="drop" id="wiz-drop">Drop files here, or <label style="display:inline"><u>choose files</u><input type="file" id="wiz-files" accept=".txt,.md,.markdown,.html,.htm,.docx,.pdf,text/plain,text/markdown,text/html,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple class="sr"${ro()} /></label></div>
+        <div id="wiz-file-list" class="muted small" style="margin:6px 0"></div>
+        <textarea id="wiz-text" rows="8" style="width:100%"${ro()} placeholder="# Refunds&#10;Refunds are accepted up to 30 days after delivery.&#10;&#10;# Shipping&#10;Orders ship within 2 business days."></textarea>
+        <div class="toolbar" style="margin-top:8px">
+          <label class="inline grow">Tags <input id="wiz-tags" placeholder="comma separated, optional" /></label>
+          <label class="inline small"><input type="checkbox" id="wiz-use-claude"${ro()} /> Use Claude extractor (consent)</label>
+          <span id="wiz-count" class="muted">0 notes</span>
+          <button class="btn pri" type="button" id="wiz-extract"${ro()}>Extract to review queue</button>
+          <button class="btn" type="button" id="wiz-add"${ro()}>Quick add directly</button>
+        </div>${isReadOnly() ? `<p class="muted small">${RO_HINT}</p>` : ""}
+        <div id="wiz-import-summary" style="margin-top:10px"></div>
+        <table class="t" id="wiz-results"></table>
+      </div>
+      <div id="wiz-pop-interview" class="${isInt ? "" : "hidden"}">
+        <p>Answer targeted questions from the onboarding interview agent. Each answer is distilled into proposals in the Review Queue where owners/admins can approve or explicitly <strong>lock as a Tier 1 rule</strong>.</p>
+        <div class="toolbar" style="margin-bottom:8px">
+          <label class="inline grow">Focus topic <input id="wiz-int-focus" placeholder="optional, e.g. refunds or sla"${ro()} /></label>
+          <label class="inline small"><input type="checkbox" id="wiz-int-claude"${ro()} /> Use Claude (consent)</label>
+          <button class="btn pri" type="button" id="wiz-int-start"${ro()}>Start interview</button>
+          <a class="btn sm ghost" href="#interview">Full Interview view</a>
+        </div>
+        <div id="wiz-int-chat" class="int-chat hidden" aria-live="polite"></div>
+        <div id="wiz-int-reply-wrap" class="hidden">
+          <textarea id="wiz-int-answer" rows="3" style="width:100%" placeholder="State the policy, numbers, thresholds, or exceptions..."${ro()}></textarea>
+          <div class="toolbar" style="margin-top:6px">
+            <button class="btn pri" type="button" id="wiz-int-send"${ro()}>Send answer</button>
+            <a class="btn sm ghost" href="#review">Open Review Queue</a>
+          </div>
+        </div>
+        <table class="t cards" id="wiz-int-proposals" style="margin-top:10px"></table>
+      </div>`;
     renderWizResults();
     if (!isReadOnly()) {
       api("GET", "/api/v1/review/floor")
         .then((r) => renderFloorMeter($("wiz-floor-box"), r.floor))
         .catch(() => {});
+      if (isInt && state.interviewSession) {
+        renderInterviewWidgets();
+      }
     }
   } else {
     body.innerHTML = `<table class="t" id="wiz-check"></table><p style="margin-top:12px"><a href="#ask">Ask it a question</a> or open <a href="#settings">Settings &amp; keys</a> any time.</p>`;
@@ -2480,6 +2539,7 @@ const LOADERS = {
   setup: () => {
     renderWizard();
   },
+  interview: showInterview,
   settings: showSettings,
   account: showAccount,
 };
@@ -2710,6 +2770,41 @@ document.addEventListener("click", async (ev) => {
   }
   if (ev.target.id === "wiz-add") wizAdd();
   if (ev.target.id === "wiz-extract") wizExtract();
+  const wizPopTab = ev.target.closest?.("[data-wiz-pop-tab]");
+  if (wizPopTab) {
+    state.wizPopTab = wizPopTab.dataset.wizPopTab;
+    renderWizard();
+  }
+  if (ev.target.id === "int-start") {
+    startInterview(
+      $("int-focus")?.value?.trim() || undefined,
+      Boolean($("int-use-claude")?.checked),
+    );
+  }
+  if (ev.target.id === "wiz-int-start") {
+    startInterview(
+      $("wiz-int-focus")?.value?.trim() || undefined,
+      Boolean($("wiz-int-claude")?.checked),
+    );
+  }
+  if (ev.target.id === "wiz-int-send") {
+    const box = $("wiz-int-answer");
+    if (box?.value?.trim()) {
+      replyInterview(box.value.trim(), Boolean($("wiz-int-claude")?.checked)).then((ok) => {
+        if (ok) box.value = "";
+      });
+    }
+  }
+  if (ev.target.id === "int-refresh-gaps") showInterview();
+  if (ev.target.id === "int-complete") completeActiveInterview();
+  const intFocusBtn = ev.target.closest?.("[data-int-focus]");
+  if (intFocusBtn) {
+    startInterview(intFocusBtn.dataset.intFocus, Boolean($("int-use-claude")?.checked));
+  }
+  const intOpenBtn = ev.target.closest?.("[data-int-open]");
+  if (intOpenBtn) {
+    loadInterviewSession(intOpenBtn.dataset.intOpen);
+  }
   const rtab = ev.target.closest?.("[data-review-tab]");
   if (rtab) {
     setReviewTab(rtab.dataset.reviewTab);
@@ -3286,6 +3381,298 @@ $("acct-members-table").addEventListener("click", async (ev) => {
   } catch (err) {
     toast(`Remove failed: ${err.message}`, "err");
   }
+});
+
+// ---------------------------------------------------------------------------
+// CC-4: Onboarding interview mode, gap scanner, and "lock as rule"
+// ---------------------------------------------------------------------------
+
+function renderInterviewGaps(el, gaps) {
+  if (!el || !gaps) return;
+  const s = gaps.summary_stats || {};
+  const listOrEmpty = (items, emptyText) =>
+    items.length
+      ? `<ul class="int-gap-list">${items.join("")}</ul>`
+      : `<p class="muted small" style="margin:0">${esc(emptyText)}</p>`;
+
+  const contradictions = (gaps.open_contradictions || []).slice(0, 5).map(
+    (c) =>
+      `<li><span>${esc(c.source_title)} <em>vs</em> ${esc(c.target_title)}</span>
+        <button class="btn sm" type="button" data-int-focus="${esc(c.source_title)}"${ro()}>Resolve</button></li>`,
+  );
+  const unverified = (gaps.unverified_areas || []).slice(0, 5).map(
+    (u) =>
+      `<li><span><strong>${esc(u.tag)}</strong> <span class="muted">(${esc(u.verified_notes)}/${esc(u.active_notes)} verified, +${esc(u.needed_to_clear)} needed)</span></span>
+        <button class="btn sm" type="button" data-int-focus="${esc(u.tag)}"${ro()}>Interview</button></li>`,
+  );
+  const thin = (gaps.thin_clusters || []).slice(0, 5).map(
+    (t) =>
+      `<li><span><strong>${esc(t.tag)}</strong> <span class="muted">(${esc(t.active_notes)} note${t.active_notes === 1 ? "" : "s"})</span></span>
+        <button class="btn sm" type="button" data-int-focus="${esc(t.tag)}"${ro()}>Interview</button></li>`,
+  );
+  const escs = (gaps.pending_escalations || []).slice(0, 4).map(
+    (e) =>
+      `<li><span>${esc(e.question.slice(0, 72))}</span>
+        <button class="btn sm" type="button" data-int-focus="${esc(e.question.slice(0, 60))}"${ro()}>Answer</button></li>`,
+  );
+
+  el.innerHTML = `<div class="int-gap-grid">
+      <div class="int-gap-card">
+        <h3>Open contradictions (${esc(s.open_contradictions || 0)})</h3>
+        ${listOrEmpty(contradictions, "No conflicting active notes.")}
+      </div>
+      <div class="int-gap-card">
+        <h3>Unverified areas (${esc(s.unverified_area_count || 0)})</h3>
+        ${listOrEmpty(unverified, "All clusters meet the ground-truth floor.")}
+      </div>
+      <div class="int-gap-card">
+        <h3>Thin tag clusters (${esc(s.thin_cluster_count || 0)})</h3>
+        ${listOrEmpty(thin, "No thin tag clusters detected.")}
+      </div>
+      <div class="int-gap-card">
+        <h3>Unanswered questions (${esc(s.pending_escalations || 0)})</h3>
+        ${listOrEmpty(escs, "No pending team escalations.")}
+      </div>
+    </div>`;
+}
+
+function renderChatHtml(messages) {
+  if (!messages || !messages.length) {
+    return '<p class="muted small" style="margin:0">No turns yet.</p>';
+  }
+  return messages
+    .map((m) => {
+      const who = m.role === "agent" ? "Interview agent" : "You";
+      const gapBadge = m.gap_ref?.label
+        ? `<span class="pill">${esc(m.gap_ref.kind.replace(/_/g, " "))}: ${esc(m.gap_ref.label)}</span>`
+        : "";
+      const propBadge = m.proposed_note_ids?.length
+        ? `<span class="pill ok">${esc(m.proposed_note_ids.length)} proposal${m.proposed_note_ids.length === 1 ? "" : "s"} queued</span>`
+        : "";
+      return `<div class="int-msg ${esc(m.role)}">
+        <div class="int-msg-head">
+          <span><strong>${esc(who)}</strong> ${gapBadge} ${propBadge}</span>
+          <span>${esc(ago(m.created_at))}</span>
+        </div>
+        <div>${esc(m.content)}</div>
+      </div>`;
+    })
+    .join("");
+}
+
+function renderInterviewWidgets() {
+  const sess = state.interviewSession;
+  const msgs = state.interviewMessages || [];
+  const props = state.interviewProposals || [];
+
+  // Full Interview view
+  const activeBox = $("int-active-box");
+  if (activeBox) {
+    activeBox.classList.toggle("hidden", !sess);
+    if (sess) {
+      $("int-session-title").textContent = sess.title;
+      $("int-session-meta").textContent =
+        `${sess.status} · ${sess.agent_model} · ${sess.turn_count} turn(s) · ${sess.proposal_count} proposal(s)`;
+      const chatEl = $("int-chat");
+      chatEl.innerHTML = renderChatHtml(msgs);
+      chatEl.scrollTop = chatEl.scrollHeight;
+      const done = sess.status !== "active";
+      $("int-reply-form")?.classList.toggle("hidden", done);
+      $("int-complete")?.classList.toggle("hidden", done);
+      renderProposalRows(
+        $("int-proposals-table"),
+        props,
+        "Answer a question above to generate proposals here and in the Review Queue.",
+      );
+    }
+  }
+
+  // Setup Wizard Step 4 embedded Interview tab
+  const wizChat = $("wiz-int-chat");
+  const wizReply = $("wiz-int-reply-wrap");
+  const wizProps = $("wiz-int-proposals");
+  if (wizChat && wizReply) {
+    wizChat.classList.toggle("hidden", !sess);
+    wizReply.classList.toggle("hidden", !sess || sess.status !== "active");
+    if (sess) {
+      wizChat.innerHTML = renderChatHtml(msgs);
+      wizChat.scrollTop = wizChat.scrollHeight;
+    }
+    if (wizProps) {
+      renderProposalRows(
+        wizProps,
+        props,
+        sess
+          ? "Answer the question above to generate proposals you can approve or lock as rules."
+          : "Click Start interview to begin.",
+      );
+    }
+  }
+}
+
+function renderInterviewSessionsTable() {
+  const el = $("int-sessions-table");
+  if (!el) return;
+  table(
+    el,
+    ["Interview", "Status", "Model", { t: "Proposals", cls: "num" }, "Updated", ""],
+    (state.interviewSessions || []).map(
+      (s) => `<tr>
+        <td><strong>${esc(s.title)}</strong>${s.focus_topic ? ` <span class="pill">${esc(s.focus_topic)}</span>` : ""}</td>
+        <td><span class="pill">${esc(s.status)}</span></td>
+        <td class="mono small">${esc(s.agent_model)}</td>
+        <td class="num">${esc(s.proposal_count)}</td>
+        <td>${esc(ago(s.updated_at))}</td>
+        <td><button class="btn sm" type="button" data-int-open="${esc(s.id)}">Open</button></td>
+      </tr>`,
+    ),
+    "No onboarding interviews yet. Click Start new interview above.",
+  );
+}
+
+async function showInterview() {
+  if (isReadOnly()) {
+    const el = $("int-gaps-box");
+    if (el) {
+      el.innerHTML = `<p class="banner info">Connected to the read-only public demo: onboarding interviews require a writable SME workspace. <a href="#setup">Connect your server in Setup</a>.</p>`;
+    }
+    renderInterviewSessionsTable();
+    return;
+  }
+  try {
+    const [gapRes, listRes] = await Promise.all([
+      api("GET", "/api/v1/interviews/gaps"),
+      api("GET", "/api/v1/interviews/sessions?limit=25"),
+    ]);
+    state.interviewGaps = gapRes.gaps;
+    state.floor = gapRes.floor;
+    state.interviewSessions = listRes.sessions || [];
+    renderFloorMeter($("int-floor-box"), state.floor);
+    renderInterviewGaps($("int-gaps-box"), state.interviewGaps);
+    renderInterviewSessionsTable();
+    if (state.interviewSession?.id) {
+      await loadInterviewSession(state.interviewSession.id);
+    } else if (state.interviewSessions[0]?.status === "active") {
+      await loadInterviewSession(state.interviewSessions[0].id);
+    } else {
+      renderInterviewWidgets();
+    }
+  } catch (err) {
+    toast(`Interview: ${err.message}`, "err");
+  }
+}
+
+async function startInterview(focusTopic, useClaude) {
+  if (!writable()) return;
+  try {
+    const body = {
+      ...(focusTopic ? { focus_topic: focusTopic } : {}),
+      ...(useClaude ? { use_claude: true, consent_confirmed: true } : {}),
+    };
+    const res = await api("POST", "/api/v1/interviews/sessions", body);
+    state.interviewSession = res.session;
+    state.interviewMessages = res.messages || [];
+    state.interviewProposals = [];
+    state.interviewGaps = res.gaps;
+    state.floor = res.floor;
+    renderFloorMeter($("int-floor-box"), state.floor);
+    renderFloorMeter($("wiz-floor-box"), state.floor);
+    renderInterviewGaps($("int-gaps-box"), state.interviewGaps);
+    renderInterviewWidgets();
+    const listRes = await api("GET", "/api/v1/interviews/sessions?limit=25").catch(() => null);
+    if (listRes?.sessions) {
+      state.interviewSessions = listRes.sessions;
+      renderInterviewSessionsTable();
+    }
+    toast("Interview started", "ok");
+  } catch (err) {
+    toast(err.message, "err");
+  }
+}
+
+async function loadInterviewSession(sessionId) {
+  try {
+    const res = await api("GET", `/api/v1/interviews/sessions/${encodeURIComponent(sessionId)}`);
+    state.interviewSession = res.session;
+    state.interviewMessages = res.messages || [];
+    state.interviewProposals = res.proposals || [];
+    state.interviewGaps = res.gaps;
+    state.floor = res.floor;
+    renderFloorMeter($("int-floor-box"), state.floor);
+    renderFloorMeter($("wiz-floor-box"), state.floor);
+    renderInterviewGaps($("int-gaps-box"), state.interviewGaps);
+    renderInterviewWidgets();
+  } catch (err) {
+    toast(err.message, "err");
+  }
+}
+
+async function replyInterview(answer, useClaude) {
+  if (!writable() || !state.interviewSession?.id) return false;
+  try {
+    const body = {
+      answer,
+      ...(useClaude ? { use_claude: true, consent_confirmed: true } : {}),
+    };
+    const res = await api(
+      "POST",
+      `/api/v1/interviews/sessions/${encodeURIComponent(state.interviewSession.id)}/reply`,
+      body,
+    );
+    state.interviewSession = res.session;
+    state.interviewMessages = [
+      ...(state.interviewMessages || []),
+      res.user_message,
+      ...(res.agent_message ? [res.agent_message] : []),
+    ];
+    state.interviewProposals = [...(res.proposals || []), ...(state.interviewProposals || [])];
+    state.interviewGaps = res.gaps;
+    state.floor = res.floor;
+    renderFloorMeter($("int-floor-box"), state.floor);
+    renderFloorMeter($("wiz-floor-box"), state.floor);
+    renderInterviewGaps($("int-gaps-box"), state.interviewGaps);
+    renderInterviewWidgets();
+    toast(
+      res.proposals?.length
+        ? `Queued ${res.proposals.length} proposal(s) for review`
+        : "Answer recorded",
+      "ok",
+    );
+    return true;
+  } catch (err) {
+    toast(err.message, "err");
+    return false;
+  }
+}
+
+async function completeActiveInterview() {
+  if (!writable() || !state.interviewSession?.id) return;
+  try {
+    const res = await api(
+      "POST",
+      `/api/v1/interviews/sessions/${encodeURIComponent(state.interviewSession.id)}/complete`,
+      {},
+    );
+    state.interviewSession = res.session;
+    renderInterviewWidgets();
+    const listRes = await api("GET", "/api/v1/interviews/sessions?limit=25").catch(() => null);
+    if (listRes?.sessions) {
+      state.interviewSessions = listRes.sessions;
+      renderInterviewSessionsTable();
+    }
+    toast("Interview completed", "ok");
+  } catch (err) {
+    toast(err.message, "err");
+  }
+}
+
+$("int-reply-form")?.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const box = $("int-answer");
+  const text = box?.value?.trim();
+  if (!text) return;
+  const ok = await replyInterview(text, Boolean($("int-use-claude")?.checked));
+  if (ok && box) box.value = "";
 });
 
 captureSupabaseHashToken();

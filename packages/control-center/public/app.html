@@ -45,6 +45,7 @@
           <p class="nav-group" id="ng-build">Build</p>
           <ul class="nav" aria-labelledby="ng-build">
             <li><a href="#setup" data-view="setup">Setup wizard</a></li>
+            <li><a href="#interview" data-view="interview">Interview</a></li>
             <li><a href="#settings" data-view="settings">Settings &amp; keys</a></li>
             <li><a href="#account" data-view="account">Account and team</a></li>
             <li><a href="#channels" data-view="simulator">Channels</a></li>
@@ -189,7 +190,7 @@
               Escalated questions <span id="tab-esc-count" class="count hidden"></span>
             </button>
             <button class="btn" type="button" role="tab" id="tab-proposals" data-review-tab="proposals" aria-selected="false">
-              Imported proposals <span id="tab-prop-count" class="count hidden"></span>
+              Proposals <span id="tab-prop-count" class="count hidden"></span>
             </button>
           </div>
 
@@ -224,9 +225,55 @@
               <button class="btn pri sm" type="button" id="prop-bulk-approve">Approve selected</button>
               <button class="btn sm" type="button" id="prop-bulk-reject">Reject selected</button>
               <a class="btn sm ghost" href="#setup" data-goto-step="4">Import documents</a>
+              <a class="btn sm ghost" href="#interview">Start interview</a>
             </div>
             <table class="t cards" id="prop-table"></table>
           </div>
+        </section>
+
+        <!-- Interview mode (CC-4, ADR-0005 D4) -->
+        <section id="view-interview" class="view hidden" aria-labelledby="h-interview">
+          <header class="vh">
+            <h1 id="h-interview">Onboarding interview</h1>
+            <p class="muted">
+              The interview agent scans open contradictions, unverified areas, and thin tag clusters,
+              asks targeted questions, and writes proposals into the shared Review Queue. Owners and
+              admins can explicitly lock authoritative answers as Tier 1 core rules.
+            </p>
+          </header>
+          <div id="int-floor-box" class="floor-box hidden" aria-live="polite"></div>
+          <div id="int-gaps-box"></div>
+          <div class="toolbar" style="margin-bottom:10px">
+            <label class="inline grow">Focus topic (optional)
+              <input id="int-focus" type="text" maxlength="120" placeholder="e.g. refunds, shipping, sla" />
+            </label>
+            <label class="inline small">
+              <input type="checkbox" id="int-use-claude" /> Use Claude interviewer (consent)
+            </label>
+            <button class="btn pri" type="button" id="int-start">Start new interview</button>
+            <button class="btn" type="button" id="int-refresh-gaps">Rescan gaps</button>
+          </div>
+          <div id="int-active-box" class="hidden">
+            <div class="toolbar" style="margin-bottom:8px">
+              <strong id="int-session-title"></strong>
+              <span id="int-session-meta" class="muted small"></span>
+              <button class="btn sm ghost" type="button" id="int-complete">Finish interview</button>
+            </div>
+            <div id="int-chat" class="int-chat" aria-live="polite"></div>
+            <form id="int-reply-form" class="form-grid">
+              <label class="full">Your answer
+                <textarea id="int-answer" rows="3" placeholder="State the policy, numbers, thresholds, or exceptions..." required></textarea>
+              </label>
+              <div class="full toolbar">
+                <button class="btn pri" type="submit" id="int-send">Send answer</button>
+                <a class="btn sm ghost" href="#review">Open full Review Queue</a>
+              </div>
+            </form>
+            <h2 style="margin-top:14px">Proposals from this interview</h2>
+            <table class="t cards" id="int-proposals-table"></table>
+          </div>
+          <h2 style="margin-top:16px">Recent interviews</h2>
+          <table class="t" id="int-sessions-table"></table>
         </section>
 
         <!-- Wiki -->

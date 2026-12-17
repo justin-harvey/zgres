@@ -16,6 +16,7 @@ import {
   type ChatModel,
   type Embedder,
   type EscalationModel,
+  type InterviewAgent,
   type KnowledgeExtractor,
   StubChat,
 } from "@zgres/llm";
@@ -45,6 +46,7 @@ import { z } from "zod";
 import { type Caller, extractBearerToken, hasWorkspaceAdminRole } from "./auth.ts";
 import { registerAuthRoutes } from "./auth-routes.ts";
 import { registerImportRoutes } from "./import-routes.ts";
+import { registerInterviewRoutes } from "./interview-routes.ts";
 import type { JwtUser, SupabaseJwtVerifier } from "./jwt.ts";
 import { type RecallSink, RecallUnavailable, runRecall } from "./recall-run.ts";
 import { registerSettingsRoutes } from "./settings-routes.ts";
@@ -154,6 +156,8 @@ export interface ServerDeps {
   escalation?: EscalationModel | null;
   /** Optional knowledge extractor override for CC-3 document imports (tests). */
   extractor?: KnowledgeExtractor | null;
+  /** Optional onboarding interviewer override for CC-4 interview mode (tests). */
+  interviewer?: InterviewAgent | null;
   /** Per-call timeout for escalation before falling back to `chat` (default 15 000 ms). */
   escalationTimeoutMs?: number;
   /** 32-byte master key for AES-256-GCM envelope encryption of tenant_secrets (ZG_SECRETS_KEY). */
@@ -470,6 +474,7 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
   registerAuthRoutes(app, deps);
   registerSettingsRoutes(app, deps);
   registerImportRoutes(app, deps);
+  registerInterviewRoutes(app, deps);
 
   const smeEnabled = deps.sme?.enabled ?? process.env.ZG_SME_ENABLED === "true";
   if (smeEnabled) {
