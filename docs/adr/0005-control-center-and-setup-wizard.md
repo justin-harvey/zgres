@@ -66,6 +66,13 @@ A React + TypeScript + Vite app at `apps/control-center` in the pnpm workspace, 
   - **The losing version is superseded, never deleted.** The `contradicts` edge, the choice and who made it stay in the audit trail.
   - **Resolving is not locking.** A resolved card writes a `human_verified` note (counts toward the floor); "lock as rule" stays a separate, explicit owner or admin step. Superseding an existing locked rule still needs that same approval (ADR-0003 D7).
 - **Exit:** an interview on a seeded gap produces an approved, locked rule visible in the Memory Radar core; a seeded contradiction appears as one side-by-side card and resolving it supersedes the other version with an audit entry.
+- **Conflict card built (2026-12-17, branch `cc-4-conflict-cards`, migration `0029_cc4_conflict_cards.sql`).** Decisions taken while building:
+  - **One card per note pair.** An A->B and a B->A `contradicts` edge between the same two active notes show as one card. A is always the older note and B the newer, whatever direction the edge points, so "keep B" reads as "keep the newer one".
+  - **Keep A / keep B** supersede the other note (`superseded_by` edge to the kept one) and mark the kept note `human_verified`, so it counts toward the floor. A Tier 0 note is never marked or superseded from a card.
+  - **Reconcile** writes one new `human_verified` note that supersedes both. **Both true, in different cases** writes two new scoped notes, each superseding its own original, with no `contradicts` edge between them. New notes take the better of the two rings, keep the originals' Tier 2 tags and graph edges, and drop the edge between the pair.
+  - **Resolving is not locking.** New notes never inherit `sme:founder_rule`, `axiom:*` or `anchor:*`. Superseding a locked (Tier 1) rule needs `confirm_rule`, which the API accepts only from an owner, an admin or an admin-scoped key (the UI asks first); without it the call returns 409 `rule_confirmation_required`.
+  - **History stays.** The `contradicts` edge is kept; the card goes away because one side is no longer active. One `conflict:<action>` audit row records both prior states, the choice, the reason and who made it.
+  - **Not built yet:** the in-session catch ("Earlier you said 14 days; which is current?") inside the interview agent. Conflicts reach the card only once both versions are active notes.
 
 ### CC-5. Platform connections and backfill (shares adapters with SME-3 and SME-5)
 - Slack, Discord and ClickUp: install or OAuth, channel or list picker, date range, backfill with progress, privacy notice, disconnect (revokes tokens, keeps or removes imported notes as the admin chooses).
