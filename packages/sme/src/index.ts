@@ -4,6 +4,7 @@ export * from "./adapters/discord.ts";
 export * from "./adapters/email.ts";
 export * from "./adapters/slack.ts";
 export * from "./adapters/twilio.ts";
+export * from "./backfill.ts";
 export * from "./clickup-sync.ts";
 export * from "./compaction.ts";
 export * from "./contracts.ts";
