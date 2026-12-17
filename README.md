@@ -397,6 +397,7 @@ Measured on a laptop CPU profile (i7-1255U, 32 GB, no GPU). Full method and cave
 |---|---|
 | `pnpm bench:corpus` | Builds a 100k-note synthetic corpus in a separate `zg_bench` database |
 | `pnpm bench:recall` | Traversal and search latency against that corpus |
+| `ZG_EMBED_URL=... ZG_CHAT_URL=... pnpm bench:recall-live` | Recall quality on a multi-hop corpus through the real routes: retrieval, answers, walk depth, constitution share ([docs/bench/recall-live.md](docs/bench/recall-live.md)) |
 | `ZG_CHAT_URL=... pnpm bench:ttft` | Chat model time to first token |
 | `pnpm bench:touch` | What touch publishing and processing cost recall |
 | `ZG_CHAT_URL=... pnpm bench:citations` | Citation rate, and whether the gate holds when the model repeats secrets |
