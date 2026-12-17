@@ -11,7 +11,13 @@
  * ZG_TEACHER_LOCAL_MODEL). `--once` runs a single pass.
  */
 import { embedderFromEnv, teachersFromEnv } from "@zgres/llm";
-import { applyPendingTouches, poolTx, retryDueIngestJobs, runSleepPass } from "@zgres/store";
+import {
+  applyPendingTouches,
+  expireRouteSessions,
+  poolTx,
+  retryDueIngestJobs,
+  runSleepPass,
+} from "@zgres/store";
 import pg from "pg";
 
 const url = process.env.DATABASE_URL;
@@ -52,6 +58,12 @@ do {
     if (t.applied || t.abandoned || t.failed) console.log(JSON.stringify({ job: "touches", ...t }));
   } catch (err) {
     console.error(JSON.stringify({ job: "touches", error: (err as Error).message }));
+  }
+  try {
+    const rs = await expireRouteSessions(deps);
+    if (rs.expired || rs.deleted) console.log(JSON.stringify({ job: "route_sessions", ...rs }));
+  } catch (err) {
+    console.error(JSON.stringify({ job: "route_sessions", error: (err as Error).message }));
   }
   if (sleepInterval > 0) {
     try {

@@ -20,7 +20,14 @@ import {
   redraftInstruction,
 } from "@zgres/core";
 import { StubChat } from "@zgres/llm";
-import { type FrictionFlag, finishRecall, openTouch, recall } from "@zgres/store";
+import {
+  type FrictionFlag,
+  finishRecall,
+  openTouch,
+  RouteSessionError,
+  recall,
+  resumeRecall,
+} from "@zgres/store";
 import type { Caller } from "./auth.ts";
 import type { RecallRequest, ServerDeps } from "./server.ts";
 
@@ -31,7 +38,8 @@ export type RecallFinish =
   | "no_context"
   | "client_closed"
   | "synthesis_error"
-  | "governance_blocked";
+  | "governance_blocked"
+  | "awaiting_clarification";
 
 export interface RecallSink {
   /** Called once, after retrieval succeeded and before the first event. */
@@ -80,16 +88,58 @@ export async function runRecall(
   const publishTouches = deps.publishTouches ?? true;
   const t0 = performance.now();
 
+  const txCtx = { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole };
+  const isResume = Boolean(body.route_session_id && body.selected_branch_id);
+  let queryText = body.query;
   let found: Awaited<ReturnType<typeof recall>>;
   try {
-    found = await recall(
-      { tx: deps.tx, embedder: deps.embedder },
-      { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole },
-      { query: body.query, maxHops: body.max_hops, maxForks: body.max_forks },
-    );
+    if (isResume) {
+      const resumed = await resumeRecall({ tx: deps.tx }, txCtx, {
+        routeSessionId: body.route_session_id as string,
+        selectedBranchId: body.selected_branch_id as string,
+        maxHops: body.max_hops,
+        maxForks: body.max_forks,
+      });
+      queryText = resumed.queryText;
+      found = resumed;
+    } else {
+      found = await recall({ tx: deps.tx, embedder: deps.embedder }, txCtx, {
+        query: body.query,
+        maxHops: body.max_hops,
+        maxForks: body.max_forks,
+        interactive: body.interactive,
+      });
+    }
   } catch (err) {
+    if (err instanceof RouteSessionError) throw err;
     throw new RecallUnavailable(err);
   }
+
+  if (found.qualifying_question) {
+    sink.open();
+    sink.send("traversal_trace", {
+      ...found.trace,
+      context_notes: 0,
+      context_tokens: 0,
+      omitted_notes: 0,
+      interactive: "paused",
+      hub_note_id: found.qualifying_question.hub_note_id,
+    });
+    sink.send("qualifying_question", found.qualifying_question);
+    sink.send("complete", {
+      citation_ids: [],
+      context_note_ids: [],
+      finish_reason: "awaiting_clarification" satisfies RecallFinish,
+      route_session_id: found.qualifying_question.route_session_id,
+      model: null,
+      ttft_ms: null,
+      model_ttft_ms: null,
+      total_ms: Math.round(performance.now() - t0),
+      queue_touch_id: null,
+    });
+    return;
+  }
+
   const context = buildContext(found.notes, body.token_budget);
   const contextIds = context.refs.map((r) => r.id);
 
@@ -101,7 +151,15 @@ export async function runRecall(
     context_notes: context.refs.length,
     context_tokens: context.tokens,
     omitted_notes: context.omitted,
-    ...(body.interactive ? { interactive: "unavailable" } : {}),
+    ...(isResume
+      ? {
+          interactive: "resumed",
+          route_session_id: body.route_session_id,
+          selected_branch_id: body.selected_branch_id,
+        }
+      : body.interactive
+        ? { interactive: "clear" }
+        : {}),
   });
 
   const recallId = randomUUID();
@@ -116,7 +174,6 @@ export async function runRecall(
   const gateCtx = { refs: context.refs, contradictions };
   const ownNote = ctxNotes.find((n) => !n.system);
   const ctxEdges = ctxNotes.filter((n) => n.edge_id && !n.system);
-  const txCtx = { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole };
 
   // Touch event (doc 03 §3): published once the first chunk is out, off the
   // streaming path, then finalised with the cited ids at the end.
@@ -183,7 +240,7 @@ export async function runRecall(
     yield text;
   }
 
-  const messages = recallMessages(body.query, context);
+  const messages = recallMessages(queryText, context);
   let gate = new OutputGate(found.rules, gateCtx);
   const gates = [gate];
   let end: DraftEnd;
@@ -273,7 +330,7 @@ export async function runRecall(
           rule: v.rule,
           action: v.action,
           recall_id: recallId,
-          query_context: body.query.slice(0, 500),
+          query_context: queryText.slice(0, 500),
         },
       });
     }

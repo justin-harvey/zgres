@@ -193,3 +193,74 @@ export function recallMessages(query: string, context: BuiltContext): PromptMess
     { role: "user", content: `Memory notes:\n\n${context.text}\n\nQuestion: ${query}` },
   ];
 }
+
+// ---------------------------------------------------------------------------
+// M7: interactive decision-tree routing (doc 04 §1.2, doc 02 Table 9, ADR D24)
+// ---------------------------------------------------------------------------
+
+/** Default for system_config.branch_ambiguity_margin. */
+export const DEFAULT_BRANCH_AMBIGUITY_MARGIN = 0.12;
+/** Default for system_config.route_session_ttl_minutes. */
+export const DEFAULT_ROUTE_SESSION_TTL_MINUTES = 15;
+
+export interface CandidateBranch {
+  /** Target note UUID of this branch. */
+  branch_id: string;
+  /** Outgoing edge UUID from the hub to this branch. */
+  edge_id: string;
+  relation_type: string;
+  label: string;
+  score: number;
+}
+
+const MAX_BRANCH_LABEL_CHARS = 80;
+
+/**
+ * Deterministic short label for a candidate branch node: uses `summary` when
+ * present, otherwise the first sentence (or first ~80 chars) of `content`.
+ */
+export function branchLabel(content: string, summary: string | null): string {
+  const raw = (summary?.trim() || content.trim()).replace(/\s+/g, " ");
+  if (!raw) return "Untitled branch";
+  const sentEnd = raw.search(/[.!?](?:\s|$)/);
+  const first = sentEnd > 0 && sentEnd <= MAX_BRANCH_LABEL_CHARS ? raw.slice(0, sentEnd + 1) : raw;
+  return cut(first, MAX_BRANCH_LABEL_CHARS);
+}
+
+/**
+ * Builds the qualifying question without a model call (CPU budget). Uses the
+ * hub note's `routing_prompt` when authored, otherwise lists the branch labels.
+ */
+export function buildQualifyingQuestion(
+  routingPrompt: string | null,
+  branches: readonly CandidateBranch[],
+): string {
+  const custom = routingPrompt?.trim();
+  if (custom) return custom;
+  const labels = branches.map((b) => `"${b.label}"`);
+  if (labels.length === 0) return "Which direction would you like to explore?";
+  if (labels.length === 1) return `Do you want to explore ${labels[0]}?`;
+  if (labels.length === 2) {
+    return `Multiple paths match this topic. Which direction do you want: ${labels[0]} or ${labels[1]}?`;
+  }
+  const head = labels.slice(0, -1).join(", ");
+  const tail = labels[labels.length - 1];
+  return `Multiple paths match this topic. Which direction do you want: ${head}, or ${tail}?`;
+}
+
+/**
+ * Checks whether a sorted (descending by score) list of candidate branches at a
+ * hub is ambiguous under `margin`. Returns the confidence delta (top1 - top2,
+ * rounded to 4 places) when ambiguous, or null when clear (or < 2 branches).
+ * Margin <= 0 disables pausing.
+ */
+export function detectBranchAmbiguity(
+  branches: readonly CandidateBranch[],
+  margin = DEFAULT_BRANCH_AMBIGUITY_MARGIN,
+): number | null {
+  if (margin <= 0 || branches.length < 2) return null;
+  const first = branches[0] as CandidateBranch;
+  const second = branches[1] as CandidateBranch;
+  const delta = Math.round((first.score - second.score) * 10_000) / 10_000;
+  return delta < margin ? delta : null;
+}

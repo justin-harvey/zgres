@@ -7,7 +7,13 @@
  * a database connection.
  */
 import {
+  branchLabel,
+  buildQualifyingQuestion,
+  type CandidateBranch,
   type CriticalityTier,
+  DEFAULT_BRANCH_AMBIGUITY_MARGIN,
+  DEFAULT_ROUTE_SESSION_TTL_MINUTES,
+  detectBranchAmbiguity,
   type GateRule,
   HOP_ATTENUATION,
   MAX_FORKS,
@@ -181,6 +187,38 @@ export interface RecallTrace {
   semantic: "ok" | "unavailable";
 }
 
+export interface QualifyingQuestion {
+  route_session_id: string;
+  hub_note_id: string;
+  question: string;
+  candidate_branches: CandidateBranch[];
+  confidence_delta: number;
+  expires_at: string;
+}
+
+export type RouteSessionErrorCode =
+  | "route_session_not_found"
+  | "route_session_expired"
+  | "route_session_already_resolved"
+  | "invalid_branch_id";
+
+const ROUTE_SESSION_HTTP_STATUS: Record<RouteSessionErrorCode, number> = {
+  route_session_not_found: 404,
+  route_session_expired: 410,
+  route_session_already_resolved: 409,
+  invalid_branch_id: 400,
+};
+
+export class RouteSessionError extends Error {
+  readonly code: RouteSessionErrorCode;
+  readonly httpStatus: number;
+  constructor(code: RouteSessionErrorCode, message?: string) {
+    super(message ?? code);
+    this.code = code;
+    this.httpStatus = ROUTE_SESSION_HTTP_STATUS[code];
+  }
+}
+
 export interface RecallResult {
   anchors: Anchor[];
   /** Output-scope rules active for this recall (ADR-0001 D16). */
@@ -188,6 +226,8 @@ export interface RecallResult {
   /** Anchors first (by RRF), then walked notes by composite weight. */
   notes: RecallNote[];
   trace: RecallTrace;
+  /** Present when interactive=true paused at an ambiguous hub (M7, ADR D24). */
+  qualifying_question?: QualifyingQuestion;
 }
 
 export interface RecallParams {
@@ -195,9 +235,139 @@ export interface RecallParams {
   maxHops?: number;
   maxForks?: number;
   anchors?: number;
+  interactive?: boolean;
 }
 
-/** Embeds the query, then runs Query A and Query B in one read transaction. */
+interface OutgoingBranchRow {
+  hub_id: string;
+  routing_prompt: string | null;
+  edge_id: string;
+  branch_id: string;
+  relation_type: string;
+  score: number;
+  content: string;
+  summary: string | null;
+}
+
+async function loadRoutingConfig(db: Db): Promise<{ margin: number; ttlMinutes: number }> {
+  const { rows } = await db.query<{ key: string; value_numeric: string | number }>(
+    `SELECT key, value_numeric FROM system_config
+      WHERE key = ANY($1::text[])`,
+    [["branch_ambiguity_margin", "route_session_ttl_minutes"]],
+  );
+  const byKey = new Map(rows.map((r) => [r.key, Number(r.value_numeric)]));
+  const margin = byKey.get("branch_ambiguity_margin") ?? DEFAULT_BRANCH_AMBIGUITY_MARGIN;
+  const ttlMinutes = Math.max(
+    1,
+    Math.trunc(byKey.get("route_session_ttl_minutes") ?? DEFAULT_ROUTE_SESSION_TTL_MINUTES),
+  );
+  return { margin, ttlMinutes };
+}
+
+async function checkAmbiguousHub(
+  db: Db,
+  query: string,
+  anchors: readonly Anchor[],
+  maxForks: number | undefined,
+): Promise<QualifyingQuestion | null> {
+  if (anchors.length === 0) return null;
+  const { margin, ttlMinutes } = await loadRoutingConfig(db);
+  if (margin <= 0) return null;
+  const anchorIds = anchors.map((a) => a.id);
+  const { rows } = await db.query<OutgoingBranchRow>(
+    `SELECT e.source_note_id AS hub_id, h.routing_prompt,
+            e.id AS edge_id, e.target_note_id AS branch_id,
+            e.relation_type, e.hebbian_weight::float8 AS score,
+            t.content, t.summary
+       FROM atomic_notes h
+       JOIN memory_edges e ON e.source_note_id = h.id
+       JOIN atomic_notes t ON t.id = e.target_note_id
+      WHERE h.id = ANY($1::uuid[])
+        AND h.tenant_id <> $2::uuid
+        AND h.status = 'active'
+        AND t.status = 'active'
+        AND e.relation_type <> 'superseded_by'
+        AND e.hebbian_weight::float8 * $3 >= $4
+      ORDER BY e.hebbian_weight DESC, e.id`,
+    [anchorIds, SYSTEM_TENANT_ID, HOP_ATTENUATION, TRAVERSAL_WEIGHT_FLOOR],
+  );
+  if (rows.length < 2) return null;
+  const forkCap = Math.max(2, clampInt(maxForks, MAX_FORKS));
+  const byHub = new Map<string, { prompt: string | null; branches: CandidateBranch[] }>();
+  for (const r of rows) {
+    let entry = byHub.get(r.hub_id);
+    if (!entry) {
+      entry = { prompt: r.routing_prompt, branches: [] };
+      byHub.set(r.hub_id, entry);
+    }
+    if (entry.branches.length >= forkCap) continue;
+    entry.branches.push({
+      branch_id: r.branch_id,
+      edge_id: r.edge_id,
+      relation_type: r.relation_type,
+      label: branchLabel(r.content, r.summary),
+      score: Math.round(Number(r.score) * 10_000) / 10_000,
+    });
+  }
+  for (const a of anchors) {
+    const entry = byHub.get(a.id);
+    if (!entry) continue;
+    const delta = detectBranchAmbiguity(entry.branches, margin);
+    if (delta === null) continue;
+    const question = buildQualifyingQuestion(entry.prompt, entry.branches);
+    const ins = await db.query<{ session_id: string; expires_at: string }>(
+      `INSERT INTO route_sessions (query_text, hub_note_id, candidate_branches, expires_at)
+       VALUES ($1, $2, $3::jsonb, clock_timestamp() + make_interval(mins => $4))
+       RETURNING session_id, expires_at`,
+      [query, a.id, JSON.stringify(entry.branches), ttlMinutes],
+    );
+    const saved = ins.rows[0] as { session_id: string; expires_at: string };
+    return {
+      route_session_id: saved.session_id,
+      hub_note_id: a.id,
+      question,
+      candidate_branches: entry.branches,
+      confidence_delta: delta,
+      expires_at: new Date(saved.expires_at).toISOString(),
+    };
+  }
+  return null;
+}
+
+function hydrateNotes(
+  walked: readonly TraversalRow[],
+  rows: readonly NoteRow[],
+  anchorScore: ReadonlyMap<string, number>,
+  topAnchorScore: number,
+): RecallNote[] {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const notes: RecallNote[] = [];
+  for (const w of walked) {
+    const n = byId.get(w.note_id);
+    if (!n) continue;
+    const isAnchor = w.depth === 0;
+    notes.push({
+      id: n.id,
+      content: n.content,
+      summary: n.summary,
+      ring: n.ring,
+      tier: n.effective_tier as CriticalityTier,
+      depth: w.depth,
+      weight: isAnchor ? (anchorScore.get(n.id) ?? 1) / topAnchorScore : w.weight,
+      relation_type: w.relation_type,
+      edge_id: w.edge_id,
+      parent_id: w.path.length > 1 ? (w.path[w.path.length - 2] ?? null) : null,
+      system: n.tenant_id === SYSTEM_TENANT_ID,
+    });
+  }
+  notes.sort((a, b) => {
+    if ((a.depth === 0) !== (b.depth === 0)) return a.depth === 0 ? -1 : 1;
+    return b.weight - a.weight || a.depth - b.depth || (a.id < b.id ? -1 : 1);
+  });
+  return notes;
+}
+
+/** Embeds the query, then runs Query A and Query B in one transaction. */
 export async function recall(
   deps: { tx: TxRunner; embedder: Embedder },
   ctx: TxContext,
@@ -214,6 +384,25 @@ export async function recall(
   return deps.tx(ctx, async (db) => {
     const t1 = performance.now();
     const anchors = await hybridSearch(db, vector, params.query, { anchors: params.anchors });
+    if (params.interactive) {
+      const paused = await checkAmbiguousHub(db, params.query, anchors, params.maxForks);
+      if (paused) {
+        const execMs = performance.now() - t1;
+        return {
+          anchors,
+          rules: [],
+          notes: [],
+          trace: {
+            anchors_identified: anchors.length,
+            traversed_nodes: 0,
+            execution_ms: Math.round(execMs * 10) / 10,
+            embed_ms: Math.round(embedMs * 10) / 10,
+            semantic: vector ? "ok" : "unavailable",
+          },
+          qualifying_question: paused,
+        };
+      }
+    }
     const walked = await traverse(
       db,
       anchors.map((a) => a.id),
@@ -226,33 +415,9 @@ export async function recall(
     );
     const rules = await loadGateRules(db, ids);
     const execMs = performance.now() - t1;
-    const byId = new Map(rows.map((r) => [r.id, r]));
     const anchorScore = new Map(anchors.map((a) => [a.id, a.rrf_score]));
     const top = anchors[0]?.rrf_score || 1;
-    const notes: RecallNote[] = [];
-    for (const w of walked) {
-      const n = byId.get(w.note_id);
-      if (!n) continue;
-      const isAnchor = w.depth === 0;
-      notes.push({
-        id: n.id,
-        content: n.content,
-        summary: n.summary,
-        ring: n.ring,
-        tier: n.effective_tier as CriticalityTier,
-        depth: w.depth,
-        weight: isAnchor ? (anchorScore.get(n.id) ?? 0) / top : w.weight,
-        relation_type: w.relation_type,
-        edge_id: w.edge_id,
-        parent_id: w.path.length > 1 ? (w.path[w.path.length - 2] ?? null) : null,
-        system: n.tenant_id === SYSTEM_TENANT_ID,
-      });
-    }
-    // Anchors lead in RRF order; walked notes follow by composite weight.
-    notes.sort((a, b) => {
-      if ((a.depth === 0) !== (b.depth === 0)) return a.depth === 0 ? -1 : 1;
-      return b.weight - a.weight || a.depth - b.depth || (a.id < b.id ? -1 : 1);
-    });
+    const notes = hydrateNotes(walked, rows, anchorScore, top);
     return {
       anchors,
       rules,
@@ -265,6 +430,192 @@ export async function recall(
         semantic: vector ? "ok" : "unavailable",
       },
     };
+  });
+}
+
+export interface ResumeRecallParams {
+  routeSessionId: string;
+  selectedBranchId: string;
+  maxHops?: number;
+  maxForks?: number;
+}
+
+export interface ResumedRecall extends RecallResult {
+  queryText: string;
+  hubNoteId: string;
+}
+
+interface RouteSessionRow {
+  session_id: string;
+  query_text: string;
+  hub_note_id: string;
+  candidate_branches: CandidateBranch[];
+  status: "pending" | "resolved" | "expired";
+  is_expired: boolean;
+}
+
+/**
+ * Resumes a paused interactive route session along `selectedBranchId`
+ * (doc 04 §1.2, M7). Marks expired sessions in-place before throwing
+ * RouteSessionError("route_session_expired") so HTTP 410 is durable.
+ */
+export async function resumeRecall(
+  deps: { tx: TxRunner },
+  ctx: TxContext,
+  params: ResumeRecallParams,
+): Promise<ResumedRecall> {
+  const outcome = await deps.tx(
+    ctx,
+    async (
+      db,
+    ): Promise<{ ok: true; data: ResumedRecall } | { ok: false; error: RouteSessionErrorCode }> => {
+      const t1 = performance.now();
+      const { rows } = await db.query<RouteSessionRow>(
+        `SELECT session_id, query_text, hub_note_id, candidate_branches, status,
+                (expires_at <= clock_timestamp()) AS is_expired
+           FROM route_sessions
+          WHERE session_id = $1
+            FOR UPDATE`,
+        [params.routeSessionId],
+      );
+      const session = rows[0];
+      if (!session) return { ok: false, error: "route_session_not_found" };
+      if (session.status === "expired" || (session.status === "pending" && session.is_expired)) {
+        if (session.status === "pending") {
+          await db.query("UPDATE route_sessions SET status = 'expired' WHERE session_id = $1", [
+            session.session_id,
+          ]);
+        }
+        return { ok: false, error: "route_session_expired" };
+      }
+      if (session.status === "resolved") {
+        return { ok: false, error: "route_session_already_resolved" };
+      }
+      const branches = Array.isArray(session.candidate_branches) ? session.candidate_branches : [];
+      const selected = branches.find((b) => b.branch_id === params.selectedBranchId);
+      if (!selected) return { ok: false, error: "invalid_branch_id" };
+
+      await db.query(
+        `UPDATE route_sessions
+            SET status = 'resolved', resolved_branch_id = $2, resolved_at = clock_timestamp()
+          WHERE session_id = $1`,
+        [session.session_id, selected.branch_id],
+      );
+
+      const maxHops = clampInt(params.maxHops, MAX_HOPS);
+      const maxForks = clampInt(params.maxForks, MAX_FORKS);
+      const branchWeight = selected.score * HOP_ATTENUATION;
+
+      // Focused walk: hub at depth 0, selected branch at depth 1, and only
+      // descendants of the selected branch up to maxHops (no unselected siblings).
+      const { rows: walkRows } = await db.query<TraversalRow>(
+        `WITH RECURSIVE walk AS (
+           SELECT n.id AS note_id, ARRAY[n.id] AS path, 0 AS depth, 1.0::float8 AS weight,
+                  NULL::text AS relation_type, NULL::uuid AS edge_id
+             FROM atomic_notes n
+            WHERE n.id = $1::uuid AND n.status = 'active'
+           UNION ALL
+           SELECT t.id AS note_id, ARRAY[$1::uuid, t.id] AS path, 1 AS depth,
+                  $3::float8 AS weight, $4::text AS relation_type, $5::uuid AS edge_id
+             FROM atomic_notes t
+            WHERE t.id = $2::uuid AND t.status = 'active' AND $3::float8 >= $8
+           UNION ALL
+           SELECT b.note_id, b.path, b.depth, b.weight, b.relation_type, b.edge_id
+             FROM (
+               SELECT t.id AS note_id, w.path || t.id AS path, w.depth + 1 AS depth,
+                      w.weight * e.hebbian_weight::float8 * $7 AS weight,
+                      e.relation_type, e.id AS edge_id,
+                      row_number() OVER (
+                        PARTITION BY w.note_id
+                        ORDER BY w.weight * e.hebbian_weight::float8 DESC, e.id
+                      ) AS fork
+                 FROM walk w
+                 JOIN memory_edges e ON e.source_note_id = w.note_id
+                 JOIN atomic_notes t ON t.id = e.target_note_id
+                WHERE w.depth >= 1
+                  AND w.depth < $6
+                  AND t.status = 'active'
+                  AND t.id <> ALL (w.path)
+                  AND e.relation_type <> 'superseded_by'
+                  AND w.weight * e.hebbian_weight::float8 * $7 >= $8
+             ) b
+            WHERE b.fork <= $9
+         )
+         SELECT note_id, depth, weight, relation_type, edge_id, path FROM (
+           SELECT DISTINCT ON (note_id) *
+             FROM walk
+            ORDER BY note_id, weight DESC, depth
+         ) best
+         ORDER BY weight DESC, depth, note_id
+         LIMIT 500`,
+        [
+          session.hub_note_id,
+          selected.branch_id,
+          branchWeight,
+          selected.relation_type,
+          selected.edge_id,
+          maxHops,
+          HOP_ATTENUATION,
+          TRAVERSAL_WEIGHT_FLOOR,
+          maxForks,
+        ],
+      );
+      const walked = walkRows.map((r) => ({
+        ...r,
+        depth: Number(r.depth),
+        weight: Number(r.weight),
+      }));
+      const ids = walked.map((w) => w.note_id);
+      const { rows: noteRows } = await db.query<NoteRow>(
+        `SELECT id, tenant_id, content, summary, ring, effective_tier FROM atomic_notes WHERE id = ANY($1::uuid[])`,
+        [ids],
+      );
+      const rules = await loadGateRules(db, ids);
+      const execMs = performance.now() - t1;
+      const hubAnchor: Anchor = {
+        id: session.hub_note_id,
+        rrf_score: 1,
+        vector_similarity: null,
+        lexical_score: null,
+        semantic_rank: null,
+        lexical_rank: null,
+      };
+      const notes = hydrateNotes(walked, noteRows, new Map([[session.hub_note_id, 1]]), 1);
+      return {
+        ok: true,
+        data: {
+          queryText: session.query_text,
+          hubNoteId: session.hub_note_id,
+          anchors: [hubAnchor],
+          rules,
+          notes,
+          trace: {
+            anchors_identified: 1,
+            traversed_nodes: Math.max(0, notes.length - 1),
+            execution_ms: Math.round(execMs * 10) / 10,
+            embed_ms: 0,
+            semantic: "ok",
+          },
+        },
+      };
+    },
+  );
+  if (!outcome.ok) throw new RouteSessionError(outcome.error);
+  return outcome.data;
+}
+
+/** Worker sweep: marks overdue pending route sessions expired and prunes old terminal rows. */
+export async function expireRouteSessions(
+  deps: { tx: TxRunner },
+  retainHours = 24,
+): Promise<{ expired: number; deleted: number }> {
+  return deps.tx({ tenant: null, actor: "worker" }, async (db) => {
+    const { rows } = await db.query<{ expired_count: number; deleted_count: number }>(
+      "SELECT expired_count, deleted_count FROM zg_expire_route_sessions($1)",
+      [retainHours],
+    );
+    const r = rows[0];
+    return { expired: Number(r?.expired_count ?? 0), deleted: Number(r?.deleted_count ?? 0) };
   });
 }
 

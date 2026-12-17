@@ -33,6 +33,7 @@ import {
   ingestNote,
   listAudit,
   neighborhood,
+  RouteSessionError,
   requestSleepRun,
   resolveAudit,
   type TxRunner,
@@ -131,7 +132,9 @@ export function createMemoryServer(
       description:
         "Answer a question from stored notes: hybrid search, multi-hop traversal, synthesis, then the Tier 0/1 " +
         "post-check gate. Returns the final answer text with citation ids and the governance outcome (not a " +
-        "stream). finish_reason no_context means memory does not cover the question.",
+        "stream). finish_reason no_context means memory does not cover the question. With interactive=true, " +
+        "an ambiguous hub pauses with finish_reason awaiting_clarification and a qualifying_question; call " +
+        "again with route_session_id and selected_branch_id to resume along the chosen branch.",
       inputSchema: RecallRequest,
       annotations: {
         readOnlyHint: false,
@@ -154,6 +157,9 @@ export function createMemoryServer(
         // A cancelled tools/call aborts synthesis (finish_reason client_closed).
         await runRecall(deps, caller, body, sink, mcpCtx.mcpReq.signal, log);
       } catch (err) {
+        if (err instanceof RouteSessionError) {
+          return fail(err.code);
+        }
         if (err instanceof RecallUnavailable) {
           log.error({ err: err.cause }, "mcp recall failed before synthesis");
           return fail("recall_unavailable");
@@ -166,10 +172,12 @@ export function createMemoryServer(
       const governance = pick("governance_status");
       const final = governance.find((g) => g.phase === "final") ?? null;
       const trace = pick("traversal_trace")[0] ?? null;
+      const question = pick("qualifying_question")[0] ?? null;
       const error = pick("error")[0];
       return ok({
         answer,
         ...complete,
+        ...(question ? { qualifying_question: question } : {}),
         governance: final,
         governance_phases: governance.filter((g) => g.phase !== "final"),
         traversal: trace,

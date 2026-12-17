@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  branchLabel,
   buildContext,
+  buildQualifyingQuestion,
+  type CandidateBranch,
+  detectBranchAmbiguity,
   estimateTokens,
   hopWeight,
   parseCitations,
@@ -101,4 +105,44 @@ test("prompt puts the context and the question in the user turn", () => {
   assert.match(sys?.content ?? "", /Cite every claim/);
   assert.ok(user?.content.includes("[1] (core ring"));
   assert.ok(user?.content.endsWith("Question: How are cycles stopped?"));
+});
+
+const branch = (n: number, score: number, label = `Branch ${n}`): CandidateBranch => ({
+  branch_id: ID(n),
+  edge_id: ID(100 + n),
+  relation_type: "extends",
+  label,
+  score,
+});
+
+test("detectBranchAmbiguity flags close top branches and respects margin = 0", () => {
+  assert.equal(detectBranchAmbiguity([branch(1, 0.85), branch(2, 0.8)], 0.12), 0.05);
+  assert.equal(detectBranchAmbiguity([branch(1, 0.85), branch(2, 0.73)], 0.12), null);
+  assert.equal(detectBranchAmbiguity([branch(1, 0.85), branch(2, 0.5)], 0.12), null);
+  assert.equal(detectBranchAmbiguity([branch(1, 0.85), branch(2, 0.85)], 0), null);
+  assert.equal(detectBranchAmbiguity([branch(1, 0.85)], 0.12), null);
+});
+
+test("branchLabel prefers summary and otherwise uses first sentence or truncated text", () => {
+  assert.equal(branchLabel("Full body here.", "Short summary"), "Short summary");
+  assert.equal(
+    branchLabel("First sentence ends here. Second sentence is ignored.", null),
+    "First sentence ends here.",
+  );
+  const long = "word ".repeat(30).trim();
+  const lbl = branchLabel(long, null);
+  assert.ok(lbl.length <= 80);
+  assert.ok(lbl.endsWith("…"));
+});
+
+test("buildQualifyingQuestion uses hub routing_prompt or lists candidate labels", () => {
+  const b = [branch(1, 0.88, "SQL CTE guard"), branch(2, 0.83, "App-level visited set")];
+  assert.equal(
+    buildQualifyingQuestion("Are you targeting SQL or application code?", b),
+    "Are you targeting SQL or application code?",
+  );
+  const auto2 = buildQualifyingQuestion(null, b);
+  assert.ok(auto2.includes('"SQL CTE guard" or "App-level visited set"'));
+  const auto3 = buildQualifyingQuestion("   ", [...b, branch(3, 0.81, "Graph index")]);
+  assert.ok(auto3.includes('"SQL CTE guard", "App-level visited set", or "Graph index"'));
 });

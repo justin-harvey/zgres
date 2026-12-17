@@ -128,6 +128,13 @@ test("recall: 401 without a key and 400 on bad input, before any database work",
     { query: "x".repeat(4001) },
     { query: "x", max_hops: 1.5 },
     { query: "x", token_budget: 20_000 },
+    {
+      query: "x",
+      route_session_id: "not-a-uuid",
+      selected_branch_id: "aaaaaaaa-0000-4000-8000-000000000001",
+    },
+    { query: "x", route_session_id: "aaaaaaaa-0000-4000-8000-000000000001" },
+    { query: "x", selected_branch_id: "aaaaaaaa-0000-4000-8000-000000000001" },
   ]) {
     const r = await app.inject({ method: "POST", url: "/v1/memories/recall", headers, payload });
     assert.equal(r.statusCode, 400, JSON.stringify(payload).slice(0, 80));
