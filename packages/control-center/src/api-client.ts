@@ -3,6 +3,8 @@
  */
 import type {
   AddTenantMemberRequest,
+  AuditHistoryResponse,
+  AuditStatusFilter,
   AuthConfigResponse,
   AuthMeResponse,
   BackfillChannel,
@@ -37,6 +39,7 @@ import type {
   InterviewSessionDetailResponse,
   InterviewSessionRecord,
   MemoryGraphResponse,
+  MorningDiffResponse,
   PlatformConnectionRecord,
   PlatformConnectionsListResponse,
   ProfileSettingsResponse,
@@ -205,6 +208,22 @@ export class SmeApiClient {
   ): Promise<DeflectionMetricsResponse> {
     const params = new URLSearchParams({ timeframe });
     return this.request("GET", `/api/v1/metrics/deflection?${params.toString()}`);
+  }
+
+  /** CC-6 Morning Diff: what the sleep cycle changed in the last `sinceHours`. */
+  async getMorningDiff(sinceHours = 24): Promise<MorningDiffResponse> {
+    const params = new URLSearchParams({ since_hours: String(sinceHours) });
+    return this.request("GET", `/api/v1/dashboards/morning-diff?${params.toString()}`);
+  }
+
+  /** CC-6 audit history over the hash-chained governance log, newest first. */
+  async listAudit(
+    opts: { status?: AuditStatusFilter; limit?: number; before?: string } = {},
+  ): Promise<AuditHistoryResponse> {
+    const params = new URLSearchParams({ status: opts.status ?? "all" });
+    if (opts.limit) params.set("limit", String(opts.limit));
+    if (opts.before) params.set("before", opts.before);
+    return this.request("GET", `/v1/governance/audit?${params.toString()}`);
   }
 
   async ingestEvent(payload: ChannelEventPayload): Promise<IngestEventResponse> {

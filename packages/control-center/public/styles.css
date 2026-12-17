@@ -1328,3 +1328,25 @@ code.wrap {
     grid-template-columns: 1fr;
   }
 }
+
+/* CC-6: per-row answer-rate bars (KPI view) */
+.rate-bar {
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  height: 12px;
+  max-width: 640px;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+.rate-bar > div {
+  height: 100%;
+  background: var(--accent);
+}
+.t td.bar-cell {
+  width: 30%;
+  min-width: 80px;
+}
+.t td.bar-cell .rate-bar {
+  margin: 0;
+  height: 8px;
+}

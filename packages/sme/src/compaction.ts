@@ -1295,6 +1295,29 @@ export interface DeflectionMetrics {
   total_queries: number;
   automated_resolutions: number;
   escalations: number;
+  /** CC-6: per-platform split of the same window, busiest first. */
+  by_platform?: DeflectionBreakdownRow[];
+  /** CC-6: one row per UTC day in the window that had queries, oldest first. */
+  daily?: (DeflectionBreakdownRow & { day: string })[];
+}
+
+export interface DeflectionBreakdownRow {
+  platform?: string;
+  total_queries: number;
+  automated_resolutions: number;
+  escalations: number;
+  deflection_rate: number;
+}
+
+function breakdownRow(r: { total: string; answered: string; escalated: string }) {
+  const total = Number(r.total);
+  const answered = Number(r.answered);
+  return {
+    total_queries: total,
+    automated_resolutions: answered,
+    escalations: Number(r.escalated),
+    deflection_rate: total > 0 ? Math.round((answered / total) * 10_000) / 10_000 : 0,
+  };
 }
 
 function timeframeToHours(tf: DeflectionTimeframe): number | null {
@@ -1332,11 +1355,40 @@ export async function getDeflectionMetrics(
   const escalated = Number(row?.escalations ?? 0);
   const rate = total > 0 ? Math.round((automated / total) * 10_000) / 10_000 : 0;
 
+  // CC-6 breakdowns over the same window and filter as the headline counts.
+  const grouped = await db.query<{
+    platform: string | null;
+    day: string | null;
+    total: string;
+    answered: string;
+    escalated: string;
+  }>(
+    `SELECT platform, to_char(date_trunc('day', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day,
+            count(*)::text AS total,
+            count(*) FILTER (WHERE outcome = 'answered')::text AS answered,
+            count(*) FILTER (WHERE outcome = 'escalated')::text AS escalated
+       FROM sme_query_events
+      WHERE tenant_id = zg_current_tenant()
+        AND ($1::int IS NULL OR created_at >= clock_timestamp() - make_interval(hours => $1))
+      GROUP BY GROUPING SETS ((platform), (date_trunc('day', created_at AT TIME ZONE 'UTC')))`,
+    [hours],
+  );
+  const byPlatform = grouped.rows
+    .filter((r) => r.platform !== null)
+    .map((r) => ({ platform: r.platform as string, ...breakdownRow(r) }))
+    .sort((a, b) => b.total_queries - a.total_queries || a.platform.localeCompare(b.platform));
+  const daily = grouped.rows
+    .filter((r) => r.day !== null && r.platform === null)
+    .map((r) => ({ day: r.day as string, ...breakdownRow(r) }))
+    .sort((a, b) => a.day.localeCompare(b.day));
+
   return {
     timeframe,
     deflection_rate: rate,
     total_queries: total,
     automated_resolutions: automated,
     escalations: escalated,
+    by_platform: byPlatform,
+    daily,
   };
 }

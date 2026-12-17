@@ -39,8 +39,10 @@
                 >Review queue <span id="nav-pending" class="count hidden"></span
               ></a>
             </li>
+            <li><a href="#morning" data-view="morning">Morning diff</a></li>
             <li><a href="#cleanup" data-view="compaction">Clean-up</a></li>
             <li><a href="#kpis" data-view="metrics">Answer rate</a></li>
+            <li><a href="#audit" data-view="audit">Audit history</a></li>
           </ul>
           <p class="nav-group" id="ng-build">Build</p>
           <ul class="nav" aria-labelledby="ng-build">
@@ -310,6 +312,46 @@
             <span class="muted small demo-hint hidden">Demo: simulated in this browser tab, nothing is sent.</span>
           </form>
           <div id="compaction-body"></div>
+        </section>
+
+        <!-- Morning diff (CC-6) -->
+        <section id="view-morning" class="view hidden" aria-labelledby="h-morning">
+          <header class="vh">
+            <h1 id="h-morning">Morning diff</h1>
+            <p class="muted">
+              What the sleep cycle changed while nobody was looking: runs, ring moves, tag clean-up, the
+              ground-truth floor and teacher verdicts. Dry runs and failed runs are listed but not counted.
+            </p>
+          </header>
+          <div class="toolbar" id="md-buttons" role="group" aria-label="Window">
+            <button class="btn on" type="button" data-md="24">24 hours</button>
+            <button class="btn" type="button" data-md="72">3 days</button>
+            <button class="btn" type="button" data-md="168">7 days</button>
+            <button class="btn" type="button" data-md="720">30 days</button>
+          </div>
+          <div id="morning-body"></div>
+        </section>
+
+        <!-- Audit history (CC-6) -->
+        <section id="view-audit" class="view hidden" aria-labelledby="h-audit">
+          <header class="vh">
+            <h1 id="h-audit">Audit history</h1>
+            <p class="muted">
+              Every governed change, newest first, from the hash-chained audit log
+              (<code>GET /v1/governance/audit</code>). Rows that needed a person show who resolved them.
+            </p>
+          </header>
+          <div class="toolbar">
+            <label class="inline">Show <select id="audit-status">
+              <option value="all" selected>All</option>
+              <option value="open">Waiting for review</option>
+              <option value="resolved">Resolved</option>
+            </select></label>
+            <label class="inline grow">Filter <input id="audit-search" type="search" placeholder="Action, actor or reason" /></label>
+            <button class="btn" type="button" id="audit-refresh">Refresh</button>
+          </div>
+          <table class="t cards" id="audit-table"></table>
+          <p><button class="btn ghost hidden" type="button" id="audit-more">Load older</button></p>
         </section>
 
         <!-- Answer rate -->
