@@ -14,7 +14,8 @@ const ROUTES = {
   kpis: "metrics",
   channels: "simulator",
   setup: "setup",
-  settings: "settings",
+  // Connection merged into Setup step 1 (UX-21); old links still work.
+  settings: "setup",
 };
 const RING_NAME = { core: "Core", active: "Connective", perimeter: "Exterior" };
 
@@ -76,10 +77,32 @@ function table(el, head, rows, empty = "Nothing here yet.") {
     ? rows.join("")
     : `<tr class="empty"><td colspan="${head.length}">${esc(empty)}</td></tr>`;
   el.innerHTML = `<thead><tr>${th}</tr></thead><tbody>${body}</tbody>`;
+  // Column names on each cell, for tables that turn into cards on phones (UX-23).
+  if (el.classList.contains("cards")) {
+    const names = head.map((h) => (typeof h === "string" ? h : h.t));
+    for (const tr of el.tBodies[0].rows)
+      if (!tr.classList.contains("empty"))
+        [...tr.cells].forEach((td, i) => {
+          td.dataset.label = names[i] || "";
+        });
+  }
 }
 
 const ringPill = (tier) => `<span class="pill ${esc(tier)}">${esc(RING_NAME[tier] || tier)}</span>`;
-const tagPills = (tags) => (tags || []).map((t) => `<span class="pill">${esc(t)}</span>`).join("");
+/**
+ * Tag pills with readable names (UX-13). Tables show topic tags only; the inspector
+ * (`all`) also shows source tags such as platform:slack, muted. Raw tag in the tooltip.
+ */
+const tagPills = (tags, all = false) =>
+  (tags || [])
+    .filter((t) => all || !window.ZgTags.isSystem(t))
+    .map((t) => {
+      const label = window.ZgTags.label(t);
+      // Cut from the middle: long tags share a prefix and differ at the end.
+      const short = label.length > 28 ? `${label.slice(0, 9)}…${label.slice(-18)}` : label;
+      return `<span class="pill tag${window.ZgTags.isSystem(t) ? " sys" : ""}" title="${esc(t)}">${esc(short)}</span>`;
+    })
+    .join("");
 const citeBtn = (id, label) =>
   `<button type="button" class="cite" data-node="${esc(id)}">${esc(label || id.slice(0, 8))}</button>`;
 
@@ -277,6 +300,9 @@ function setPendingBadge(n) {
   const b = $("nav-pending");
   b.textContent = String(n);
   b.classList.toggle("hidden", !n);
+  const m = $("menu-pending");
+  m.textContent = String(n);
+  m.classList.toggle("hidden", !n);
 }
 
 async function loadCompaction() {
@@ -598,12 +624,34 @@ function memoryRows() {
       if (o.sectors[si]?.id !== focus) return false;
     }
     if (!q) return true;
-    return `${n.title} ${n.content} ${(n.tags || []).join(" ")}`.toLowerCase().includes(q);
+    const tags = (n.tags || []).flatMap((t) => [t, window.ZgTags.label(t)]);
+    return `${n.title} ${n.content} ${tags.join(" ")}`.toLowerCase().includes(q);
   });
 }
 
+/** UX-20: the table pages at MEM_PAGE rows; the orb still shows every note. */
+const MEM_PAGE = 25;
+const memPager = { page: 0, key: "" };
+
 function renderMemoryTable() {
-  const rows = memoryRows();
+  const all = memoryRows();
+  // A new filter or sector starts at page 1; a selected note pulls its page into view.
+  const key = `${$("mem-search").value}|${orbs["orb-memory"]?.focus || ""}|${all.length}`;
+  if (key !== memPager.key) memPager.page = 0;
+  memPager.key = key;
+  const sel = all.findIndex((n) => n.id === state.selected);
+  const pages = Math.max(1, Math.ceil(all.length / MEM_PAGE));
+  if (sel >= 0 && memPager.selected !== state.selected) memPager.page = Math.floor(sel / MEM_PAGE);
+  memPager.selected = state.selected;
+  memPager.page = Math.min(memPager.page, pages - 1);
+  const start = memPager.page * MEM_PAGE;
+  const rows = all.slice(start, start + MEM_PAGE);
+  $("mem-pager").innerHTML =
+    all.length > MEM_PAGE
+      ? `<span class="muted small">${start + 1} to ${start + rows.length} of ${all.length}</span>
+        <button class="btn sm" type="button" data-mempage="-1"${memPager.page === 0 ? " disabled" : ""}>Previous</button>
+        <button class="btn sm" type="button" data-mempage="1"${memPager.page >= pages - 1 ? " disabled" : ""}>Next</button>`
+      : "";
   table(
     $("mem-table"),
     ["Note", "Ring", "Tags", { t: "Touches", cls: "num" }, "Last used", "Added"],
@@ -646,7 +694,7 @@ function renderInspector() {
     <dl>
       <dt>Ring</dt><dd>${ringPill(n.ring_tier)}</dd>
       <dt>State</dt><dd>${n.mutability === "immutable" ? "Locked rule" : "Can change"} · tier ${esc(n.effective_tier)}</dd>
-      <dt>Tags</dt><dd>${tagPills(n.tags) || "–"}</dd>
+      <dt>Tags</dt><dd>${tagPills(n.tags, true) || "–"}</dd>
       <dt>Touches</dt><dd>${esc(n.touch_count)} (last ${esc(ago(n.last_touched_at))})</dd>
       <dt>Mentions</dt><dd>${esc(n.mention_count)}</dd>
       <dt>Added</dt><dd>${esc(fmtDate(n.created_at))}${n.created_by_role ? ` by ${esc(n.created_by_role)}` : ""}</dd>
@@ -691,12 +739,42 @@ function renderEscalations(target) {
              <button class="btn pri sm" type="button" data-resolve="${esc(e.id)}" data-action="approve"${ro()}>Approve and lock</button>
              <button class="btn sm" type="button" data-resolve="${esc(e.id)}" data-action="reject"${ro()}>Reject</button></td>`
           : `<td>${esc(e.founder_response || e.status.replace(/_/g, " "))}${e.locked_note_id ? ` ${citeBtn(e.locked_note_id, "locked note")}` : ""}</td>`;
-      return `<tr><td>${esc(e.question || e.employee_question)}</td><td class="muted">${esc(e.detected_gap)}</td>
+      return `<tr><td>${esc(e.question || e.employee_question)}</td><td>${gapCell(e)}</td>
         <td>${esc(e.routed_platform)}</td><td>${esc(ago(e.created_at))}</td>${answer}</tr>`;
     }),
     "The queue is empty.",
   );
 }
+
+/**
+ * UX-24: the gap as the closest note plus a score bar against the threshold.
+ * Parses the router's detected_gap sentence (packages/sme/src/router.ts); the
+ * full sentence stays in the tooltip, and unknown wording falls back to it.
+ */
+function gapCell(e) {
+  const gap = e.detected_gap || "";
+  const top = e.candidate_note_ids?.[0];
+  const near = top ? ` ${citeBtn(top, quoted(gap) || "closest note")}` : "";
+  const score = /scored ([\d.]+), below the ([\d.]+)/.exec(gap);
+  let body;
+  if (score) {
+    const [v, t] = [Number(score[1]), Number(score[2])];
+    const w = (x) => `${Math.max(0, Math.min(1, x)) * 100}%`;
+    body = `<div class="small">Closest:${near}</div>
+      <div class="gapbar" role="img" aria-label="Match ${v.toFixed(2)} of the ${t.toFixed(2)} needed">
+        <i class="gap-fill" style="width:${w(v)}"></i><b class="gap-mark" style="left:${w(t)}"></b></div>
+      <div class="muted small">match ${v.toFixed(2)}, needs ${t.toFixed(2)}</div>`;
+  } else if (/^No existing memory/.test(gap)) body = '<span class="small">No matching notes</span>';
+  else if (/^Conflicting policy/.test(gap))
+    body = `<span class="small">Notes disagree:${near}</span>`;
+  else if (/^Only unverified/.test(gap))
+    body = `<span class="small">Only unverified notes matched:${near}</span>`;
+  else return `<span class="muted">${esc(gap)}</span>`;
+  return `<div class="gap" title="${esc(gap)}">${body}</div>`;
+}
+
+/** First "quoted" title in a router gap sentence. */
+const quoted = (s) => /"([^"]+)"/.exec(s)?.[1] || "";
 
 /** Picker label. The public demo shows role and platform only, never a person's name. */
 function reviewerLabel(i) {
@@ -937,9 +1015,9 @@ function renderWizard() {
         <label class="full">Expert name <input id="wiz-name" value="${esc(localStorage.getItem("zg_expert_name") || "")}" placeholder="Support handbook" /></label>
         <label class="full">API base URL <input id="wiz-base" value="${esc(state.baseUrl)}" placeholder="blank = this site" /></label>
         <label class="full">API token <input id="wiz-token" type="password" autocomplete="off" value="${esc(state.token)}" placeholder="blank = the demo token" /></label>
-        <div class="full"><button class="btn" type="button" id="wiz-test">Test connection</button> <span id="wiz-test-out" class="muted"></span></div>
+        <div class="full"><button class="btn" type="button" id="wiz-test">Save and test connection</button> <span id="wiz-test-out" class="muted"></span></div>
       </div>
-      <p class="note">The token decides which expert (tenant) you are working on. Create one on the server with <code>pnpm api:key &lt;tenant&gt; &lt;name&gt;</code>. Sign-in with team accounts is coming soon.</p>
+      <p class="note">The URL and token are kept in this browser tab only (session storage). The token decides which expert (tenant) you are working on. Create one on the server with <code>pnpm api:key &lt;tenant&gt; &lt;name&gt;</code>. Sign-in with team accounts is coming soon.</p>
       <details class="own"${isReadOnly() || !state.baseUrl ? " open" : ""}>
         <summary>Run your own server</summary>
         <p>This site is a read-only demo, so your expert needs a server of its own. On a machine with Docker:</p>
@@ -965,7 +1043,7 @@ ZG_SME_ENABLED=true ZG_CORS_ORIGINS=${esc(location.origin)} deploy/quickstart.sh
       <p class="note">Interviews with an onboarding agent, and importing Slack, Discord and ClickUp history, are coming soon. Live channel messages already arrive through Channels.</p>`;
     renderWizResults();
   } else if (s === 4) {
-    body.innerHTML = `<h2>Questions waiting for an answer</h2><div class="toolbar" id="wiz-reviewer"></div><table class="t" id="wiz-esc"></table>
+    body.innerHTML = `<h2>Questions waiting for an answer</h2><div class="toolbar" id="wiz-reviewer"></div><table class="t cards" id="wiz-esc"></table>
       <h2>Notes added in this setup</h2><table class="t" id="wiz-results"></table>`;
     renderWizResults();
     showReview($("wiz-esc"), "pending");
@@ -1091,10 +1169,9 @@ const LOADERS = {
   compaction: showCleanup,
   metrics: showMetrics,
   simulator: renderSimFeed,
-  setup: renderWizard,
-  settings: () => {
-    $("set-base").value = state.baseUrl;
-    $("set-token").value = state.token;
+  setup: () => {
+    if (location.hash === "#settings") state.wizStep = 1;
+    renderWizard();
   },
 };
 
@@ -1108,8 +1185,18 @@ function route() {
     else a.removeAttribute("aria-current");
   }
   $("tip").classList.add("hidden");
+  // Mobile top bar (UX-22): show where we are, close the menu after navigating.
+  $("cur-view").textContent =
+    document.querySelector(`.nav a[data-view="${view}"]`)?.firstChild?.textContent.trim() || "";
+  setMenu(false);
   Promise.resolve(LOADERS[view]?.()).catch((err) => toast(err.message, "err"));
 }
+
+function setMenu(open) {
+  $("menu-btn").setAttribute("aria-expanded", String(open));
+  document.querySelector(".side").classList.toggle("open", open);
+}
+$("menu-btn").onclick = () => setMenu($("menu-btn").getAttribute("aria-expanded") !== "true");
 
 function saveConnection(base, token) {
   state.baseUrl = base.trim();
@@ -1224,6 +1311,13 @@ $("ask-suggest").addEventListener("click", (ev) => {
   ask(q, Number($("ask-hops").value));
 });
 $("mem-refresh").onclick = showMemory;
+$("mem-pager").addEventListener("click", (ev) => {
+  const step = Number(ev.target.closest("[data-mempage]")?.dataset.mempage);
+  if (!step) return;
+  memPager.page += step;
+  renderMemoryTable();
+  $("mem-table").scrollIntoView({ block: "nearest" });
+});
 $("comp-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   if (!writable()) return;
@@ -1268,12 +1362,6 @@ $("sim-form").addEventListener("submit", async (ev) => {
   } catch (err) {
     toast(`Send failed: ${err.message}`, "err");
   }
-});
-$("settings-form").addEventListener("submit", async (ev) => {
-  ev.preventDefault();
-  saveConnection($("set-base").value, $("set-token").value);
-  const h = await checkHealth();
-  toast(h ? "Connected" : "Could not reach the API", h ? "ok" : "err");
 });
 
 window.addEventListener("hashchange", route);

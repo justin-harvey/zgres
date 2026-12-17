@@ -140,10 +140,23 @@ h2 {
   color: var(--accent);
   font-weight: 600;
 }
-.nav-foot {
-  margin-top: auto;
-  border-top: 1px solid var(--rule-soft);
-  padding-top: 6px;
+.nav-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 2px;
+}
+.nav-group {
+  margin: 10px 8px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.menu-btn,
+.cur-view {
+  display: none;
 }
 .count {
   background: var(--accent);
@@ -154,6 +167,7 @@ h2 {
   font-weight: 600;
 }
 .conn {
+  margin-top: auto;
   font-size: 12px;
   color: var(--muted);
   padding: 6px 8px 0;
@@ -295,6 +309,10 @@ input[type="number"] {
   align-items: center;
   margin-bottom: 12px;
 }
+.toolbar.pager {
+  justify-content: flex-end;
+  margin-top: 8px;
+}
 .toolbar .grow {
   flex: 1;
   min-width: 200px;
@@ -421,6 +439,10 @@ input[type="number"] {
   color: #374151;
   background: #fff;
   white-space: nowrap;
+}
+.pill.sys {
+  color: var(--muted);
+  border-style: dashed;
 }
 .pill.core {
   border-color: #f59e0b;
@@ -759,22 +781,49 @@ select:disabled {
   .shell {
     grid-template-columns: 1fr;
   }
+  /* UX-22: one-row top bar with a menu button. */
   .side {
-    position: static;
+    position: sticky;
+    z-index: 20;
+    background: #fff;
     height: auto;
     flex-direction: row;
     flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 8px 12px;
     border-right: 0;
     border-bottom: 1px solid var(--rule);
   }
-  .nav {
-    display: flex;
-    flex-wrap: wrap;
-  }
-  .nav-foot {
-    margin: 0;
-    border: 0;
+  .brand {
     padding: 0;
+  }
+  .brand span {
+    display: none;
+  }
+  .cur-view {
+    display: block;
+    flex: 1;
+    color: var(--muted);
+  }
+  .menu-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font: inherit;
+    padding: 4px 10px;
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    background: #fff;
+    cursor: pointer;
+  }
+  .nav-wrap {
+    display: none;
+    flex-basis: 100%;
+    padding-bottom: 6px;
+  }
+  .side.open .nav-wrap {
+    display: flex;
   }
   .split,
   .split.wiki {
@@ -794,4 +843,68 @@ select:disabled {
   * {
     scroll-behavior: auto;
   }
+}
+
+/* Review queue: confidence gap (UX-24) */
+.gapbar {
+  position: relative;
+  height: 6px;
+  max-width: 180px;
+  margin: 4px 0 2px;
+  background: var(--rule-soft);
+  border-radius: 3px;
+}
+.gap-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--warn);
+  border-radius: 3px;
+}
+.gap-mark {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+}
+
+/* UX-23: wide tables become cards on phones; the answer box goes full width. */
+@media (max-width: 700px) {
+  .t.cards thead {
+    display: none;
+  }
+  .t.cards,
+  .t.cards tbody,
+  .t.cards tr,
+  .t.cards td {
+    display: block;
+    width: 100%;
+  }
+  .t.cards tr {
+    border-bottom: 1px solid var(--rule);
+    padding: 8px 0;
+  }
+  .t.cards td {
+    border: 0;
+    padding: 3px 10px;
+    text-align: left;
+  }
+  .t.cards td[data-label]:not([data-label=""])::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .t.cards td.answer-cell textarea {
+    width: 100%;
+  }
+  .t.cards td.answer-cell .btn {
+    margin-top: 6px;
+  }
+}
+.gap .cite {
+  text-align: left;
 }
