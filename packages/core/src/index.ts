@@ -196,4 +196,6 @@ export function assignRing(
 
 export * from "./document-import.ts";
 export * from "./governance.ts";
+export * from "./merkle.ts";
+export * from "./observability.ts";
 export * from "./recall.ts";

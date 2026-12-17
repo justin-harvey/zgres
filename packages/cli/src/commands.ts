@@ -16,6 +16,7 @@ import {
 } from "@zgres/llm";
 import {
   checkCredentialStatus,
+  createAuditCheckpoint,
   type Db,
   ESCALATION_ENDPOINT_KINDS,
   ESCALATION_MODES,
@@ -23,6 +24,7 @@ import {
   type EscalationPolicyEndpointKind,
   getEscalationShadowReport,
   getEscalationUsageSummary,
+  getGovernanceHealth,
   getTenantEscalationPolicy,
   parseSecretsMasterKey,
   recordEscalationTestResult,
@@ -31,6 +33,7 @@ import {
   type UpsertEscalationPolicyInput,
   UUID_RE,
   upsertTenantEscalationPolicy,
+  verifyAuditWithCheckpoints,
 } from "@zgres/store";
 
 export const SYSTEM_TENANT = "00000000-0000-0000-0000-000000000000";
@@ -175,15 +178,78 @@ export async function auditResolve(
   });
 }
 
-/** Verifies the global audit hash chain; null means intact. */
+/** Verifies the global audit hash chain and all RFC 9162 Merkle checkpoints. */
 export async function auditVerify(a: AdminCtx) {
-  return asAdmin(a, null, async (db) => {
-    const { rows } = await db.query<{ bad: string | null; n: string }>(
-      "SELECT zg_verify_audit_chain()::text AS bad, (SELECT count(*) FROM governance_audit_log)::text AS n",
-    );
-    const r = rows[0] as { bad: string | null; n: string };
-    return { intact: r.bad === null, first_bad_audit_id: r.bad, rows: Number(r.n) };
+  const v = await verifyAuditWithCheckpoints(a.tx, { actor: a.actor, role: a.role });
+  return {
+    intact: v.ok,
+    chain_ok: v.chain_ok,
+    first_bad_audit_id: v.broken_audit_id,
+    rows: v.chain_length,
+    checkpoints_checked: v.checkpoints_checked,
+    broken_checkpoint_id: v.broken_checkpoint_id,
+    consistency_ok: v.consistency_ok,
+    latest_checkpoint: v.latest_checkpoint,
+  };
+}
+
+/** Creates an RFC 9162 Merkle checkpoint over governance_audit_log (ADR-0001 D12). */
+export async function auditCheckpoint(a: AdminCtx) {
+  return createAuditCheckpoint(a.tx, { actor: a.actor, role: a.role, adminOverride: true });
+}
+
+/** Returns ring distribution, ratios, alerts, and recent ring events (M7/M8). */
+export async function ringsStatus(a: AdminCtx, tenant: string) {
+  if (!UUID_RE.test(tenant)) throw new CliError("tenant must be a uuid");
+  const health = await getGovernanceHealth(a.tx, {
+    tenant: tenant.toLowerCase(),
+    actor: a.actor,
+    role: a.role,
+    adminOverride: true,
   });
+  return {
+    tenant_id: health.tenant_id,
+    rings: health.rings,
+    recent_ring_events: health.recent_ring_events,
+  };
+}
+
+/** Formats a compact terminal dashboard of audit, ring, floor, and checkpoint health. */
+export async function governanceDashboard(a: AdminCtx, tenant: string): Promise<string> {
+  if (!UUID_RE.test(tenant)) throw new CliError("tenant must be a uuid");
+  const [health, verify] = await Promise.all([
+    getGovernanceHealth(a.tx, {
+      tenant: tenant.toLowerCase(),
+      actor: a.actor,
+      role: a.role,
+      adminOverride: true,
+    }),
+    verifyAuditWithCheckpoints(a.tx, { actor: a.actor, role: a.role }),
+  ]);
+  const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
+  const cp = verify.latest_checkpoint;
+  const lines = [
+    `=== Zettel-Gres Governance & Ring Health (${health.tenant_id}) ===`,
+    "",
+    `Rings (active=${health.rings.total_active}):`,
+    `  core:       ${String(health.rings.counts.core).padStart(6)} (${pct(health.rings.ratios.core)})${health.rings.core_alert ? " [ALERT >20%]" : ""}`,
+    `  connective: ${String(health.rings.counts.connective).padStart(6)} (${pct(health.rings.ratios.connective)})`,
+    `  exterior:   ${String(health.rings.counts.exterior).padStart(6)} (${pct(health.rings.ratios.exterior)})${health.rings.exterior_alert ? " [ALERT >60%]" : ""}`,
+    "",
+    `Ground-Truth Floor:`,
+    `  verified:   ${health.ground_truth.overall_verified_notes}/${health.rings.total_active} (${pct(health.ground_truth.overall_verified_ratio)})`,
+    `  paused:     ${health.ground_truth.paused_clusters} of ${health.ground_truth.clusters.length} cluster(s)`,
+    "",
+    `Sleep Cycle:`,
+    `  lag:        ${health.sleep.sleep_lag_minutes} min`,
+    `  last run:   ${health.sleep.last_completed_at ?? "never"}`,
+    "",
+    `Audit & Merkle Integrity:`,
+    `  open escalations: ${health.audit.open_escalations}`,
+    `  chain status:     ${verify.ok ? "INTACT" : "BROKEN"} (${verify.chain_length} rows, ${verify.checkpoints_checked} checkpoints)`,
+    `  latest root:      ${cp ? `${cp.root_hash.slice(0, 16)}... (size=${cp.tree_size}, id=${cp.id})` : "none"}`,
+  ];
+  return `${lines.join("\n")}\n`;
 }
 
 // --- Approved Tier 0/1 sleep verdicts ---------------------------------------

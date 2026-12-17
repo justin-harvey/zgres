@@ -6,11 +6,17 @@
  */
 import type { ServerResponse } from "node:http";
 import {
+  defaultMetrics,
+  defaultTracer,
+  formatTraceparent,
   MAX_FORKS,
   MAX_HOPS,
   MEMORY_RINGS,
+  type MetricsRegistry,
+  parseTraceparent,
   type SemanticVerifier,
   TOKEN_BUDGET,
+  type Tracer,
 } from "@zgres/core";
 import {
   type ChatModel,
@@ -22,10 +28,13 @@ import {
 } from "@zgres/llm";
 import {
   AuditResolveError,
+  createAuditCheckpoint,
   DEFAULT_SLEEP_JOBS,
+  getGovernanceHealth,
   getSleepRun,
   ingestNote,
   listAudit,
+  listAuditCheckpoints,
   listUserTenants,
   NEIGHBORHOOD_MAX_DEPTH,
   NEIGHBORHOOD_MAX_NODES,
@@ -197,11 +206,44 @@ export interface ServerDeps {
   corsOrigins?: readonly string[];
   /** Opt-in Multi-Channel SME routes (/api/v1/*, ADR-0003 D4). */
   sme?: ({ enabled?: boolean } & SmeRouteOptions) | undefined;
+  /** Optional Prometheus metrics registry (defaults to defaultMetrics). */
+  metrics?: MetricsRegistry;
+  /** Optional OpenTelemetry-compatible tracer (defaults to defaultTracer). */
+  tracer?: Tracer;
 }
 
 export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): FastifyInstance {
   const app = Fastify({ bodyLimit: 1_048_576, ...opts });
   const chat = deps.chat ?? new StubChat();
+  const metrics = deps.metrics ?? defaultMetrics;
+  const tracer = deps.tracer ?? defaultTracer;
+
+  app.addHook("onRequest", async (req, reply) => {
+    const incoming = parseTraceparent(
+      typeof req.headers.traceparent === "string" ? req.headers.traceparent : undefined,
+    );
+    const span = tracer.startSpan(`http ${req.method} ${req.url.split("?")[0]}`, {
+      parent: incoming,
+      attributes: { "http.method": req.method, "http.target": req.url.split("?")[0] ?? "/" },
+    });
+    (req as FastifyRequest & { _zgSpan?: ReturnType<Tracer["startSpan"]> })._zgSpan = span;
+    reply.header("traceparent", formatTraceparent(span.context));
+  });
+
+  app.addHook("onResponse", async (req, reply) => {
+    const route = req.routeOptions?.url ?? req.url.split("?")[0] ?? "/";
+    metrics.httpRequests.inc({
+      method: req.method,
+      route,
+      status: String(reply.statusCode),
+    });
+    const span = (req as FastifyRequest & { _zgSpan?: ReturnType<Tracer["startSpan"]> })._zgSpan;
+    if (span) {
+      span.setAttribute("http.status_code", reply.statusCode);
+      span.setStatus(reply.statusCode >= 500 ? "ERROR" : "OK");
+      span.end();
+    }
+  });
 
   const cors = new Set(deps.corsOrigins ?? []);
   if (cors.size > 0) {
@@ -244,7 +286,13 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
     ...(deps.readOnly ? { read_only: true } : {}),
   }));
 
+  app.get("/metrics", async (_req, reply) => {
+    reply.header("content-type", "text/plain; version=0.0.4; charset=utf-8");
+    return metrics.renderPrometheus();
+  });
+
   app.post("/v1/memories/ingest", async (req, reply) => {
+    const t0 = performance.now();
     const resolved = await resolveCaller(deps, req);
     if (!resolved.ok)
       return reply.code(resolved.status).send({
@@ -260,6 +308,7 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
         { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole },
         parsed.data,
       );
+      metrics.ingestDurationMs.observe(performance.now() - t0);
       return reply.code(201).send(result);
     } catch (err) {
       req.log.error({ err }, "ingest failed before the note was persisted");
@@ -302,12 +351,23 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
         });
       },
       send(event, data) {
+        if (
+          event === "governance_status" &&
+          data &&
+          typeof data === "object" &&
+          "post_check" in data &&
+          typeof (data as { post_check?: unknown }).post_check === "string"
+        ) {
+          metrics.gateVerdicts.inc({ outcome: (data as { post_check: string }).post_check });
+        }
         const r = out.res;
         if (r && !r.destroyed) r.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
       },
     };
+    const recallT0 = performance.now();
     try {
       await runRecall(deps, caller, parsed.data, sink, ctrl.signal, req.log);
+      metrics.recallDurationMs.observe(performance.now() - recallT0);
     } catch (err) {
       if (!out.res && err instanceof RouteSessionError) {
         return reply.code(err.httpStatus).send({ error: err.code });
@@ -467,6 +527,85 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
           .code(err.code === "not_found" ? 404 : 409)
           .send({ error: err.code, message: err.message });
       req.log.error({ err }, "audit resolve failed");
+      return reply.code(503).send({ error: "audit_unavailable" });
+    }
+  });
+
+  app.get("/v1/governance/health", async (req, reply) => {
+    const resolved = await resolveCaller(deps, req);
+    if (!resolved.ok)
+      return reply.code(resolved.status).send({
+        error: resolved.error,
+        ...(resolved.message ? { message: resolved.message } : {}),
+      });
+    const { caller } = resolved;
+    try {
+      const health = await getGovernanceHealth(deps.tx, {
+        tenant: caller.tenant,
+        actor: caller.actor,
+        role: deps.dbRole,
+      });
+      for (const ring of MEMORY_RINGS) {
+        metrics.ringNotes.set(health.rings.counts[ring], { tenant: caller.tenant, ring });
+        metrics.ringRatio.set(health.rings.ratios[ring], { tenant: caller.tenant, ring });
+      }
+      metrics.groundTruthRatio.set(health.ground_truth.overall_verified_ratio, {
+        tenant: caller.tenant,
+      });
+      metrics.sleepLagMinutes.set(health.sleep.sleep_lag_minutes, { tenant: caller.tenant });
+      return health;
+    } catch (err) {
+      req.log.error({ err }, "governance health read failed");
+      return reply.code(503).send({ error: "health_unavailable" });
+    }
+  });
+
+  app.get<{ Querystring: { limit?: string } }>(
+    "/v1/governance/audit/checkpoints",
+    async (req, reply) => {
+      const resolved = await resolveCaller(deps, req);
+      if (!resolved.ok)
+        return reply.code(resolved.status).send({
+          error: resolved.error,
+          ...(resolved.message ? { message: resolved.message } : {}),
+        });
+      const { caller } = resolved;
+      const limit = req.query.limit ? Number(req.query.limit) : 20;
+      if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+        return reply.code(400).send({ error: "invalid_limit" });
+      }
+      try {
+        const checkpoints = await listAuditCheckpoints(
+          deps.tx,
+          { actor: caller.actor, role: deps.dbRole },
+          limit,
+        );
+        metrics.merkleCheckpoints.set(checkpoints.length);
+        return { checkpoints };
+      } catch (err) {
+        req.log.error({ err }, "audit checkpoints list failed");
+        return reply.code(503).send({ error: "audit_unavailable" });
+      }
+    },
+  );
+
+  app.post("/v1/governance/audit/checkpoints", async (req, reply) => {
+    const resolved = await resolveCaller(deps, req);
+    if (!resolved.ok)
+      return reply.code(resolved.status).send({
+        error: resolved.error,
+        ...(resolved.message ? { message: resolved.message } : {}),
+      });
+    const { caller } = resolved;
+    if (!caller.admin) return reply.code(403).send({ error: "admin_scope_required" });
+    try {
+      const checkpoint = await createAuditCheckpoint(deps.tx, {
+        actor: caller.actor,
+        role: deps.dbRole,
+      });
+      return reply.code(201).send(checkpoint);
+    } catch (err) {
+      req.log.error({ err }, "audit checkpoint creation failed");
       return reply.code(503).send({ error: "audit_unavailable" });
     }
   });

@@ -10,6 +10,7 @@
  * ZG_TEACHER_MODEL, ZG_TEACHER_EFFORT, ZG_TEACHER_LOCAL_URL,
  * ZG_TEACHER_LOCAL_MODEL). `--once` runs a single pass.
  */
+import { Tracer } from "@zgres/core";
 import { embedderFromEnv, teachersFromEnv } from "@zgres/llm";
 import {
   ClickUpAdapter,
@@ -19,6 +20,7 @@ import {
 } from "@zgres/sme";
 import {
   applyPendingTouches,
+  createAuditCheckpoint,
   expireRouteSessions,
   poolTx,
   retryDueIngestJobs,
@@ -51,6 +53,7 @@ const clickupAdapter =
 let lastClickupSyncAtMs = 0;
 const idempotencyStore = new PostgresIdempotencyStore();
 const teachers = teachersFromEnv();
+const workerTracer = new Tracer({ serviceName: "zettel-worker" });
 console.log(
   JSON.stringify({
     job: "startup",
@@ -88,12 +91,16 @@ do {
     console.error(JSON.stringify({ job: "route_sessions", error: (err as Error).message }));
   }
   if (sleepInterval > 0) {
+    const sleepSpan = workerTracer.startSpan("worker.sleep_pass");
     try {
       const sp = await runSleepPass(
         { tx: deps.tx, teachers, embedder: deps.embedder },
         { intervalMinutes: sleepInterval },
       );
+      sleepSpan.setAttribute("zgres.sleep_runs", sp.runs.length);
+      let completedRuns = 0;
       for (const r of sp.runs) {
+        if (r.status === "completed") completedRuns++;
         console.log(JSON.stringify({ job: "sleep_run", ...r }));
         if (smeEnabled && r.status === "completed") {
           try {
@@ -129,8 +136,30 @@ do {
           }
         }
       }
+      if (completedRuns > 0) {
+        try {
+          const cp = await createAuditCheckpoint(deps.tx, {
+            actor: "zg-worker",
+            role: process.env.ZG_DB_ROLE || undefined,
+          });
+          console.log(
+            JSON.stringify({
+              job: "audit_checkpoint",
+              checkpoint_id: cp.id,
+              tree_size: cp.tree_size,
+              root_hash: cp.root_hash,
+            }),
+          );
+        } catch (err) {
+          console.error(JSON.stringify({ job: "audit_checkpoint", error: (err as Error).message }));
+        }
+      }
+      sleepSpan.setStatus("OK");
     } catch (err) {
+      sleepSpan.setStatus("ERROR", (err as Error).message);
       console.error(JSON.stringify({ job: "sleep", error: (err as Error).message }));
+    } finally {
+      sleepSpan.end();
     }
   }
   if (
