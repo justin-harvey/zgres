@@ -6,7 +6,8 @@
 --      the live-capture toggle, and disconnect bookkeeping. Credentials live
 --      in `tenant_secrets` (names `platform.<connection id>.<kind>`), never here.
 --   2. `import_jobs` columns for platform backfill batches: `connection_id`,
---      `scope` (channels + date range), and progress counters.
+--      `scope` (channels + date range), progress counters and a `progress`
+--      phase snapshot the Control Center polls.
 --   3. `tenant_secrets.provider` gains 'slack', 'discord', 'clickup'.
 --   4. `zg_platform_connection_route(id)`: SECURITY DEFINER lookup the
 --      per-connection webhook URL uses to find its tenant BEFORE signature
@@ -73,7 +74,8 @@ ALTER TABLE import_jobs
   ADD COLUMN items_scanned INT NOT NULL DEFAULT 0 CHECK (items_scanned >= 0),
   ADD COLUMN items_captured INT NOT NULL DEFAULT 0 CHECK (items_captured >= 0),
   ADD COLUMN items_dropped INT NOT NULL DEFAULT 0 CHECK (items_dropped >= 0),
-  ADD COLUMN drop_reasons JSONB NOT NULL DEFAULT '{}'::jsonb;
+  ADD COLUMN drop_reasons JSONB NOT NULL DEFAULT '{}'::jsonb,
+  ADD COLUMN progress JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 CREATE INDEX idx_import_jobs_connection
   ON import_jobs (tenant_id, connection_id, created_at DESC)

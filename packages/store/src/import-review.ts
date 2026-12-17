@@ -45,6 +45,14 @@ export interface ImportJobRecord {
   created_by: string;
   created_at: string;
   updated_at: string;
+  /** CC-5 platform backfill fields (null / 0 for documents). */
+  connection_id?: string | null;
+  scope?: Record<string, unknown>;
+  items_scanned?: number;
+  items_captured?: number;
+  items_dropped?: number;
+  drop_reasons?: Record<string, number>;
+  progress?: Record<string, unknown>;
 }
 
 export interface ProposedNoteRecord {
@@ -269,14 +277,8 @@ export async function runDocumentImport(
   const parsed = parseDocumentBuffer(input.buffer, input.filename, input.mimeType);
   const chunks = chunkDocumentByHeading(parsed.filename, parsed.text);
   const sourceKind: ImportSourceKind = input.sourceKind ?? "document";
-  const nearDupThreshold = input.nearDuplicateThreshold ?? DEFAULT_NEAR_DUPLICATE_THRESHOLD;
 
-  const extraSafeTags = (input.extraTags ?? [])
-    .map((t) => sanitizeProposedTag(t))
-    .filter((t): t is string => t !== null);
-
-  // Step 1: Create import_jobs row and fetch existing active note refs/titles
-  const { jobId, existingByRef, existingTitles } = await deps.tx(ctx, async (db) => {
+  const jobId = await deps.tx(ctx, async (db) => {
     const { rows: jobRows } = await db.query<{ id: string }>(
       `INSERT INTO import_jobs (
          source_kind, source_name, mime_type, file_hash, byte_size,
@@ -295,7 +297,64 @@ export async function runDocumentImport(
     );
     const createdId = jobRows[0]?.id;
     if (!createdId) throw new Error("failed to create import_job");
+    return createdId;
+  });
 
+  return proposeFromChunks(deps, ctx, {
+    jobId,
+    sourceKind,
+    sourceName: parsed.filename,
+    chunks: chunks.map((c) => ({
+      heading: c.heading,
+      sectionSlug: c.sectionSlug,
+      content: c.content,
+      externalRefId: c.externalRefId,
+    })),
+    extraTags: input.extraTags,
+    nearDuplicateThreshold: input.nearDuplicateThreshold,
+  });
+}
+
+export interface ProposalChunk {
+  heading: string;
+  sectionSlug: string;
+  content: string;
+  /** Stable ref; a re-run over the same source updates proposals in place. */
+  externalRefId: string;
+  /** Extra tags for proposals from this chunk only (e.g. platform:slack). */
+  tags?: readonly string[];
+}
+
+export interface ProposeFromChunksInput {
+  /** An existing `import_jobs` row in status 'extracting'. */
+  jobId: string;
+  sourceKind: ImportSourceKind;
+  sourceName: string;
+  chunks: readonly ProposalChunk[];
+  extraTags?: readonly string[];
+  nearDuplicateThreshold?: number;
+  /** Called after each chunk is extracted (progress reporting). */
+  onChunkExtracted?: (done: number, total: number) => Promise<void> | void;
+}
+
+/**
+ * Shared CC-3/CC-5 core: extract every chunk with the strict-JSON agent
+ * (untrusted input), dedupe against active notes, and write pending
+ * `proposed_notes` for the given job, finishing it as 'ready' (or 'failed').
+ */
+export async function proposeFromChunks(
+  deps: DocumentImportDeps,
+  ctx: TxContext,
+  input: ProposeFromChunksInput,
+): Promise<RunDocumentImportResult> {
+  const { jobId, sourceKind, chunks } = input;
+  const nearDupThreshold = input.nearDuplicateThreshold ?? DEFAULT_NEAR_DUPLICATE_THRESHOLD;
+  const extraSafeTags = (input.extraTags ?? [])
+    .map((t) => sanitizeProposedTag(t))
+    .filter((t): t is string => t !== null);
+  const parsed = { filename: input.sourceName };
+
+  const { existingByRef, existingTitles } = await deps.tx(ctx, async (db) => {
     const { rows: noteRows } = await db.query<{
       id: string;
       external_ref_id: string | null;
@@ -318,8 +377,7 @@ export async function runDocumentImport(
       }
       if (r.title) titles.push(r.title);
     }
-
-    return { jobId: createdId, existingByRef: byRef, existingTitles: titles };
+    return { existingByRef: byRef, existingTitles: titles };
   });
 
   // Step 2: Run extraction outside DB transaction (untrusted input -> strict JSON)
@@ -342,7 +400,11 @@ export async function runDocumentImport(
   let unchangedCount = 0;
 
   try {
+    let chunksDone = 0;
     for (const chunk of chunks) {
+      const chunkSafeTags = (chunk.tags ?? [])
+        .map((t) => sanitizeProposedTag(t))
+        .filter((t): t is string => t !== null);
       const extracted = await deps.extractor.extract({
         filename: parsed.filename,
         sectionHeading: chunk.heading,
@@ -356,7 +418,7 @@ export async function runDocumentImport(
         const note = extracted.notes[i]!;
         const externalRefId = total === 1 ? chunk.externalRefId : `${chunk.externalRefId}:${i + 1}`;
         const contentHash = computeContentHash(note.content);
-        const mergedTags = [...new Set([...note.tags, ...extraSafeTags])];
+        const mergedTags = [...new Set([...note.tags, ...chunkSafeTags, ...extraSafeTags])];
 
         const existing = existingByRef.get(externalRefId);
         if (existing) {
@@ -395,6 +457,8 @@ export async function runDocumentImport(
           });
         }
       }
+      chunksDone++;
+      await input.onChunkExtracted?.(chunksDone, chunks.length);
     }
 
     // Step 3: Embed new candidates to detect semantic near-duplicates against active notes
