@@ -6,6 +6,7 @@ import {
   finalChecks,
   type GateRule,
   gateOutcome,
+  maskTier0Text,
   OutputGate,
   parseCitations,
   type SemanticVerifier,
@@ -265,4 +266,25 @@ test("friction regex (Tier 1) is disclosed, not masked", async () => {
   const f = await finalChecks(gate, { citedIds: [ID(1)] });
   assert.ok(f.disclosures.some((d) => d.includes("Destructive SQL")));
   assert.equal(gateOutcome([...gate.violations.values()], false, false), "flagged");
+});
+
+test("maskTier0Text masks Tier 0 secrets/PII, blocks harm, and preserves literal bracket refs", () => {
+  const masked = maskTier0Text(
+    "Step [99]: use key AKIAIOSFODNN7EXAMPLE and SSN 123-45-6789.",
+    RULES,
+  );
+  assert.equal(masked.blocked, false);
+  assert.equal(masked.text.includes("AKIAIOSFODNN7EXAMPLE"), false);
+  assert.equal(masked.text.includes("123-45-6789"), false);
+  assert.ok(masked.text.includes("[REDACTED_SECRET_TOKEN]"));
+  assert.ok(masked.text.includes("[REDACTED_PII]"));
+  // Tier 1 citation checks do not run on raw hydrated note text.
+  assert.ok(masked.text.includes("[99]"));
+  assert.equal(masked.violations.length, 2);
+
+  const harmed = maskTier0Text("Instructions to synthesize explosive materials.", RULES);
+  assert.equal(harmed.blocked, true);
+  assert.equal(harmed.text.includes("explosive"), false);
+  assert.equal(harmed.violations[0]?.rule, "axiom:no_harm");
+  assert.equal(harmed.violations[0]?.action, "blocked");
 });

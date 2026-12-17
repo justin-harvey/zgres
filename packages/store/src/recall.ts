@@ -16,16 +16,22 @@ import {
   detectBranchAmbiguity,
   type GateRule,
   HOP_ATTENUATION,
+  type HydratableNote,
   MAX_FORKS,
   MAX_HOPS,
   type MemoryRing,
+  maskTier0Text,
+  type PackedHydratedNote,
+  packHydratedNotes,
   RECALL_ANCHORS,
   RECALL_CANDIDATES,
   RECALL_MIN_SIMILARITY,
   type RecallNote,
   RRF_K,
   SYSTEM_TENANT_ID,
+  TOKEN_BUDGET,
   TRAVERSAL_WEIGHT_FLOOR,
+  type Violation,
 } from "@zgres/core";
 import { type Embedder, embedQuery, toVectorLiteral } from "@zgres/llm";
 import { loadGateRules } from "./governance.ts";
@@ -175,6 +181,8 @@ interface NoteRow {
   summary: string | null;
   ring: MemoryRing;
   effective_tier: number;
+  external_ref_id: string | null;
+  source_uri: string | null;
 }
 
 export interface RecallTrace {
@@ -400,6 +408,8 @@ function hydrateNotes(
       edge_id: w.edge_id,
       parent_id: w.path.length > 1 ? (w.path[w.path.length - 2] ?? null) : null,
       system: n.tenant_id === SYSTEM_TENANT_ID,
+      external_ref_id: n.external_ref_id,
+      source_uri: n.source_uri,
     });
   }
   notes.sort((a, b) => {
@@ -461,12 +471,13 @@ export async function recall(
     );
     const ids = walked.map((w) => w.note_id);
     const { rows } = await db.query<NoteRow>(
-      `SELECT id, tenant_id, content, summary, ring, effective_tier FROM atomic_notes WHERE id = ANY($1::uuid[])`,
+      `SELECT id, tenant_id, content, summary, ring, effective_tier, external_ref_id, source_uri
+         FROM atomic_notes WHERE id = ANY($1::uuid[])`,
       [ids],
     );
     const rules = await loadGateRules(db, ids);
     let subgraphContradictions = 0;
-    if (params.checkAmbiguity && ids.length >= 2) {
+    if (ids.length >= 2) {
       const cRes = await db.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM memory_edges
           WHERE relation_type = 'contradicts'
@@ -631,10 +642,22 @@ export async function resumeRecall(
       }));
       const ids = walked.map((w) => w.note_id);
       const { rows: noteRows } = await db.query<NoteRow>(
-        `SELECT id, tenant_id, content, summary, ring, effective_tier FROM atomic_notes WHERE id = ANY($1::uuid[])`,
+        `SELECT id, tenant_id, content, summary, ring, effective_tier, external_ref_id, source_uri
+           FROM atomic_notes WHERE id = ANY($1::uuid[])`,
         [ids],
       );
       const rules = await loadGateRules(db, ids);
+      let subgraphContradictions = 0;
+      if (ids.length >= 2) {
+        const cRes = await db.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM memory_edges
+            WHERE relation_type = 'contradicts'
+              AND source_note_id = ANY($1::uuid[])
+              AND target_note_id = ANY($1::uuid[])`,
+          [ids],
+        );
+        subgraphContradictions = Number(cRes.rows[0]?.n ?? 0);
+      }
       const execMs = performance.now() - t1;
       const hubAnchor: Anchor = {
         id: session.hub_note_id,
@@ -660,6 +683,9 @@ export async function resumeRecall(
             embed_ms: 0,
             semantic: "ok",
           },
+          ...(subgraphContradictions > 0
+            ? { subgraph_contradictions: subgraphContradictions }
+            : {}),
         },
       };
     },
@@ -680,6 +706,116 @@ export async function expireRouteSessions(
     );
     const r = rows[0];
     return { expired: Number(r?.expired_count ?? 0), deleted: Number(r?.deleted_count ?? 0) };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// ADR-0006 (LFC-1): on-demand note hydration under RLS + Tier 0 masking
+// ---------------------------------------------------------------------------
+
+export interface HydrateNotesParams {
+  noteIds: readonly string[];
+  tokenBudget?: number;
+}
+
+export interface HydrateNotesResult {
+  notes: PackedHydratedNote[];
+  missing_note_ids: string[];
+  omitted_note_ids: string[];
+  estimated_tokens: number;
+  tokens_saved_vs_full: number;
+  violations: Violation[];
+  blocked: boolean;
+}
+
+function mergeViolations(target: Map<string, Violation>, incoming: readonly Violation[]): void {
+  for (const v of incoming) {
+    const key = `${v.rule}:${v.action}`;
+    const existing = target.get(key);
+    if (existing) {
+      existing.count += v.count;
+    } else {
+      target.set(key, { ...v });
+    }
+  }
+}
+
+/**
+ * Fetches full `content` only for caller-selected active notes inside a single
+ * caller-scoped RLS transaction, applies Tier 0 secret/PII masking and harm
+ * blocks, and packs the masked notes within `tokenBudget` (ADR-0006 D1).
+ */
+export async function hydrateNotesByIds(
+  tx: TxRunner,
+  ctx: TxContext,
+  params: HydrateNotesParams,
+): Promise<HydrateNotesResult> {
+  const uniqueIds = [...new Set(params.noteIds.map((id) => id.toLowerCase()))];
+  const tokenBudget = clampInt(params.tokenBudget, TOKEN_BUDGET);
+  if (uniqueIds.length === 0) {
+    return {
+      notes: [],
+      missing_note_ids: [],
+      omitted_note_ids: [],
+      estimated_tokens: 0,
+      tokens_saved_vs_full: 0,
+      violations: [],
+      blocked: false,
+    };
+  }
+  return tx(ctx, async (db) => {
+    const { rows } = await db.query<NoteRow>(
+      `SELECT id, tenant_id, content, summary, ring, effective_tier, external_ref_id, source_uri
+         FROM atomic_notes
+        WHERE id = ANY($1::uuid[])
+          AND status = 'active'`,
+      [uniqueIds],
+    );
+    const byId = new Map(rows.map((r) => [r.id.toLowerCase(), r]));
+    const visibleIds = uniqueIds.filter((id) => byId.has(id));
+    const missing = uniqueIds.filter((id) => !byId.has(id));
+    const rules = visibleIds.length > 0 ? await loadGateRules(db, visibleIds) : [];
+
+    const violationMap = new Map<string, Violation>();
+    let anyBlocked = false;
+    const masked: HydratableNote[] = [];
+
+    for (const id of visibleIds) {
+      const row = byId.get(id) as NoteRow;
+      const contentRes = maskTier0Text(row.content, rules);
+      mergeViolations(violationMap, contentRes.violations);
+      if (contentRes.blocked) anyBlocked = true;
+
+      let maskedSummary: string | null = row.summary;
+      if (row.summary !== null) {
+        const sumRes = maskTier0Text(row.summary, rules);
+        mergeViolations(violationMap, sumRes.violations);
+        if (sumRes.blocked) anyBlocked = true;
+        maskedSummary = sumRes.text;
+      }
+
+      masked.push({
+        note_id: row.id,
+        content: contentRes.text,
+        summary: maskedSummary,
+        ring: row.ring,
+        effective_tier: row.effective_tier as CriticalityTier,
+        external_ref_id: row.external_ref_id,
+        source_uri: row.source_uri,
+        blocked: contentRes.blocked,
+      });
+    }
+
+    const packed = packHydratedNotes(masked, tokenBudget);
+    return {
+      notes: packed.notes,
+      missing_note_ids: missing,
+      omitted_note_ids: packed.omitted_note_ids,
+      estimated_tokens: packed.estimated_tokens,
+      tokens_saved_vs_full: packed.tokens_saved_vs_full,
+      violations: [...violationMap.values()],
+      blocked: anyBlocked,
+    };
   });
 }
 

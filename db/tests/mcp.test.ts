@@ -78,6 +78,7 @@ test("MCP memory profile: tool list, ingest, recall, graph, sleep and audit", { 
     assert.deepEqual(await mcp.names(), [
       "tool_governance_list_audit",
       "tool_graph_neighborhood",
+      "tool_memory_hydrate",
       "tool_memory_ingest",
       "tool_memory_recall",
       "tool_sleep_cycle_status",
@@ -133,6 +134,9 @@ test("MCP input validation: schemas reject what the REST API rejects", { skip },
       ["tool_memory_ingest", { content: "   " }],
       ["tool_memory_ingest", { content: "x", tenant_id: TENANT_B }],
       ["tool_memory_recall", { query: "q", max_hops: 99 }],
+      ["tool_memory_recall", { query: "q", fidelity: "raw" }],
+      ["tool_memory_hydrate", { note_ids: [] }],
+      ["tool_memory_hydrate", { note_ids: ["not-a-uuid"] }],
       ["tool_graph_neighborhood", { note_id: "not-a-uuid" }],
       ["tool_sleep_cycle_trigger", { jobs: ["format_disk"] }],
     ] as const) {

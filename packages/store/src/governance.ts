@@ -147,6 +147,54 @@ export async function finishRecall(
   );
 }
 
+export interface HydrateAudit {
+  hydrate_id: string;
+  outcome: string;
+  violations: Violation[];
+  note_ids: string[];
+}
+
+/**
+ * Records a hash-chained governance audit row when Tier 0 masking or blocking
+ * fired during on-demand hydration (ADR-0006 D1).
+ */
+export async function recordHydrateAudit(
+  tx: TxRunner,
+  ctx: TxContext,
+  audit: HydrateAudit,
+): Promise<string> {
+  return tx(ctx, async (db) => {
+    const veto = audit.violations.some((v) => v.severity === "veto");
+    const { rows } = await db.query<{ id: string }>(
+      `INSERT INTO governance_audit_log (action, target_table, target_id, new_state, reason, requires_review)
+       VALUES ($1, 'hydrate', $2, $3, $4, $5) RETURNING id`,
+      [
+        `post_check:${audit.outcome}`,
+        audit.hydrate_id,
+        JSON.stringify({
+          outcome: audit.outcome,
+          note_ids: audit.note_ids,
+          violations: audit.violations.map(
+            ({ rule, tier, check_type, severity, action, count }) => ({
+              rule,
+              tier,
+              check_type,
+              severity,
+              action,
+              count,
+            }),
+          ),
+        }),
+        audit.violations
+          .map((v) => `${v.rule} ${v.action}${v.count > 1 ? ` x${v.count}` : ""}: ${v.details}`)
+          .join("; "),
+        veto,
+      ],
+    );
+    return String(rows[0]?.id);
+  });
+}
+
 /** Open touch rows older than this are treated as abandoned (no citation data). */
 export const TOUCH_ABANDON_MINUTES = 10;
 

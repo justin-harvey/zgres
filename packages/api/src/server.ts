@@ -9,6 +9,7 @@ import {
   MAX_FORKS,
   MAX_HOPS,
   MEMORY_RINGS,
+  RECALL_FIDELITIES,
   type SemanticVerifier,
   TOKEN_BUDGET,
 } from "@zgres/core";
@@ -50,7 +51,7 @@ import { registerConnectionRoutes } from "./connection-routes.ts";
 import { registerImportRoutes } from "./import-routes.ts";
 import { registerInterviewRoutes } from "./interview-routes.ts";
 import type { JwtUser, SupabaseJwtVerifier } from "./jwt.ts";
-import { type RecallSink, RecallUnavailable, runRecall } from "./recall-run.ts";
+import { type RecallSink, RecallUnavailable, runHydrate, runRecall } from "./recall-run.ts";
 import { registerSettingsRoutes } from "./settings-routes.ts";
 import { registerSmeRoutes, type SmeRouteOptions } from "./sme-routes.ts";
 
@@ -68,6 +69,13 @@ export const IngestRequest = z.strictObject({
     .refine((s) => s.trim().length > 0, "content must not be blank")
     // Postgres text cannot hold NUL; reject loudly rather than alter the input.
     .refine((s) => !s.includes("\u0000"), "content must not contain NUL characters"),
+  summary: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .refine((s) => !s.includes("\u0000"), "summary must not contain NUL characters")
+    .optional(),
   source_uri: z.string().min(1).max(2048).optional(),
   initial_tags: z
     .array(z.string().trim().min(1).max(64))
@@ -95,6 +103,8 @@ export const RecallRequest = z
     max_hops: bounded(MAX_HOPS),
     max_forks: bounded(MAX_FORKS),
     token_budget: bounded(TOKEN_BUDGET),
+    // Low-fidelity recall mode (ADR-0006 D1): default "full" for backward compatibility.
+    fidelity: z.enum(RECALL_FIDELITIES).default("full"),
     // include_governance_trace adds rule details to governance_status (M4).
     include_governance_trace: z.boolean().optional(),
     // Interactive decision-tree routing (M7, ADR-0001 D24).
@@ -107,6 +117,18 @@ export const RecallRequest = z
     "route_session_id and selected_branch_id must be provided together",
   );
 export type RecallRequest = z.infer<typeof RecallRequest>;
+
+export const MAX_HYDRATE_NOTES = 50;
+
+export const HydrateRequest = z.strictObject({
+  note_ids: z
+    .array(z.string().regex(UUID_RE, "note_ids must contain UUIDs"))
+    .min(1)
+    .max(MAX_HYDRATE_NOTES)
+    .transform((ids) => [...new Set(ids.map((id) => id.toLowerCase()))]),
+  token_budget: bounded(TOKEN_BUDGET),
+});
+export type HydrateRequest = z.infer<typeof HydrateRequest>;
 
 export const NeighborhoodQuery = z.strictObject({
   depth: z.coerce.number().int().min(1).max(NEIGHBORHOOD_MAX_DEPTH).default(1),
@@ -234,7 +256,9 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
     app.addHook("onRequest", async (req, reply) => {
       const m = req.method;
       if (m === "GET" || m === "HEAD" || m === "OPTIONS") return;
-      if (m === "POST" && req.url.split("?")[0] === "/v1/memories/recall") return;
+      const path = req.url.split("?")[0];
+      if (m === "POST" && (path === "/v1/memories/recall" || path === "/v1/memories/hydrate"))
+        return;
       return reply.code(403).send({
         error: "read_only",
         message:
@@ -325,6 +349,24 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
       req.log.error({ err }, "recall failed while streaming");
     }
     out.res?.end();
+  });
+
+  app.post("/v1/memories/hydrate", async (req, reply) => {
+    const resolved = await resolveCaller(deps, req);
+    if (!resolved.ok)
+      return reply.code(resolved.status).send({
+        error: resolved.error,
+        ...(resolved.message ? { message: resolved.message } : {}),
+      });
+    const { caller } = resolved;
+    const parsed = HydrateRequest.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send(invalid(parsed.error));
+    try {
+      return await runHydrate(deps, caller, parsed.data, req.log);
+    } catch (err) {
+      req.log.error({ err }, "hydrate failed");
+      return reply.code(503).send({ error: "hydrate_unavailable" });
+    }
   });
 
   app.get<{ Params: { note_id: string }; Querystring: Record<string, string> }>(

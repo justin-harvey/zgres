@@ -3,10 +3,13 @@
 Living list of open items. Milestone scope lives in `BUILD-PLAN.md`; this file tracks open engineering work across milestones.
 
 ## ▶ NEXT SESSION PICKUP
-- **Updated:** 2026-12-17 · **Branch:** `main` (merged `cc-4-conflict-cards` @ `ec2d241`, pushed) · **Working tree:** clean.
-- **Verified gates (2026-12-17, fresh scratch DB `zgres_cc4cards` migrated 0001 to 0029):** `pnpm typecheck` (0 errors), `pnpm test` 147/147 unit, `pnpm test:db` 133/133 (incl. new `db/tests/cc4_conflict_cards.test.ts`). Local `zettel_gres` is migrated through `0029_cc4_conflict_cards.sql`. Biome: warnings only (non-null assertions in the new test, same style as the CC-4 test). Browser-verified headless at 1440 and 390: two cards render side by side, Keep B with a reason, the locked-rule confirm dialog, Both true scoped editor, empty state, two `conflict:*` audit rows, no console errors.
-- **Landed this session:** the **CC-4 conflict card** (ADR-0005 CC-4): one side-by-side card per contradicting note pair, four actions (keep A, keep B, reconcile, both true in different cases), loser superseded never deleted, `conflict:<action>` audit row, resolving is not locking, superseding a locked rule needs explicit owner/admin confirmation.
-- **Next concrete step:** **CC-6 dashboards**. Conflict-card follow-ups are listed under CC-4 below.
+- **Updated:** 2026-12-17 · **Branch:** `main` (merged `lfc-context-layer` @ `6ccd488` on top of `cc-4-conflict-cards` @ `ec2d241`, pushed) · **Working tree:** clean.
+- **Verified gates (2026-12-17):** `tsc -b` (0 errors), `biome check` on all 13 LFC files (0 errors, 0 warnings), unit tests (155/155), DB integration suite (`lfc.test.ts` 4/4, `mcp.test.ts` 5/5, `route_sessions.test.ts` 4/4, `recall.test.ts` 10/10, `readonly.test.ts` 1/1; full suite 135/136 on dev `zettel_gres`, migrated through `0029_cc4_conflict_cards.sql`; the 1 failure is the known pre-existing `governance.test.ts` touch-rows pollution).
+- **Landed this session (`lfc-context-layer` -> `main`):**
+  - **ADR-0006 accepted (`docs/adr/0006-low-fidelity-context-layer.md`):** caller-supplied `atomic_notes.summary` with deterministic first-sentence/80-char fallback; both pointer handoff and optional governed MCP federation proxy planned for `LFC-4`.
+  - **LFC-1 (Summary-first recall & on-demand hydration):** `fidelity: "index" | "summary" | "full"` on `POST /v1/memories/recall` and `tool_memory_recall` (`index` makes 0 chat calls, returns ranked stubs + traversed edges with `maskTier0Text`), optional `summary` on ingest, `POST /v1/memories/hydrate` and `tool_memory_hydrate` with single-tx RLS, Tier 0 masking/blocking + `hydrate` audit rows, and `estimated_tokens` / `tokens_saved_vs_full`.
+  - **LFC-2 (Zero-token disambiguation & hydration hints):** `fidelity: "index"` + M7 `interactive: true` route sessions (`awaiting_clarification` -> resume at 0 chat tokens) and deterministic `evaluateHydrationHint` (`sufficient_at_index` | `hydrate_local_notes` | `hydrate_external_source`).
+- **Next concrete step:** Start **LFC-3** (external context-graph projection and sync adapter in `docs/adr/0006-low-fidelity-context-layer.md`) or **CC-6 dashboards** (`BACKLOG.md`).
 
 ## Next up
 - **Done:** M0 to M7 and Multi-Channel SME (`SME-0` to `SME-6`) are merged to `main`, with `v0.1.0` published to GHCR (`ghcr.io/justin-harvey/zgres:0.1.0`, MIT) and a read-only demo at `https://z-gres.netlify.app`.
@@ -34,7 +37,7 @@ Living list of open items. Milestone scope lives in `BUILD-PLAN.md`; this file t
     - **Follow-ups (not started):** (a) hosted OAuth install for Slack / Discord / ClickUp (needs app credentials registered per platform; today the admin pastes bot credentials). (b) Discord live *passive* capture needs a Gateway relay: the interactions webhook only delivers slash commands and components, not channel messages (backfill works). (c) ClickUp: auto-register the task webhook against the connection URL via the API (today the admin creates it in ClickUp). (d) Tie live-captured notes to their connection so "remove notes" on disconnect can include them (today only backfilled notes are removed). (e) Move backfill to the worker with resume for very large ranges (today it runs in the API process; caps 25 channels / 366 days / 2000 messages per channel). (f) Real-workspace smoke test with a Slack test app before go-live.
   - **CC-6:** dashboards (Memory Radar, Escalation Inbox, Morning Diff, KPI, Simulator, audit history).
   - **Decided (Justin, 2026-12-16):** extraction and interview agent = Claude with consent; visual direction = utilitarian; hosted by us with each SME bringing its own Claude key; CC-1 extends the existing zero-dependency `packages/control-center` at `/app`.
-- **Low-Fidelity Context & Progressive Hydration (ADR-0006, Proposed 2026-12-16):** `LFC-1` to `LFC-5` added below.
+- **Low-Fidelity Context & Progressive Hydration (ADR-0006, Accepted 2026-12-17):** **LFC-1 & LFC-2 done (merged to `main`)**; `LFC-3` to `LFC-5` tracked below.
 
 ## Resuming in a new session
 - **Local stack:** `docker compose -f deploy/docker-compose.yml up -d` starts four services, all CPU:
@@ -177,18 +180,18 @@ Source spec: `docs/spec/06 - Zettel-Gres_ Multi-Channel SME Backend Architecture
 - Done: verified with `pnpm typecheck`, `pnpm lint`, 96 unit tests, and 89 DB integration tests, including full end-to-end coverage of all six views through the Control Center proxy server.
 
 ## Future work: Low-Fidelity Context & Progressive Hydration (LFC-1 to LFC-5)
-Tracked from `docs/adr/0006-low-fidelity-context-layer.md` (Proposed 2026-12-16). Enables `zgres` to act as a low-fidelity, bounded-token front-end index and router in front of high-fidelity operational context graphs and large SOP repositories so agents only hydrate full notes or upstream workflow nodes when needed.
+Tracked from `docs/adr/0006-low-fidelity-context-layer.md` (Accepted 2026-12-17). Enables `zgres` to act as a low-fidelity, bounded-token front-end index and router in front of high-fidelity operational context graphs and large SOP repositories so agents only hydrate full notes or upstream workflow nodes when needed.
 
-### LFC-1. Summary-first recall and on-demand hydration (after M7)
-- Add `fidelity: "index" | "summary" | "full"` (default `"full"`) to `POST /v1/memories/recall` and `tool_memory_recall`: `index` skips chat synthesis and returns compact node stubs (`note_id`, `summary`/label fallback, `ring`, `effective_tier`, `external_ref_id`, `source_uri`, edges); `summary` packs summaries into `token_budget`.
-- Add `POST /v1/memories/hydrate` and `tool_memory_hydrate` (`note_ids[]`, `token_budget`) with RLS and Tier 0 masking.
-- Report `estimated_tokens` and `tokens_saved_vs_full` on recall/hydrate responses.
-- **Exit:** unit, DB, and MCP tests confirm `fidelity: "index"` makes 0 chat-model calls, enforces RLS and Tier 0 masking on hydrate, and respects `token_budget`.
+### LFC-1. Summary-first recall and on-demand hydration (done, merged to `main` 2026-12-17)
+- Done: `fidelity: "index" | "summary" | "full"` (default `"full"`) on `POST /v1/memories/recall` and `tool_memory_recall` (`packages/core/src/recall.ts`, `packages/api/src/recall-run.ts`, `packages/api/src/server.ts`, `packages/mcp/src/server.ts`), plus optional caller-supplied `summary` on `POST /v1/memories/ingest` and `tool_memory_ingest` (`packages/store/src/ingest.ts`).
+- Done: `POST /v1/memories/hydrate` and `tool_memory_hydrate` (`note_ids[]`, `token_budget`) backed by single-tx RLS `hydrateNotesByIds`, `maskTier0Text` Tier 0 masking/blocking, `packHydratedNotes`, and `recordHydrateAudit` (`packages/core/src/governance.ts`, `packages/store/src/{recall,governance}.ts`).
+- Done: `estimated_tokens` and `tokens_saved_vs_full` reported on recall and hydrate responses.
+- Verified: unit (`packages/core/test/{recall,governance}.test.ts`, `packages/api/test/api.test.ts`), DB, REST, and MCP tests (`db/tests/lfc.test.ts`, `db/tests/mcp.test.ts`).
 
-### LFC-2. Zero-token disambiguation and hydration hints (after LFC-1)
-- Allow `fidelity: "index"` to combine with M7 `interactive: true` route sessions (`qualifying_question`, `route_session_id`, `selected_branch_id`) so MCP clients disambiguate ambiguous hubs at 0 LLM tokens before hydrating payloads.
-- Add deterministic `hydration_hint` (`sufficient_at_index` | `hydrate_local_notes` | `hydrate_external_source`) derived from `ring`, `effective_tier`, `contradictions`, `max_hops`, `ambiguity`, and `external_ref_id`.
-- **Exit:** MCP test runs a 2-step disambiguation (`index` -> `awaiting_clarification` -> resume) using 0 chat tokens and asserts expected `hydration_hint` values across `core`, `contradicts`, and external-pointer fixtures.
+### LFC-2. Zero-token disambiguation and hydration hints (done, merged to `main` 2026-12-17)
+- Done: `fidelity: "index"` combines with M7 `interactive: true` route sessions (`qualifying_question`, `route_session_id`, `selected_branch_id`) for 0-chat-token 2-step disambiguation over REST and MCP.
+- Done: deterministic `evaluateHydrationHint` (`sufficient_at_index` | `hydrate_local_notes` | `hydrate_external_source`) derived from `ring`, `effective_tier`, `contradictions`, `max_hops`, `ambiguity`, and external pointers (`external_ref_id`, external `source_uri`), with subgraph contradiction detection active on both `recall` and `resumeRecall`.
+- Verified: unit (`packages/core/test/recall.test.ts`) and MCP/DB exit tests (`db/tests/lfc.test.ts`).
 
 ### LFC-3. External context-graph projection and sync adapter (after m7-v2-topology merge with main)
 - Build projection adapter + worker sync job ingesting high-fidelity external process graphs (MCP/JSON export) into compact `atomic_notes` + typed `memory_edges`, preserving `external_ref_id`, `source_uri`, and `content_hash` (ADR-0003 D1).
