@@ -52,6 +52,7 @@ import { registerDashboardRoutes } from "./dashboard-routes.ts";
 import { registerImportRoutes } from "./import-routes.ts";
 import { registerInterviewRoutes } from "./interview-routes.ts";
 import type { JwtUser, SupabaseJwtVerifier } from "./jwt.ts";
+import { registerProjectionRoutes } from "./projection-routes.ts";
 import { type RecallSink, RecallUnavailable, runHydrate, runRecall } from "./recall-run.ts";
 import { registerSettingsRoutes } from "./settings-routes.ts";
 import { registerSmeRoutes, type SmeRouteOptions } from "./sme-routes.ts";
@@ -526,6 +527,7 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
   registerDashboardRoutes(app, deps);
   registerInterviewRoutes(app, deps);
   registerConnectionRoutes(app, deps);
+  registerProjectionRoutes(app, deps);
 
   const smeEnabled = deps.sme?.enabled ?? process.env.ZG_SME_ENABLED === "true";
   if (smeEnabled) {

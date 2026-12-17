@@ -196,4 +196,6 @@ export function assignRing(
 
 export * from "./document-import.ts";
 export * from "./governance.ts";
+export * from "./projection.ts";
+export * from "./projection-example.ts";
 export * from "./recall.ts";
