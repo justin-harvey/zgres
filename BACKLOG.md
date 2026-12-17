@@ -17,6 +17,9 @@
 
 Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file holds what is still open across milestones.
 
+## UX backlog (public demo + Control Center)
+- **Moved to its own file: `docs/UX-BACKLOG.md`** (24 items, UX-01 to UX-24, created 2026-12-16 from a UX/UI review of `https://z-gres.netlify.app`). Main finding: the demo works against the landing page's pitch (placeholder models echo note titles, Deep Learning Cookbook corpus, no link walks, 0% answered). Order: Phase 0 quick wins → Phase 1 demo content (new corpus UX-11, real answers UX-12) → Phase 2 guided flow → Phase 3 layout/mobile. Open decisions for Justin are listed at the bottom of that file.
+
 ## Next up
 - **Done:** M0 to M4 are merged to `main` (M2 = PR #3, M3 = PR #4; M4 merged directly without a PR at `375791c`, 2026-12-14, at Justin's request).
 - **M4 (done):** post-check gate, governance_status, hash-chained audit rows, touch queue + worker Query C, migration 0011 (amended Tier 0 secret/PII/harm rules). Exit evidence in `docs/bench/M4.md`; decisions in ADR-0001 D16. Handoff: `HANDOFF-2026-12-14-m4.md`.
