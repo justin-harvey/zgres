@@ -4,7 +4,8 @@
 
 | | |
 |---|---|
-| **Status** | V1 Lean MVP: milestones M0 to M5 are merged to `main`; M6 (MCP server, `zg` admin CLI, container image) is released as `v0.1.0` |
+| **Status** | Core M0 to M7 merged to `main` (`v0.1.0` on GHCR), plus Multi-Channel SME (`packages/sme`) and Control Center UI (`packages/control-center`) |
+| **Live demo** | [z-gres.netlify.app](https://z-gres.netlify.app) (landing page at `/`, read-only Control Center at `/app`) |
 | **Stack** | TypeScript on Node 24 (pnpm workspaces), Fastify + zod, PostgreSQL 16 + pgvector, llama.cpp (CPU by default) |
 | **Interfaces** | REST `/v1/...` with Server-Sent Events, and an MCP server (stdio or Streamable HTTP) with a tool per endpoint ([docs/mcp.md](docs/mcp.md)) |
 | **Specs** | [docs/spec](docs/spec) (docs 00 to 05), with the decisions that override them in [docs/adr](docs/adr) |
@@ -420,15 +421,18 @@ zgres/
   packages/mcp/       MCP server (memory and sleep-agent profiles)
   packages/cli/       zg admin CLI (doc 05 procedures)
   packages/worker/    background worker
+  packages/sme/       multi-channel SME adapters, gateway, router, escalation, living wiki
+  packages/control-center/  static Control Center UI and /api/v1 proxy
   scripts/            migrate, db-logins, embed-seed, api-key, sleep-tenant
   bench/              corpus generator and benchmarks
   deploy/             Dockerfile, docker-compose.yml, quickstart.sh, .env.example
-  docs/spec/          the five source specs and architecture diagrams
-  docs/adr/           ADR-0001 (spec reconciliation, D1 to D18), ADR-0002 (teacher ladder)
+  docs/spec/          the source specs and architecture diagrams
+  docs/adr/           ADR-0001 to ADR-0006 (reconciliation, teacher ladder, SME, escalation, Control Center, low-fidelity context)
   docs/runbooks/      tenant onboarding, agent prompt, governance procedures, Supabase
+  docs/handoffs/      milestone close-out notes
   docs/mcp.md         MCP tools and client setup
   docs/bench/         measured results per milestone
-  BUILD-PLAN.md  BACKLOG.md  HANDOFF-*.md
+  BUILD-PLAN.md  BACKLOG.md
 ```
 
 ## Roadmap
@@ -442,7 +446,7 @@ zgres/
 | M4 | Post-check governance gate, hash-chained audit, async reinforcement | Done |
 | M5 | Sleep cycle V1, teacher ladder (ADR-0002), governance audit API | Done |
 | M6 | MCP server (memory and sleep-agent profiles), `zg` admin CLI (doc 05 procedures), container image and GHCR workflow, quick start, Supabase hardening, `v0.1.0` | Done, `v0.1.0` |
-| M7 | V2 topology: ring migration, interactive decision-tree routing, two-tier online cascade, tag hygiene, the 15% human ground-truth floor | Planned |
+| M7 | V2 topology: ring migration, interactive decision-tree routing, two-tier online cascade, tag hygiene, the 15% human ground-truth floor | Done |
 | M8 | Multi-hop benchmark against flat RAG, nightly drift suite, audit dashboard, OpenTelemetry and Prometheus, Merkle checkpoints, security review, `v1.0.0` | Planned |
 
 ## Known limitations
@@ -477,6 +481,6 @@ These are tracked in [BACKLOG.md](BACKLOG.md) and stated here so nobody over-rea
 
 ## Contributing and license
 
-Work proceeds one milestone at a time. Each milestone closes with a `HANDOFF-YYYY-MM-DD-<milestone>.md` and an updated `BACKLOG.md`, and its exit gate is tested, not asserted. Repository docs avoid em dashes.
+Work proceeds one milestone at a time. Each milestone closes with a handoff note in `docs/handoffs/` and an updated `BACKLOG.md`, and its exit gate is tested, not asserted. Repository docs avoid em dashes.
 
 Released under the [MIT License](LICENSE).

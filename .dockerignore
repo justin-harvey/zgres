@@ -13,4 +13,5 @@ bench
 db/tests
 packages/*/test
 HANDOFF-*.md
+docs/handoffs/
 **/.quickstart.env
