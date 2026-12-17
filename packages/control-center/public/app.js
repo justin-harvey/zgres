@@ -492,6 +492,7 @@ function renderSectors(o) {
       dot.style.background = s.color;
       const count = document.createElement("b");
       count.textContent = String(s.n);
+      b.title = s.full || s.label;
       b.append(dot, document.createTextNode(s.label), count);
       b.onclick = () => {
         o.setFocus(o.focus === s.id ? null : s.id);

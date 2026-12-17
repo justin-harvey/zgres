@@ -39,31 +39,66 @@
   };
 
   /** Top tags by note count become sectors; everything else shares "other". */
+  const tailOf = (tag) => tag.slice(tag.lastIndexOf(":") + 1) || tag;
+
+  /** Labels without the namespace and without a prefix every label shares, then cut to 22. */
+  function shortLabels(tags) {
+    const tails = tags.map(tailOf);
+    let common = "";
+    if (tails.length > 1) {
+      common = tails.reduce((a, b) => {
+        let i = 0;
+        while (i < a.length && a[i] === b[i]) i++;
+        return a.slice(0, i);
+      });
+      common = common.slice(0, common.search(/[-_ ][^-_ ]*$/) + 1);
+    }
+    return tails.map((t) => {
+      const rest = t.slice(common.length) || t;
+      return rest.length > 22 ? `${rest.slice(0, 21)}…` : rest;
+    });
+  }
+
   function buildSectors(nodes) {
     const counts = new Map();
     for (const n of nodes) for (const t of n.tags || []) counts.set(t, (counts.get(t) || 0) + 1);
-    const top = [...counts.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .slice(0, MAX_SECTORS);
-    const sectors = top.map(([id, n], i) => ({ id, label: id, color: PALETTE[i], n: 0, total: n }));
-    const idx = new Map(sectors.map((s, i) => [s.id, i]));
-    const pick = (n) => {
-      let best = -1;
+    // A tag on more than half the notes (e.g. "artifact:doc") says nothing about where a
+    // note belongs, so it is not a sector unless nothing else is left.
+    const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const specific = ranked.filter(([, c]) => c <= nodes.length / 2);
+    const candidates = (specific.length ? specific : ranked).slice(0, MAX_SECTORS);
+    const total = new Map(candidates);
+    // Each note goes to its most specific candidate tag (fewest notes).
+    const assigned = nodes.map((n) => {
+      let best = null;
       for (const t of n.tags || []) {
-        const i = idx.get(t);
-        if (i !== undefined && (best < 0 || i < best)) best = i;
+        if (!total.has(t)) continue;
+        if (best === null || total.get(t) < total.get(best)) best = t;
       }
       return best;
-    };
-    const assigned = nodes.map(pick);
-    if (assigned.some((i) => i < 0)) {
-      const label = top.length ? "other" : "untagged";
-      sectors.push({ id: "__other", label, color: OTHER, n: 0, total: 0 });
+    });
+    const used = candidates.filter(([id]) => assigned.includes(id));
+    const labels = shortLabels(used.map(([id]) => id));
+    const sectors = used.map(([id], i) => ({
+      id,
+      label: labels[i],
+      full: id,
+      color: PALETTE[i],
+      n: 0,
+    }));
+    const idx = new Map(sectors.map((s, i) => [s.id, i]));
+    if (assigned.some((t) => t === null)) {
+      sectors.push({
+        id: "__other",
+        label: sectors.length ? "other" : "untagged",
+        full: "",
+        color: OTHER,
+        n: 0,
+      });
     }
-    const other = sectors.length - 1;
     const sectorOf = new Map();
     nodes.forEach((n, k) => {
-      const i = assigned[k] < 0 ? other : assigned[k];
+      const i = assigned[k] === null ? sectors.length - 1 : idx.get(assigned[k]);
       sectors[i].n++;
       sectorOf.set(n.id, i);
     });
@@ -156,7 +191,7 @@
       this.dpr = dpr;
       this.canvas.width = W * dpr;
       this.canvas.height = H * dpr;
-      const room = this.labels && W >= 520 ? 70 : 22;
+      const room = this.labels && W >= 520 ? 104 : 22;
       this.geo = {
         W,
         H,
