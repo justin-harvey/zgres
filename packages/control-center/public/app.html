@@ -15,6 +15,14 @@
           Menu <span id="menu-pending" class="count hidden"></span>
         </button>
         <div class="nav-wrap" id="nav-wrap">
+          <div id="workspace-box" class="workspace-box hidden">
+            <label class="ws-label" for="sme-switcher">Active SME</label>
+            <select id="sme-switcher" aria-label="Switch SME workspace"></select>
+            <div class="ws-meta">
+              <span id="ws-user" class="muted small"></span>
+              <span id="ws-role" class="pill"></span>
+            </div>
+          </div>
           <ul class="nav">
             <li><a href="#overview" data-view="overview">Overview</a></li>
           </ul>
@@ -37,6 +45,7 @@
           <p class="nav-group" id="ng-build">Build</p>
           <ul class="nav" aria-labelledby="ng-build">
             <li><a href="#setup" data-view="setup">Setup and connection</a></li>
+            <li><a href="#account" data-view="account">Account and team</a></li>
             <li><a href="#channels" data-view="simulator">Channels</a></li>
           </ul>
           <div class="conn" id="conn">Checking API…</div>
@@ -239,6 +248,107 @@
           </form>
           <h2>Sent this session</h2>
           <table class="t" id="sim-feed"></table>
+        </section>
+
+        <!-- Account & team (CC-1: sign-in, SME switcher, member roles) -->
+        <section id="view-account" class="view hidden" aria-labelledby="h-account">
+          <header class="vh">
+            <h1 id="h-account">Account and team</h1>
+            <p class="muted">
+              Sign in with Supabase Auth or a bearer token, create or switch SME workspaces, and
+              manage team roles (<code>owner</code>, <code>admin</code>, <code>member</code>).
+            </p>
+          </header>
+
+          <div id="account-signed-out">
+            <h2>Sign in</h2>
+            <div id="supabase-signin-box" class="hidden">
+              <form id="magic-link-form" class="form-grid">
+                <label class="full">Email for magic link
+                  <input id="auth-email" type="email" required placeholder="founder@company.com" />
+                </label>
+                <div class="full">
+                  <button class="btn pri" type="submit">Send magic link</button>
+                  <span id="auth-magic-status" class="muted small"></span>
+                </div>
+              </form>
+              <form id="password-signin-form" class="form-grid" style="margin-top:12px">
+                <label>Email <input id="auth-pw-email" type="email" required placeholder="founder@company.com" /></label>
+                <label>Password <input id="auth-pw-pass" type="password" required /></label>
+                <div class="full">
+                  <button class="btn" type="submit">Sign in with password</button>
+                </div>
+              </form>
+            </div>
+            <p id="supabase-unconfigured-note" class="note muted small">
+              Supabase Auth is not configured on this server yet. Paste a Supabase JWT or API key
+              below (or configure <code>ZG_SUPABASE_URL</code> and <code>ZG_SUPABASE_ANON_KEY</code>).
+            </p>
+            <form id="token-signin-form" class="form-grid">
+              <label class="full">Bearer token (JWT or API key)
+                <input id="auth-token-input" type="password" required placeholder="eyJ... or zg_..." />
+              </label>
+              <div class="full">
+                <button class="btn pri" type="submit">Use token</button>
+              </div>
+            </form>
+          </div>
+
+          <div id="account-signed-in" class="hidden">
+            <div class="account-bar">
+              <div>
+                <strong id="acct-user-label"></strong>
+                <span id="acct-auth-kind" class="pill"></span>
+              </div>
+              <button class="btn" type="button" id="acct-signout">Sign out</button>
+            </div>
+
+            <h2>Your SME workspaces</h2>
+            <table class="t cards" id="acct-tenants-table"></table>
+
+            <div id="acct-create-tenant-box">
+              <h2>Create a new SME</h2>
+              <form id="create-tenant-form" class="form-grid">
+                <label>SME name <input id="new-tenant-name" required maxlength="120" placeholder="Acme Support SME" /></label>
+                <label>Primary channel
+                  <select id="new-tenant-channel">
+                    <option value="simulator">Simulator / Web</option>
+                    <option value="slack">Slack</option>
+                    <option value="discord">Discord</option>
+                    <option value="clickup">ClickUp</option>
+                    <option value="email">Email</option>
+                    <option value="sms">SMS</option>
+                  </select>
+                </label>
+                <div class="full">
+                  <button class="btn pri" type="submit">Create SME</button>
+                </div>
+              </form>
+            </div>
+
+            <div id="acct-members-box" class="hidden">
+              <h2>Team members <span id="acct-members-sme" class="muted small"></span></h2>
+              <table class="t cards" id="acct-members-table"></table>
+              <form id="add-member-form" class="form-grid hidden" style="margin-top:12px">
+                <label>User ID (Auth sub) <input id="mem-user-id" required placeholder="user-uuid" /></label>
+                <label>Email <input id="mem-email" type="email" required placeholder="teammate@company.com" /></label>
+                <label>Display name <input id="mem-name" placeholder="optional" /></label>
+                <label>Role
+                  <select id="mem-role">
+                    <option value="member">member</option>
+                    <option value="admin">admin</option>
+                    <option value="owner">owner</option>
+                  </select>
+                </label>
+                <div class="full">
+                  <button class="btn pri" type="submit">Add member</button>
+                </div>
+              </form>
+              <p id="acct-members-readonly" class="muted small hidden">
+                You are signed in as a <code>member</code>. Only owners and admins can invite or change roles.
+              </p>
+            </div>
+          </div>
         </section>
 
         <!-- Setup wizard -->

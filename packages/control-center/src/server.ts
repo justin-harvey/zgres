@@ -69,6 +69,9 @@ async function proxyToApi(
   if (typeof req.headers.accept === "string") {
     headers.accept = req.headers.accept;
   }
+  if (typeof req.headers["x-tenant-id"] === "string") {
+    headers["x-tenant-id"] = req.headers["x-tenant-id"];
+  }
   if (typeof req.headers.authorization === "string") {
     headers.authorization = req.headers.authorization;
   } else if (defaultToken) {

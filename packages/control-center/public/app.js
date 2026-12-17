@@ -14,6 +14,7 @@ const ROUTES = {
   kpis: "metrics",
   channels: "simulator",
   setup: "setup",
+  account: "account",
   // Connection merged into Setup step 1 (UX-21); old links still work.
   settings: "setup",
 };
@@ -22,6 +23,9 @@ const RING_NAME = { core: "Core", active: "Connective", perimeter: "Exterior" };
 const state = {
   baseUrl: sessionStorage.getItem("zg_api_base") || "",
   token: sessionStorage.getItem("zg_api_token") || "",
+  tenantId: sessionStorage.getItem("zg_tenant_id") || "",
+  authConfig: null,
+  me: null,
   health: null,
   graph: null,
   selected: null,
@@ -204,6 +208,7 @@ function apiHeaders(json) {
   const h = { accept: "application/json" };
   if (json) h["content-type"] = "application/json";
   if (state.token) h.authorization = `Bearer ${state.token}`;
+  if (state.tenantId) h["x-tenant-id"] = state.tenantId;
   return h;
 }
 
@@ -1173,6 +1178,7 @@ const LOADERS = {
     if (location.hash === "#settings") state.wizStep = 1;
     renderWizard();
   },
+  account: showAccount,
 };
 
 function route() {
@@ -1364,7 +1370,341 @@ $("sim-form").addEventListener("submit", async (ev) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// CC-1 Account, sign-in, SME workspace switcher, and team members
+// ---------------------------------------------------------------------------
+
+function captureSupabaseHashToken() {
+  const hash = location.hash;
+  if (!hash || !hash.includes("access_token=")) return;
+  const params = new URLSearchParams(hash.replace(/^#/, ""));
+  const accessToken = params.get("access_token");
+  if (accessToken) {
+    state.token = accessToken;
+    sessionStorage.setItem("zg_api_token", accessToken);
+    history.replaceState(null, "", `${location.pathname}#account`);
+  }
+}
+
+function activeMembership() {
+  const tenants = state.me?.tenants || [];
+  if (!tenants.length) return null;
+  return tenants.find((t) => t.tenant_id === state.tenantId) || tenants[0];
+}
+
+function setActiveTenant(tenantId, reload = true) {
+  state.tenantId = tenantId || "";
+  if (state.tenantId) sessionStorage.setItem("zg_tenant_id", state.tenantId);
+  else sessionStorage.removeItem("zg_tenant_id");
+  renderWorkspaceSidebar();
+  if (reload) {
+    state.graph = null;
+    state.escalations = [];
+    state.wiki = [];
+    state.compaction = undefined;
+    state.metrics = null;
+    loadEscalations("pending").catch(() => {});
+    route();
+  }
+}
+
+function renderWorkspaceSidebar() {
+  const box = $("workspace-box");
+  if (!state.me) {
+    box.classList.add("hidden");
+    return;
+  }
+  const tenants = state.me.tenants || [];
+  const active = activeMembership();
+  if (active && state.tenantId !== active.tenant_id) {
+    state.tenantId = active.tenant_id;
+    sessionStorage.setItem("zg_tenant_id", active.tenant_id);
+  }
+  const sel = $("sme-switcher");
+  if (tenants.length > 0) {
+    sel.innerHTML = tenants
+      .map(
+        (t) =>
+          `<option value="${esc(t.tenant_id)}"${t.tenant_id === active?.tenant_id ? " selected" : ""}>${esc(t.tenant_name)}</option>`,
+      )
+      .join("");
+    sel.disabled = tenants.length <= 1;
+  } else {
+    sel.innerHTML = `<option value="">No SME yet</option>`;
+    sel.disabled = true;
+  }
+  $("ws-user").textContent = state.me.user.email || state.me.user.display_name || state.me.user.id;
+  $("ws-role").textContent = active ? active.role : state.me.auth_kind;
+  box.classList.remove("hidden");
+}
+
+async function loadAuthState() {
+  try {
+    state.authConfig = await api("GET", "/api/v1/auth/config");
+  } catch {
+    state.authConfig = null;
+  }
+  if (!state.token) {
+    state.me = null;
+    renderWorkspaceSidebar();
+    return;
+  }
+  try {
+    state.me = await api("GET", "/api/v1/auth/me");
+  } catch {
+    state.me = null;
+  }
+  renderWorkspaceSidebar();
+}
+
+async function showAccount() {
+  await loadAuthState();
+  const cfg = state.authConfig;
+  const supaReady = Boolean(
+    cfg?.supabase_auth_enabled && cfg?.supabase_url && cfg?.supabase_anon_key,
+  );
+  $("supabase-signin-box").classList.toggle("hidden", !supaReady);
+  $("supabase-unconfigured-note").classList.toggle("hidden", supaReady);
+
+  const signedIn = Boolean(state.me);
+  $("account-signed-out").classList.toggle("hidden", signedIn);
+  $("account-signed-in").classList.toggle("hidden", !signedIn);
+  if (!signedIn) return;
+
+  $("acct-user-label").textContent =
+    state.me.user.email || state.me.user.display_name || state.me.user.id;
+  $("acct-auth-kind").textContent = state.me.auth_kind === "jwt" ? "Signed in" : "API key";
+  $("acct-create-tenant-box").classList.toggle("hidden", state.me.auth_kind !== "jwt");
+
+  const active = activeMembership();
+  const tenants = state.me.tenants || [];
+  table(
+    $("acct-tenants-table"),
+    ["SME workspace", "Role", "Status", "Action"],
+    tenants.map((t) => {
+      const isCur = t.tenant_id === active?.tenant_id;
+      return `<tr>
+        <td><b>${esc(t.tenant_name)}</b><br><span class="muted small">${esc(t.tenant_id)}</span></td>
+        <td><span class="pill">${esc(t.role)}</span></td>
+        <td>${isCur ? "Active" : "Available"}</td>
+        <td class="actions">${
+          isCur
+            ? `<span class="muted small">Selected</span>`
+            : `<button class="btn" type="button" data-switch-tenant="${esc(t.tenant_id)}">Switch</button>`
+        }</td>
+      </tr>`;
+    }),
+    "You do not belong to an SME yet. Create one below to get started.",
+  );
+
+  const memBox = $("acct-members-box");
+  if (!active) {
+    memBox.classList.add("hidden");
+    return;
+  }
+  memBox.classList.remove("hidden");
+  $("acct-members-sme").textContent = `(${active.tenant_name})`;
+
+  const canManage =
+    state.me.auth_kind === "api_key" || active.role === "owner" || active.role === "admin";
+  $("add-member-form").classList.toggle("hidden", !canManage);
+  $("acct-members-readonly").classList.toggle("hidden", canManage);
+
+  try {
+    const res = await api("GET", `/api/v1/tenants/${encodeURIComponent(active.tenant_id)}/members`);
+    const members = res.members || [];
+    table(
+      $("acct-members-table"),
+      ["Member", "Role", "Added", "Actions"],
+      members.map((m) => {
+        const actions = canManage
+          ? `<select data-member-role="${esc(m.id)}" aria-label="Role for ${esc(m.email)}">
+               <option value="member"${m.role === "member" ? " selected" : ""}>member</option>
+               <option value="admin"${m.role === "admin" ? " selected" : ""}>admin</option>
+               <option value="owner"${m.role === "owner" ? " selected" : ""}>owner</option>
+             </select>
+             <button class="btn" type="button" data-remove-member="${esc(m.id)}">Remove</button>`
+          : `<span class="muted small">Read only</span>`;
+        return `<tr>
+          <td><b>${esc(m.email)}</b>${m.display_name ? `<br><span class="muted small">${esc(m.display_name)}</span>` : ""}</td>
+          <td><span class="pill">${esc(m.role)}</span></td>
+          <td class="muted small">${esc(fmtDate(m.created_at))}</td>
+          <td class="actions">${actions}</td>
+        </tr>`;
+      }),
+      "No human members recorded yet.",
+    );
+  } catch (err) {
+    table($("acct-members-table"), ["Member", "Role", "Added", "Actions"], [], err.message);
+  }
+}
+
+$("sme-switcher").addEventListener("change", (ev) => {
+  const id = ev.target.value;
+  if (id) setActiveTenant(id, true);
+});
+
+$("magic-link-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const cfg = state.authConfig;
+  if (!cfg?.supabase_url || !cfg?.supabase_anon_key) return;
+  const email = $("auth-email").value.trim();
+  try {
+    const res = await fetch(`${cfg.supabase_url}/auth/v1/otp`, {
+      method: "POST",
+      headers: {
+        apikey: cfg.supabase_anon_key,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        email,
+        options: { emailRedirectTo: `${location.origin}/app#account` },
+      }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    $("auth-magic-status").textContent = `Check ${email} for your sign-in link.`;
+    toast("Magic link sent");
+  } catch (err) {
+    toast(`Magic link failed: ${err.message}`, "err");
+  }
+});
+
+$("password-signin-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const cfg = state.authConfig;
+  if (!cfg?.supabase_url || !cfg?.supabase_anon_key) return;
+  const email = $("auth-pw-email").value.trim();
+  const password = $("auth-pw-pass").value;
+  try {
+    const res = await fetch(`${cfg.supabase_url}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: {
+        apikey: cfg.supabase_anon_key,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ email, password }),
+    });
+    const body = await res.json();
+    if (!res.ok || !body.access_token) {
+      throw new Error(body.error_description || body.msg || `HTTP ${res.status}`);
+    }
+    state.token = body.access_token;
+    sessionStorage.setItem("zg_api_token", state.token);
+    toast("Signed in");
+    await checkHealth();
+    await showAccount();
+  } catch (err) {
+    toast(`Sign-in failed: ${err.message}`, "err");
+  }
+});
+
+$("token-signin-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const tok = $("auth-token-input").value.trim();
+  if (!tok) return;
+  state.token = tok;
+  sessionStorage.setItem("zg_api_token", tok);
+  $("auth-token-input").value = "";
+  await checkHealth();
+  await showAccount();
+  if (state.me) toast("Signed in");
+  else toast("Token was rejected by the API", "err");
+});
+
+$("acct-signout").addEventListener("click", async () => {
+  state.token = "";
+  state.tenantId = "";
+  state.me = null;
+  sessionStorage.removeItem("zg_api_token");
+  sessionStorage.removeItem("zg_tenant_id");
+  renderWorkspaceSidebar();
+  await checkHealth();
+  await showAccount();
+  toast("Signed out");
+});
+
+$("create-tenant-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const name = $("new-tenant-name").value.trim();
+  const founder_preferred_channel = $("new-tenant-channel").value;
+  if (!name) return;
+  try {
+    const created = await api("POST", "/api/v1/tenants", { name, founder_preferred_channel });
+    $("new-tenant-name").value = "";
+    toast(`Created SME "${created.tenant_name}"`);
+    await loadAuthState();
+    setActiveTenant(created.tenant_id, false);
+    await showAccount();
+  } catch (err) {
+    toast(`Create SME failed: ${err.message}`, "err");
+  }
+});
+
+$("add-member-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const active = activeMembership();
+  if (!active) return;
+  try {
+    await api("POST", `/api/v1/tenants/${encodeURIComponent(active.tenant_id)}/members`, {
+      user_id: $("mem-user-id").value.trim(),
+      email: $("mem-email").value.trim(),
+      display_name: $("mem-name").value.trim() || undefined,
+      role: $("mem-role").value,
+    });
+    $("mem-user-id").value = "";
+    $("mem-email").value = "";
+    $("mem-name").value = "";
+    toast("Member added");
+    await showAccount();
+  } catch (err) {
+    toast(`Add member failed: ${err.message}`, "err");
+  }
+});
+
+$("acct-tenants-table").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("[data-switch-tenant]");
+  if (!btn) return;
+  setActiveTenant(btn.dataset.switchTenant, true);
+  toast("Switched SME workspace");
+});
+
+$("acct-members-table").addEventListener("change", async (ev) => {
+  const sel = ev.target.closest("[data-member-role]");
+  const active = activeMembership();
+  if (!sel || !active) return;
+  try {
+    await api(
+      "PATCH",
+      `/api/v1/tenants/${encodeURIComponent(active.tenant_id)}/members/${encodeURIComponent(sel.dataset.memberRole)}`,
+      { role: sel.value },
+    );
+    toast("Role updated");
+    await showAccount();
+  } catch (err) {
+    toast(`Role update failed: ${err.message}`, "err");
+    await showAccount();
+  }
+});
+
+$("acct-members-table").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("[data-remove-member]");
+  const active = activeMembership();
+  if (!btn || !active) return;
+  try {
+    await api(
+      "DELETE",
+      `/api/v1/tenants/${encodeURIComponent(active.tenant_id)}/members/${encodeURIComponent(btn.dataset.removeMember)}`,
+    );
+    toast("Member removed");
+    await showAccount();
+  } catch (err) {
+    toast(`Remove failed: ${err.message}`, "err");
+  }
+});
+
+captureSupabaseHashToken();
 window.addEventListener("hashchange", route);
 checkHealth();
-loadEscalations("pending").catch(() => {});
-route();
+loadAuthState()
+  .then(() => loadEscalations("pending").catch(() => {}))
+  .finally(() => route());

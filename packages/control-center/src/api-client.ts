@@ -2,10 +2,15 @@
  * Typed HTTP client strictly targeting the doc 06 Section 6 REST API surface.
  */
 import type {
+  AddTenantMemberRequest,
+  AuthConfigResponse,
+  AuthMeResponse,
   ChannelEventPayload,
   CompactionRunRecord,
   CompactionRunRequest,
   CompactionRunResponse,
+  CreatedTenantResponse,
+  CreateTenantRequest,
   DeflectionMetricsResponse,
   DeflectionTimeframe,
   EscalationStatus,
@@ -15,6 +20,9 @@ import type {
   ResolveEscalationRequest,
   ResolveEscalationResponse,
   SmeRingTier,
+  TenantMemberItem,
+  TenantMemberRole,
+  UserTenantMembership,
   WikiDocumentDetail,
   WikiListResponse,
 } from "./types.ts";
@@ -34,24 +42,32 @@ export class SmeApiError extends Error {
 export interface SmeApiClientOptions {
   baseUrl: string;
   token?: string;
+  tenantId?: string;
   fetchImpl?: typeof fetch;
 }
 
 export class SmeApiClient {
   private readonly baseUrl: string;
   private readonly token: string | undefined;
+  private tenantId: string | undefined;
   private readonly fetchImpl: typeof fetch;
 
   constructor(opts: SmeApiClientOptions) {
     this.baseUrl = opts.baseUrl.replace(/\/+$/, "");
     this.token = opts.token;
+    this.tenantId = opts.tenantId;
     this.fetchImpl = opts.fetchImpl ?? fetch;
+  }
+
+  setTenantId(tenantId: string | undefined): void {
+    this.tenantId = tenantId;
   }
 
   private headers(hasBody: boolean): Record<string, string> {
     const h: Record<string, string> = { accept: "application/json" };
     if (hasBody) h["content-type"] = "application/json";
     if (this.token) h.authorization = `Bearer ${this.token}`;
+    if (this.tenantId) h["x-tenant-id"] = this.tenantId;
     return h;
   }
 
@@ -153,5 +169,51 @@ export class SmeApiClient {
 
   async ingestEvent(payload: ChannelEventPayload): Promise<IngestEventResponse> {
     return this.request("POST", "/api/v1/events/ingest", payload);
+  }
+
+  async getAuthConfig(): Promise<AuthConfigResponse> {
+    return this.request("GET", "/api/v1/auth/config");
+  }
+
+  async getMe(): Promise<AuthMeResponse> {
+    return this.request("GET", "/api/v1/auth/me");
+  }
+
+  async listTenants(): Promise<{ tenants: UserTenantMembership[] }> {
+    return this.request("GET", "/api/v1/tenants");
+  }
+
+  async createTenant(body: CreateTenantRequest): Promise<CreatedTenantResponse> {
+    return this.request("POST", "/api/v1/tenants", body);
+  }
+
+  async listMembers(tenantId: string): Promise<{ tenant_id: string; members: TenantMemberItem[] }> {
+    return this.request("GET", `/api/v1/tenants/${encodeURIComponent(tenantId)}/members`);
+  }
+
+  async addMember(tenantId: string, body: AddTenantMemberRequest): Promise<TenantMemberItem> {
+    return this.request("POST", `/api/v1/tenants/${encodeURIComponent(tenantId)}/members`, body);
+  }
+
+  async updateMemberRole(
+    tenantId: string,
+    memberId: string,
+    role: TenantMemberRole,
+  ): Promise<TenantMemberItem> {
+    return this.request(
+      "PATCH",
+      `/api/v1/tenants/${encodeURIComponent(tenantId)}/members/${encodeURIComponent(memberId)}`,
+      { role },
+    );
+  }
+
+  async removeMember(
+    tenantId: string,
+    memberId: string,
+  ): Promise<{ deleted: true; member_id: string }> {
+    return this.request(
+      "DELETE",
+      `/api/v1/tenants/${encodeURIComponent(tenantId)}/members/${encodeURIComponent(memberId)}`,
+    );
   }
 }

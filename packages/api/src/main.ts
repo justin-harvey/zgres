@@ -17,7 +17,7 @@ import {
 } from "@zgres/sme";
 import { poolTx } from "@zgres/store";
 import pg from "pg";
-import { bearerAuth, buildServer, parseApiKeys } from "./server.ts";
+import { bearerAuth, buildServer, jwtVerifierFromEnv, parseApiKeys } from "./server.ts";
 
 function smeAdaptersFromEnv(): AdapterRegistry {
   const adapters: AdapterRegistry = {};
@@ -76,6 +76,13 @@ const maxAnswerTokens = process.env.ZG_CHAT_MAX_TOKENS
   ? Number(process.env.ZG_CHAT_MAX_TOKENS)
   : 512;
 const dbRole = process.env.ZG_DB_ROLE || undefined;
+const jwtVerifier = jwtVerifierFromEnv();
+const supabaseUrl = (process.env.ZG_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(
+  /\/+$/,
+  "",
+);
+const supabaseAnonKey =
+  process.env.ZG_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || undefined;
 const smeEnabled = process.env.ZG_SME_ENABLED === "true";
 const corsOrigins = (process.env.ZG_CORS_ORIGINS ?? "")
   .split(",")
@@ -89,6 +96,11 @@ const app = buildServer(
     escalation,
     maxAnswerTokens,
     authenticate: bearerAuth(keys),
+    jwtVerifier,
+    supabaseConfig:
+      supabaseUrl || supabaseAnonKey
+        ? { url: supabaseUrl || undefined, anonKey: supabaseAnonKey }
+        : undefined,
     dbRole,
     corsOrigins,
     sme: smeEnabled ? { enabled: true, adapters: smeAdaptersFromEnv() } : undefined,

@@ -50,9 +50,10 @@ import {
   upsertIdentity,
 } from "@zgres/sme";
 import { UUID_RE } from "@zgres/store";
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import type { ServerDeps } from "./server.ts";
+import { hasWorkspaceAdminRole } from "./auth.ts";
+import { resolveCaller, type ServerDeps } from "./server.ts";
 
 export interface SmeRouteOptions {
   /** When true, Flow A passive messages persist inline instead of queueing. */
@@ -181,9 +182,24 @@ export function registerSmeRoutes(
     : undefined;
   const syncBudgetMs = opts.syncBudgetMs ?? envBudget;
 
+  const auth = async (req: FastifyRequest, reply: FastifyReply, requireAdmin = false) => {
+    const res = await resolveCaller(deps, req);
+    if (!res.ok) {
+      reply
+        .code(res.status)
+        .send({ error: res.error, ...(res.message ? { message: res.message } : {}) });
+      return null;
+    }
+    if (requireAdmin && !hasWorkspaceAdminRole(res.caller)) {
+      reply.code(403).send({ error: "insufficient_role" });
+      return null;
+    }
+    return res.caller;
+  };
+
   app.post("/api/v1/events/ingest", async (req, reply) => {
-    const caller = deps.authenticate(req.headers.authorization);
-    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    const caller = await auth(req, reply);
+    if (!caller) return;
 
     const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<
       string,
@@ -243,8 +259,8 @@ export function registerSmeRoutes(
   });
 
   app.get<{ Querystring: Record<string, string> }>("/api/v1/memory/graph", async (req, reply) => {
-    const caller = deps.authenticate(req.headers.authorization);
-    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    const caller = await auth(req, reply);
+    if (!caller) return;
 
     const parsed = MemoryGraphQuerySchema.safeParse(req.query);
     if (!parsed.success) {
@@ -274,8 +290,8 @@ export function registerSmeRoutes(
   });
 
   app.get<{ Querystring: Record<string, string> }>("/api/v1/escalations", async (req, reply) => {
-    const caller = deps.authenticate(req.headers.authorization);
-    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    const caller = await auth(req, reply);
+    if (!caller) return;
 
     const parsed = EscalationsListQuerySchema.safeParse(req.query);
     if (!parsed.success) {
@@ -310,8 +326,8 @@ export function registerSmeRoutes(
   });
 
   app.post<{ Params: { id: string } }>("/api/v1/escalations/:id/resolve", async (req, reply) => {
-    const caller = deps.authenticate(req.headers.authorization);
-    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    const caller = await auth(req, reply, true);
+    if (!caller) return;
 
     if (!UUID_RE.test(req.params.id)) {
       return reply.code(400).send({ error: "invalid_request", message: "id must be a UUID" });
@@ -362,8 +378,8 @@ export function registerSmeRoutes(
   // -------------------------------------------------------------------------
 
   app.get<{ Querystring: Record<string, string> }>("/api/v1/identities", async (req, reply) => {
-    const caller = deps.authenticate(req.headers.authorization);
-    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    const caller = await auth(req, reply);
+    if (!caller) return;
 
     const parsed = IdentityListQuerySchema.safeParse(req.query);
     if (!parsed.success) {
@@ -390,8 +406,8 @@ export function registerSmeRoutes(
   });
 
   app.post("/api/v1/identities", async (req, reply) => {
-    const caller = deps.authenticate(req.headers.authorization);
-    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    const caller = await auth(req, reply, true);
+    if (!caller) return;
 
     const parsed = IdentityUpsertBodySchema.safeParse(req.body);
     if (!parsed.success) {
@@ -414,8 +430,8 @@ export function registerSmeRoutes(
   });
 
   app.delete<{ Params: { id: string } }>("/api/v1/identities/:id", async (req, reply) => {
-    const caller = deps.authenticate(req.headers.authorization);
-    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    const caller = await auth(req, reply, true);
+    if (!caller) return;
 
     if (!UUID_RE.test(req.params.id)) {
       return reply.code(400).send({ error: "invalid_request", message: "id must be a UUID" });
@@ -439,8 +455,8 @@ export function registerSmeRoutes(
   // -------------------------------------------------------------------------
 
   app.get<{ Querystring: Record<string, string> }>("/api/v1/wiki", async (req, reply) => {
-    const caller = deps.authenticate(req.headers.authorization);
-    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    const caller = await auth(req, reply);
+    if (!caller) return;
 
     const parsed = TenantOptionalQuerySchema.safeParse(req.query);
     if (!parsed.success) {
@@ -466,8 +482,8 @@ export function registerSmeRoutes(
   });
 
   app.get<{ Params: { slug: string } }>("/api/v1/wiki/:slug", async (req, reply) => {
-    const caller = deps.authenticate(req.headers.authorization);
-    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    const caller = await auth(req, reply);
+    if (!caller) return;
 
     const slug = req.params.slug.trim();
     if (!slug || slug.length > 128) {
@@ -490,8 +506,8 @@ export function registerSmeRoutes(
   app.get<{ Querystring: Record<string, string> }>(
     "/api/v1/compaction/latest",
     async (req, reply) => {
-      const caller = deps.authenticate(req.headers.authorization);
-      if (!caller) return reply.code(401).send({ error: "unauthorized" });
+      const caller = await auth(req, reply);
+      if (!caller) return;
 
       const parsed = TenantOptionalQuerySchema.safeParse(req.query);
       if (!parsed.success) {
@@ -519,8 +535,8 @@ export function registerSmeRoutes(
   );
 
   app.post("/api/v1/compaction/run", async (req, reply) => {
-    const caller = deps.authenticate(req.headers.authorization);
-    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    const caller = await auth(req, reply, true);
+    if (!caller) return;
 
     const parsed = CompactionRunBodySchema.safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -562,8 +578,8 @@ export function registerSmeRoutes(
   // -------------------------------------------------------------------------
 
   app.post("/api/v1/artifacts/clickup/sync-docs", async (req, reply) => {
-    const caller = deps.authenticate(req.headers.authorization);
-    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    const caller = await auth(req, reply, true);
+    if (!caller) return;
 
     const parsed = ClickUpDocSyncBodySchema.safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -607,8 +623,8 @@ export function registerSmeRoutes(
   app.get<{ Querystring: Record<string, string> }>(
     "/api/v1/metrics/deflection",
     async (req, reply) => {
-      const caller = deps.authenticate(req.headers.authorization);
-      if (!caller) return reply.code(401).send({ error: "unauthorized" });
+      const caller = await auth(req, reply);
+      if (!caller) return;
 
       const parsed = DeflectionMetricsQuerySchema.safeParse(req.query);
       if (!parsed.success) {
