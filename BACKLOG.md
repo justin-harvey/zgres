@@ -55,6 +55,7 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
   - **Decided (Justin, 2026-12-16):** extraction and interview agent = Claude with consent; visual direction = utilitarian (dense tables, plain status, one accent colour), cheap clickable mockup before CC-1: done 2026-12-16, https://claude.ai/artifact/2z5BXV1ATBZxj5Dr3n5eVJ (private canvas; wizard + overview). Next: Justin's comments on it.
   - **Decided: hosting** (Justin, 2026-12-16): hosted, each SME brings its own Claude key. Rough monthly cost if we host (estimate, check live prices before committing): database (managed Postgres tier, low tens of dollars), one CPU server for API, worker and the local SmolLM3 + Qwen3 models (about 8 vCPU / 16 GB, tens of dollars on a budget host, more on a big cloud), email for sign-in links, domain. Slack, Discord and ClickUp app registration is free. Claude usage per SME (Opus 5.5 at $4 in / $20 out per million tokens, Sonnet 5.5 $2 / $10, batch 50% off): importing a 100-page handbook is roughly $0.50 to $1, an interview session cents, nightly teacher runs cents (batchable). Recommendation: hosted, with each SME pasting its own Claude key (ADR-0005 D2), so our cost stays at the server and database; self-host stays possible since it is the same image.
 - **Multi-Channel SME (in progress at SME-0, 2026-12-16):** `SME-0` to `SME-6` added below. Spec archived in `docs/spec/06 ...` and `docs/adr/0003-multi-channel-sme.md` drafted (Proposed; needs Justin's review to close `SME-0` and unlock `SME-1`).
+- **Low-Fidelity Context & Progressive Hydration (ADR-0006, Proposed 2026-12-16):** `LFC-1` to `LFC-5` added below. Positions `zgres` as a bounded, low-token index/router in front of high-fidelity enterprise context graphs and SOP wikis via `fidelity: "index" | "summary" | "full"` recall, `tool_memory_hydrate`, zero-token interactive disambiguation, `external_ref_id` graph projection, and token-savings benchmarks. `LFC-1` to `LFC-2` can start right after M7; `LFC-3`+ after `m7-v2-topology` merges with `main`.
 
 ## Resuming in a new session
 - **Local stack:** `docker compose -f deploy/docker-compose.yml up -d` starts four services, all CPU:
@@ -199,6 +200,35 @@ Build the headless frontend strictly against the Section 6 REST API after the ba
 - Executive KPI deflection dashboard (`GET /api/v1/metrics/deflection`).
 - Multi-Channel Simulator test console (`POST /api/v1/events/ingest`).
 - **Exit:** all six views operate end-to-end against the Section 6 REST API with zero backend schema changes.
+
+## Future work: Low-Fidelity Context & Progressive Hydration (LFC-1 to LFC-5)
+Tracked from `docs/adr/0006-low-fidelity-context-layer.md` (Proposed 2026-12-16). Enables `zgres` to act as a low-fidelity, bounded-token front-end index and router in front of high-fidelity operational context graphs and large SOP repositories so agents only hydrate full notes or upstream workflow nodes when needed.
+
+### LFC-1. Summary-first recall and on-demand hydration (after M7)
+- Add `fidelity: "index" | "summary" | "full"` (default `"full"`) to `POST /v1/memories/recall` and `tool_memory_recall`: `index` skips chat synthesis and returns compact node stubs (`note_id`, `summary`/label fallback, `ring`, `effective_tier`, `external_ref_id`, `source_uri`, edges); `summary` packs summaries into `token_budget`.
+- Add `POST /v1/memories/hydrate` and `tool_memory_hydrate` (`note_ids[]`, `token_budget`) with RLS and Tier 0 masking.
+- Report `estimated_tokens` and `tokens_saved_vs_full` on recall/hydrate responses.
+- **Exit:** unit, DB, and MCP tests confirm `fidelity: "index"` makes 0 chat-model calls, enforces RLS and Tier 0 masking on hydrate, and respects `token_budget`.
+
+### LFC-2. Zero-token disambiguation and hydration hints (after LFC-1)
+- Allow `fidelity: "index"` to combine with M7 `interactive: true` route sessions (`qualifying_question`, `route_session_id`, `selected_branch_id`) so MCP clients disambiguate ambiguous hubs at 0 LLM tokens before hydrating payloads.
+- Add deterministic `hydration_hint` (`sufficient_at_index` | `hydrate_local_notes` | `hydrate_external_source`) derived from `ring`, `effective_tier`, `contradictions`, `max_hops`, `ambiguity`, and `external_ref_id`.
+- **Exit:** MCP test runs a 2-step disambiguation (`index` -> `awaiting_clarification` -> resume) using 0 chat tokens and asserts expected `hydration_hint` values across `core`, `contradicts`, and external-pointer fixtures.
+
+### LFC-3. External context-graph projection and sync adapter (after m7-v2-topology merge with main)
+- Build projection adapter + worker sync job ingesting high-fidelity external process graphs (MCP/JSON export) into compact `atomic_notes` + typed `memory_edges`, preserving `external_ref_id`, `source_uri`, and `content_hash` (ADR-0003 D1).
+- Idempotent re-sync: skip unchanged hashes; update changed nodes via append-only `superseded_by` revisions carrying forward active edges; enforce strict JSON schema validation on untrusted input (ADR-0005 D5).
+- **Exit:** fixture test projecting a 25-step process graph with exceptions yields compact summary cards + intact edges; unchanged re-sync is a no-op; mutating one step creates a single `superseded_by` revision with zero duplicate active nodes.
+
+### LFC-4. Targeted external hydration bridge and governance audit (after LFC-3)
+- Add `procedural_detail_required` trigger/flag alongside M7 escalation triggers (`contradictions`, `max_hops == 3`, `ambiguity`).
+- Default pointer handoff (`external_ref_ids`, `source_uris`, `conflict_note_ids`) plus optional MCP federation proxy enforcing Tier 0 `OutputGate` masking, host allow-list, egress consent (ADR-0004 D4–D5), and `lfc:external_hydration` audit log entries.
+- **Exit:** end-to-end test against a mock upstream high-fidelity MCP server verifies routine queries make 0 upstream calls, procedural/contradiction queries fetch only 1–2 targeted upstream nodes, and Tier 0 masking + audit chain entries are enforced.
+
+### LFC-5. Token-consumption benchmarks and compression telemetry (after LFC-4; feeds M8)
+- Add `bench/token-savings.ts` comparing baseline raw high-fidelity graph prompting against tiered `zgres` LFC (`index` -> optional disambiguation -> targeted `hydrate`/external fetch) across a mixed workload.
+- Report `p50`/`p95` input tokens per query, Tier 1 rule accuracy (F1), hydration rate, and `core`-ring compression ratio across sleep cycles; expose summary on `GET /v1/metrics/context-efficiency`.
+- **Exit:** `bench/token-savings.ts` runs reproducibly in CI (stub mode) and locally, with evidence in `docs/bench/LFC.md` targeting >= 60% input token reduction on mixed workloads and < 1% Tier 1 rule accuracy regression.
 
 ## Nice to have (not critical): KEYflower integrations
 Optional, never a required dependency. KEYflower (justin-harvey/KEYflower) is unaudited and not FIPS validated (its Gate 1 is open), so use it only behind a small signing/transport interface that can be swapped out. Not for note encryption at rest (breaks embeddings and search) or for auth/RLS, which stay in Postgres.
