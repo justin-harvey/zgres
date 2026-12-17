@@ -40,8 +40,21 @@
     return ((x >>> 0) % 100000) / 100000;
   };
 
-  /** Top tags by note count become sectors; everything else shares "other". */
+  /** Tags that say where a note came from (platform, artifact kind), not what it is about. */
+  const SYSTEM_TAG = /^(platform|artifact|sme|axiom|anchor):/;
   const tailOf = (tag) => tag.slice(tag.lastIndexOf(":") + 1) || tag;
+  /** "folder:refund-policy" -> "Refund policy": no namespace, spaces, sentence case. */
+  const humanize = (text) => {
+    const words = text.replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  };
+  /** Shared with app.js, which loads after this script. */
+  window.ZgTags = {
+    isSystem: (tag) => SYSTEM_TAG.test(tag),
+    label: (tag) => humanize(tailOf(tag)) || tag,
+  };
+
+  /** Top tags by note count become sectors; everything else shares "other". */
 
   /** Labels without the namespace and without a prefix every label shares, then cut to 22. */
   function shortLabels(tags) {
@@ -56,14 +69,16 @@
       common = common.slice(0, common.search(/[-_ ][^-_ ]*$/) + 1);
     }
     return tails.map((t) => {
-      const rest = t.slice(common.length) || t;
+      const rest = humanize(t.slice(common.length) || t);
       return rest.length > 22 ? `${rest.slice(0, 21)}…` : rest;
     });
   }
 
   function buildSectors(nodes) {
     const counts = new Map();
-    for (const n of nodes) for (const t of n.tags || []) counts.set(t, (counts.get(t) || 0) + 1);
+    for (const n of nodes)
+      for (const t of n.tags || [])
+        if (!SYSTEM_TAG.test(t)) counts.set(t, (counts.get(t) || 0) + 1);
     // A tag on more than half the notes (e.g. "artifact:doc") says nothing about where a
     // note belongs, so it is not a sector unless nothing else is left.
     const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -84,7 +99,7 @@
     const sectors = used.map(([id], i) => ({
       id,
       label: labels[i],
-      full: id,
+      full: window.ZgTags.label(id),
       color: PALETTE[i],
       n: 0,
     }));
@@ -765,7 +780,8 @@
       m.className = "m";
       const ring =
         { core: "core", active: "connective", perimeter: "exterior" }[n.ring_tier] || n.ring_tier;
-      m.textContent = `${ring} · ${(n.tags || []).join(", ") || "no tags"} · ${n.touch_count || 0} touches${p.locked ? " · locked" : ""}`;
+      const topics = (n.tags || []).filter((t) => !SYSTEM_TAG.test(t)).map(window.ZgTags.label);
+      m.textContent = `${ring} · ${topics.join(", ") || "no tags"} · ${n.touch_count || 0} touches${p.locked ? " · locked" : ""}`;
       this.showTip(ev, b, m);
     }
 

@@ -10,25 +10,37 @@
     <div class="shell">
       <nav class="side" aria-label="Sections">
         <div class="brand"><a href="/" style="color:inherit;text-decoration:none">Zettel-Gres</a> <span>Control Center</span></div>
-        <ul class="nav" id="nav">
-          <li><a href="#overview" data-view="overview">Overview</a></li>
-          <li><a href="#ask" data-view="ask">Ask</a></li>
-          <li><a href="#memory" data-view="radar">Memory</a></li>
-          <li>
-            <a href="#review" data-view="escalations"
-              >Review queue <span id="nav-pending" class="count hidden"></span
-            ></a>
-          </li>
-          <li><a href="#wiki" data-view="wiki">Wiki</a></li>
-          <li><a href="#cleanup" data-view="compaction">Clean-up</a></li>
-          <li><a href="#kpis" data-view="metrics">Answer rate</a></li>
-          <li><a href="#channels" data-view="simulator">Channels</a></li>
-        </ul>
-        <ul class="nav nav-foot">
-          <li><a href="#setup" data-view="setup">Setup</a></li>
-          <li><a href="#settings" data-view="settings">Connection</a></li>
-        </ul>
-        <div class="conn" id="conn">Checking API…</div>
+        <span class="cur-view" id="cur-view" aria-hidden="true"></span>
+        <button class="menu-btn" type="button" id="menu-btn" aria-expanded="false" aria-controls="nav-wrap">
+          Menu <span id="menu-pending" class="count hidden"></span>
+        </button>
+        <div class="nav-wrap" id="nav-wrap">
+          <ul class="nav">
+            <li><a href="#overview" data-view="overview">Overview</a></li>
+          </ul>
+          <p class="nav-group" id="ng-use">Use</p>
+          <ul class="nav" aria-labelledby="ng-use">
+            <li><a href="#ask" data-view="ask">Ask</a></li>
+            <li><a href="#memory" data-view="radar">Memory</a></li>
+            <li><a href="#wiki" data-view="wiki">Wiki</a></li>
+          </ul>
+          <p class="nav-group" id="ng-govern">Govern</p>
+          <ul class="nav" aria-labelledby="ng-govern">
+            <li>
+              <a href="#review" data-view="escalations"
+                >Review queue <span id="nav-pending" class="count hidden"></span
+              ></a>
+            </li>
+            <li><a href="#cleanup" data-view="compaction">Clean-up</a></li>
+            <li><a href="#kpis" data-view="metrics">Answer rate</a></li>
+          </ul>
+          <p class="nav-group" id="ng-build">Build</p>
+          <ul class="nav" aria-labelledby="ng-build">
+            <li><a href="#setup" data-view="setup">Setup and connection</a></li>
+            <li><a href="#channels" data-view="simulator">Channels</a></li>
+          </ul>
+          <div class="conn" id="conn">Checking API…</div>
+        </div>
       </nav>
 
       <main id="main">
@@ -37,7 +49,7 @@
           To build your own expert, <a href="#setup">run Setup</a> against your own server.
         </div>
         <div id="auth-banner" class="banner hidden">
-          The API refused the token. Set one under <a href="#settings">Connection</a>.
+          The API refused the token. Set one in <a href="#setup">Setup, step 1</a>.
         </div>
 
         <!-- Overview -->
@@ -128,7 +140,8 @@
             </div>
             <div id="mem-inspector" class="inspector muted">Select a dot or a row to see the note.</div>
           </div>
-          <table class="t" id="mem-table"></table>
+          <table class="t cards" id="mem-table"></table>
+          <div class="toolbar pager" id="mem-pager"></div>
         </section>
 
         <!-- Review queue -->
@@ -147,7 +160,7 @@
             </select></label>
             <div class="reviewer inline" id="esc-reviewer"></div>
           </div>
-          <table class="t" id="esc-table"></table>
+          <table class="t cards" id="esc-table"></table>
         </section>
 
         <!-- Wiki -->
@@ -242,18 +255,6 @@
           </div>
         </section>
 
-        <!-- Connection -->
-        <section id="view-settings" class="view hidden" aria-labelledby="h-settings">
-          <header class="vh">
-            <h1 id="h-settings">Connection</h1>
-            <p class="muted">Kept in this browser tab only (session storage).</p>
-          </header>
-          <form id="settings-form" class="form-grid narrow">
-            <label class="full">API base URL <input id="set-base" placeholder="blank = this site" /></label>
-            <label class="full">API token <input id="set-token" type="password" autocomplete="off" placeholder="blank = the demo token" /></label>
-            <div class="full"><button class="btn pri" type="submit">Save and test</button></div>
-          </form>
-        </section>
       </main>
     </div>
     <div id="tip" class="tip hidden" role="tooltip"></div>
