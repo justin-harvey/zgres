@@ -59,7 +59,13 @@ A React + TypeScript + Vite app at `apps/control-center` in the pnpm workspace, 
 
 ### CC-4. Interview mode
 - Onboarding agent chat that finds gaps (thin clusters, unverified areas, open contradictions) and asks questions; answers become proposals in the same queue; "lock as rule" for owners.
-- **Exit:** an interview on a seeded gap produces an approved, locked rule visible in the Memory Radar core.
+- **Contradictory answers** (decided 2026-12-17): the interview surfaces both versions and never picks one, in line with the engine, which flags `contradicts` edges and leaves both notes active until a human decides (ADR-0003 D8, ADR-0001 D20).
+  - **Caught in the interview first.** When the owner contradicts an earlier answer in the same session, or a note the SME already holds, the agent says so at once ("Earlier you said 14 days; which is current?") instead of filing two proposals.
+  - **One conflict card in the queue**, for anything still unresolved: both versions side by side, each with its source (interview turn, document, platform thread), date and author.
+  - **Four actions:** keep A, keep B, write a reconciled version, or "both true, in different cases", which splits them into two scoped notes (for example EMEA 45 days, US 30 days).
+  - **The losing version is superseded, never deleted.** The `contradicts` edge, the choice and who made it stay in the audit trail.
+  - **Resolving is not locking.** A resolved card writes a `human_verified` note (counts toward the floor); "lock as rule" stays a separate, explicit owner or admin step. Superseding an existing locked rule still needs that same approval (ADR-0003 D7).
+- **Exit:** an interview on a seeded gap produces an approved, locked rule visible in the Memory Radar core; a seeded contradiction appears as one side-by-side card and resolving it supersedes the other version with an audit entry.
 
 ### CC-5. Platform connections and backfill (shares adapters with SME-3 and SME-5)
 - Slack, Discord and ClickUp: install or OAuth, channel or list picker, date range, backfill with progress, privacy notice, disconnect (revokes tokens, keeps or removes imported notes as the admin chooses).
