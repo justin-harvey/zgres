@@ -1,6 +1,11 @@
 # BACKLOG
 
 ## ▶ NEXT SESSION PICKUP
+- **2026-12-16 (late), on `main`:** Control Center rebuilt in the utilitarian style of the ADR-0005 mockup, with the INman-style memory orb as its one strong visual (`packages/control-center/public`: `index.html`, `styles.css`, `app.js`, new `orb.js`). Views: Overview (stats, orb, needs-attention, models, last clean-up), **Ask** (streams `POST /v1/memories/recall`, shows each context note as yours or a shared governance rule), Memory (orb: radius = ring, sector = top tag, size = touches + mentions, white halo = locked, pulse = touched in 7 days; plus a filterable table and inspector), Review queue (inline answers, "Answer as" founder/admin picker that can create a reviewer identity), Wiki, Clean-up, Answer rate, Channels (simulator), a 5-step Setup wizard (connect, models, add knowledge by paste or .txt/.md drop into real ingest, review, go-live checks) and Connection. Not built yet and labelled so: Claude key entry and escalation model (CC-2), document extraction (CC-3), interview (CC-4), platform backfill (CC-5), sign-in (CC-1).
+  - Server changes: `GET /api/v1/memory/graph` nodes now carry `tags` and `last_touched_at`; the Netlify function and the Control Center proxy also route `/v1/memories/*` (ingest + recall) so Ask and the wizard work.
+  - **Security note (demo):** the Netlify demo injects `ZG_DEFAULT_TOKEN` for anonymous visitors, so anyone can now call `/v1/memories/ingest` and `/v1/memories/recall` on the demo tenant (they could already post `/api/v1/events/ingest`). Fine for a stub-model demo; before real data, drop the default token or put the site behind sign-in (CC-1).
+  - New bench `pnpm bench:recall-live` (`bench/recall-live.ts`, `docs/bench/recall-live.md`). First real-model run: 6 of 10; **ingest made 1 edge for 26 notes** (Qwen3 cosines sit below `ingest_edge_min_similarity` 0.6) so the walk never runs, and the constitution took 9 of 24 context slots. Both are open below under "Recall quality".
+  - Verified: lint, typecheck, unit 96/96, db 89/89 (fresh `zgres_ui` DB on main's migrations), and a headless-Chromium pass over every view on real models (ask, approve-and-lock, wizard ingest), no console errors.
 - **Updated:** 2026-12-16 · **Worktree:** `/home/nah/zgres-sme` · **Branch:** `sme-6-control-center` (base `b3a96df`, clean working tree, pushed to `origin/sme-6-control-center`; `main` pushed at `bf923a3`; `m7-v2-topology` in `/home/nah/zgres` synced at `5dd4dc2`)
 - **Verified gates (2026-12-16):** `pnpm typecheck` (`tsc -b`), `pnpm lint` (`biome check .`), `pnpm test` (**96/96** passing), `DATABASE_URL=postgresql://postgres:localdev@127.0.0.1:55432/zettel_gres_sme_test pnpm test:db` (**89/89** passing, incl. SME-6 E2E across all 6 views).
 - **Landed this session:**
@@ -41,6 +46,11 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
   - `zg_bench` (1.6 GB) holds the 100k-note bench corpus. Drop it when you don't need it; `pnpm bench:corpus` rebuilds it in about 2.5 minutes. The M4 touch bench changed its edge weights and touch counts and set `atomic_notes` fillfactor 85 there (experiment); rebuild it before comparing recall latency with M3.
 - **Environment for tests:** `DATABASE_URL=postgresql://postgres:<POSTGRES_PASSWORD from deploy/.env>@127.0.0.1:<ZG_DB_PORT>/zettel_gres`, then `pnpm test:db`.
 - **Real models:** set `ZG_EMBED_URL=http://127.0.0.1:8081` and `ZG_CHAT_URL=http://127.0.0.1:8082`. Without them the deterministic stubs are used.
+
+## Recall quality (from `bench:recall-live`, 2026-12-16)
+- **Edges too sparse for multi-hop.** Calibrate `ingest_edge_min_similarity` on Qwen3 (0.6 yields 1 edge per 26 notes), and/or add entity-overlap edges at ingest, and/or have the sleep cycle propose links. Re-run `pnpm bench:recall-live` after each change; target: two_hop and three_hop pass via `traversed_nodes > 0`.
+- **Constitution crowds the 3 anchors** (9 of 24 context slots). Decide (Justin): gate constitution notes separately from the anchor count, or raise their similarity bar. ADR-0001 D15 says recall sees them; it does not say they should compete for anchors.
+- **Citation rate** with SmolLM3 still about 1 in 3.
 
 ## Open decisions
 - **Resolved 2026-12-14:** LICENSE is MIT (Justin).

@@ -1,55 +1,45 @@
 /**
- * Zettel-Gres SME Control Center SPA.
- * Strictly communicates with the doc 06 Section 6 REST API surface.
+ * Zettel-Gres Control Center (utilitarian rebuild, ADR-0005).
+ * Talks only to the REST API: /api/v1/* (SME surface), /v1/memories/* (ingest and
+ * recall) and /healthz. All API text is untrusted and is escaped before it is rendered.
  */
 
-const VIEW_META = {
-  radar: {
-    title: "Memory Radar",
-    subtitle: "Concentric memory topology across Core, Active, and Perimeter rings.",
-  },
-  escalations: {
-    title: "Escalation Triage Inbox",
-    subtitle: "Review policy gaps and contradictions, and lock founder rulings to Core Memory.",
-  },
-  wiki: {
-    title: "Living SOP Wiki",
-    subtitle: "Versioned operational handbooks compiled overnight by Beauty Sleep compaction.",
-  },
-  compaction: {
-    title: "Morning Diff & Operations Feed",
-    subtitle: "Latest Beauty Sleep compaction audit, SOP drift alerts, and workflow friction.",
-  },
-  metrics: {
-    title: "Executive Deflection KPIs",
-    subtitle: "Automated SME resolution rate versus founder escalations.",
-  },
-  simulator: {
-    title: "Multi-Channel Simulator",
-    subtitle: "Dispatch synthetic ChannelEvent payloads to POST /api/v1/events/ingest.",
-  },
+const ROUTES = {
+  overview: "overview",
+  ask: "ask",
+  memory: "radar",
+  review: "escalations",
+  wiki: "wiki",
+  cleanup: "compaction",
+  kpis: "metrics",
+  channels: "simulator",
+  setup: "setup",
+  settings: "settings",
 };
+const RING_NAME = { core: "Core", active: "Connective", perimeter: "Exterior" };
 
 const state = {
   baseUrl: sessionStorage.getItem("zg_api_base") || "",
   token: sessionStorage.getItem("zg_api_token") || "",
-  activeView: "radar",
+  health: null,
   graph: null,
-  selectedNodeId: null,
-  escStatus: "pending",
+  selected: null,
   escalations: [],
-  wikiDocs: [],
-  activeWikiSlug: null,
-  wikiDetail: null,
-  compaction: null,
-  timeframe: "7d",
+  compaction: undefined,
   metrics: null,
+  timeframe: "7d",
+  wiki: [],
   simFeed: [],
+  reviewer: sessionStorage.getItem("zg_reviewer") || "",
+  wizStep: 1,
+  wizAdded: [],
 };
 
 // ---------------------------------------------------------------------------
-// Safe DOM & Markdown helpers
+// Helpers
 // ---------------------------------------------------------------------------
+
+const $ = (id) => document.getElementById(id);
 
 function esc(raw) {
   return String(raw ?? "")
@@ -60,16 +50,56 @@ function esc(raw) {
     .replace(/'/g, "&#39;");
 }
 
+function fmtDate(iso) {
+  if (!iso) return "–";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString();
+}
+
+function ago(iso) {
+  if (!iso) return "never";
+  const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  if (m < 60) return `${m} min ago`;
+  if (m < 2880) return `${Math.round(m / 60)} h ago`;
+  return `${Math.round(m / 1440)} days ago`;
+}
+
+const pct = (x) => `${Math.round((x || 0) * 1000) / 10}%`;
+
+function table(el, head, rows, empty = "Nothing here yet.") {
+  const th = head
+    .map((h) =>
+      typeof h === "string" ? `<th>${esc(h)}</th>` : `<th class="${h.cls}">${esc(h.t)}</th>`,
+    )
+    .join("");
+  const body = rows.length
+    ? rows.join("")
+    : `<tr class="empty"><td colspan="${head.length}">${esc(empty)}</td></tr>`;
+  el.innerHTML = `<thead><tr>${th}</tr></thead><tbody>${body}</tbody>`;
+}
+
+const ringPill = (tier) => `<span class="pill ${esc(tier)}">${esc(RING_NAME[tier] || tier)}</span>`;
+const tagPills = (tags) => (tags || []).map((t) => `<span class="pill">${esc(t)}</span>`).join("");
+const citeBtn = (id, label) =>
+  `<button type="button" class="cite" data-node="${esc(id)}">${esc(label || id.slice(0, 8))}</button>`;
+
+let toastTimer = null;
+function toast(msg, kind = "ok") {
+  const el = $("toast");
+  el.textContent = msg;
+  el.className = `toast ${kind === "err" ? "err" : ""}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), 4000);
+}
+
 function isSafeUrl(url) {
   const t = url.trim().toLowerCase();
   return t.startsWith("https://") || t.startsWith("http://") || t.startsWith("#");
 }
 
-function formatInline(escaped) {
-  let out = escaped.replace(
-    /\[node:`([0-9a-f-]{36})`\]/gi,
-    (_m, id) =>
-      `<button type="button" class="node-citation-pill" data-node-id="${id}">node:${id.slice(0, 8)}</button>`,
+function inline(escaped) {
+  let out = escaped.replace(/\[node:`([0-9a-f-]{36})`\]/gi, (_m, id) =>
+    citeBtn(id, `node:${id.slice(0, 8)}`),
   );
   out = out.replace(/`([^`]+)`/g, "<code>$1</code>");
   out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label, url) =>
@@ -78,1051 +108,1047 @@ function formatInline(escaped) {
       : label,
   );
   out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  out = out.replace(/\*([^*]+)\*/g, "<em>$1</em>");
-  return out;
+  return out.replace(/\*([^*]+)\*/g, "<em>$1</em>");
 }
 
-function renderMarkdown(markdown) {
-  const lines = String(markdown || "")
-    .replace(/\r\n/g, "\n")
-    .split("\n");
+/** Small Markdown subset: headings, lists, code fences, quotes, rules, paragraphs. */
+function markdown(md) {
   const html = [];
-  let inCode = false;
-  let codeLines = [];
-  let inUl = false;
-  let inOl = false;
-
-  const closeLists = () => {
-    if (inUl) {
-      html.push("</ul>");
-      inUl = false;
-    }
-    if (inOl) {
-      html.push("</ol>");
-      inOl = false;
-    }
+  let code = null;
+  let list = null;
+  const close = () => {
+    if (list) html.push(`</${list}>`);
+    list = null;
   };
-
-  for (const rawLine of lines) {
-    if (rawLine.trimStart().startsWith("```")) {
-      closeLists();
-      if (!inCode) {
-        inCode = true;
-        codeLines = [];
-      } else {
-        html.push(`<pre><code>${esc(codeLines.join("\n"))}</code></pre>`);
-        inCode = false;
+  for (const raw of String(md || "")
+    .replace(/\r\n/g, "\n")
+    .split("\n")) {
+    if (raw.trimStart().startsWith("```")) {
+      close();
+      if (code === null) code = [];
+      else {
+        html.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`);
+        code = null;
       }
       continue;
     }
-    if (inCode) {
-      codeLines.push(rawLine);
+    if (code !== null) {
+      code.push(raw);
       continue;
     }
-    const trimmed = rawLine.trim();
-    if (!trimmed) {
-      closeLists();
-      continue;
-    }
-    if (/^---+$/.test(trimmed)) {
-      closeLists();
+    const line = raw.trim();
+    const head = /^(#{1,4})\s+(.+)$/.exec(line);
+    const item = /^(?:([-*])|\d+\.)\s+(.+)$/.exec(line);
+    if (!line) close();
+    else if (/^---+$/.test(line)) {
+      close();
       html.push("<hr />");
-      continue;
-    }
-    const h = /^(#{1,4})\s+(.+)$/.exec(trimmed);
-    if (h) {
-      closeLists();
-      html.push(`<h${h[1].length}>${formatInline(esc(h[2]))}</h${h[1].length}>`);
-      continue;
-    }
-    if (trimmed.startsWith("> ")) {
-      closeLists();
-      html.push(`<blockquote>${formatInline(esc(trimmed.slice(2)))}</blockquote>`);
-      continue;
-    }
-    const ul = /^[-*]\s+(.+)$/.exec(trimmed);
-    if (ul) {
-      if (inOl) {
-        html.push("</ol>");
-        inOl = false;
+    } else if (head) {
+      const m = head;
+      close();
+      html.push(`<h${m[1].length}>${inline(esc(m[2]))}</h${m[1].length}>`);
+    } else if (line.startsWith("> ")) {
+      close();
+      html.push(`<blockquote>${inline(esc(line.slice(2)))}</blockquote>`);
+    } else if (item) {
+      const m = item;
+      const kind = m[1] ? "ul" : "ol";
+      if (list !== kind) {
+        close();
+        html.push(`<${kind}>`);
+        list = kind;
       }
-      if (!inUl) {
-        html.push("<ul>");
-        inUl = true;
-      }
-      html.push(`<li>${formatInline(esc(ul[1]))}</li>`);
-      continue;
+      html.push(`<li>${inline(esc(m[2]))}</li>`);
+    } else {
+      close();
+      html.push(`<p>${inline(esc(line))}</p>`);
     }
-    const ol = /^\d+\.\s+(.+)$/.exec(trimmed);
-    if (ol) {
-      if (inUl) {
-        html.push("</ul>");
-        inUl = false;
-      }
-      if (!inOl) {
-        html.push("<ol>");
-        inOl = true;
-      }
-      html.push(`<li>${formatInline(esc(ol[1]))}</li>`);
-      continue;
-    }
-    closeLists();
-    html.push(`<p>${formatInline(esc(trimmed))}</p>`);
   }
-  if (inCode) html.push(`<pre><code>${esc(codeLines.join("\n"))}</code></pre>`);
-  closeLists();
+  if (code !== null) html.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`);
+  close();
   return html.join("\n");
 }
 
-function fmtDate(iso) {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString();
-}
-
-let toastTimer = null;
-function showToast(msg, kind = "ok") {
-  const el = document.getElementById("toast");
-  el.textContent = msg;
-  el.className = `toast ${kind}`;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    el.className = "toast hidden";
-  }, 4000);
-}
-
 // ---------------------------------------------------------------------------
-// Section 6 REST API Client
+// API
 // ---------------------------------------------------------------------------
 
-async function apiFetch(method, path, body) {
-  const base = state.baseUrl.replace(/\/+$/, "");
-  const headers = { accept: "application/json" };
-  if (body !== undefined) headers["content-type"] = "application/json";
-  if (state.token) headers.authorization = `Bearer ${state.token}`;
+function apiUrl(path) {
+  return `${state.baseUrl.replace(/\/+$/, "")}${path}`;
+}
 
-  const res = await fetch(`${base}${path}`, {
+function apiHeaders(json) {
+  const h = { accept: "application/json" };
+  if (json) h["content-type"] = "application/json";
+  if (state.token) h.authorization = `Bearer ${state.token}`;
+  return h;
+}
+
+async function api(method, path, body) {
+  const res = await fetch(apiUrl(path), {
     method,
-    headers,
+    headers: apiHeaders(body !== undefined),
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-
   const text = await res.text();
-  let parsed = null;
-  if (text) {
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = text;
-    }
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = text;
   }
-
-  if (res.status === 401) {
-    document.getElementById("auth-banner").classList.remove("hidden");
-  }
-
+  $("auth-banner").classList.toggle("hidden", res.status !== 401);
   if (!res.ok) {
-    const err = new Error(parsed?.message || parsed?.error || `HTTP ${res.status}`);
+    const err = new Error(data?.message || data?.error || `HTTP ${res.status}`);
     err.status = res.status;
-    err.body = parsed;
     throw err;
   }
-
-  document.getElementById("auth-banner").classList.add("hidden");
-  return parsed;
+  return data;
 }
 
 async function checkHealth() {
-  const led = document.getElementById("conn-led");
-  const text = document.getElementById("conn-text");
+  const el = $("conn");
   try {
-    const h = await apiFetch("GET", "/healthz");
-    led.className = "status-led ok";
-    text.textContent = h?.ok ? `API online (${h.embedder || "zgres"})` : "API online";
+    state.health = await api("GET", "/healthz");
+    const stub = isStub(state.health);
+    el.className = `conn up`;
+    el.textContent = stub ? "API online · placeholder models" : "API online";
+    el.title = `embedder ${state.health.embedder}, chat ${state.health.chat}`;
   } catch {
-    led.className = "status-led err";
-    text.textContent = "API unreachable";
+    state.health = null;
+    el.className = "conn down";
+    el.textContent = "API unreachable";
   }
+  return state.health;
 }
 
-// ---------------------------------------------------------------------------
-// 1. Memory Radar Visualizer
-// ---------------------------------------------------------------------------
+const isStub = (h) => !!h && (/^stub/.test(h.embedder) || /^stub/.test(h.chat));
 
-function computeRadarLayout(nodes, edges, width = 760, height = 560) {
-  const cx = width / 2;
-  const cy = height / 2;
-  const maxR = Math.min(width, height) * 0.44;
-  const orbits = {
-    core: Math.round(maxR * 0.24),
-    active: Math.round(maxR * 0.56),
-    perimeter: Math.round(maxR * 0.86),
-  };
-  const phase = { core: -Math.PI / 2, active: -Math.PI / 2 + 0.35, perimeter: -Math.PI / 2 + 0.18 };
-  const buckets = { core: [], active: [], perimeter: [] };
-  for (const n of nodes) (buckets[n.ring_tier] || buckets.perimeter).push(n);
-
-  const positioned = [];
-  const byId = new Map();
-  for (const tier of ["core", "active", "perimeter"]) {
-    const list = buckets[tier];
-    const count = list.length;
-    for (let i = 0; i < count; i++) {
-      const node = list[i];
-      const solo = tier === "core" && count === 1;
-      const stagger = count > 10 ? (i % 2 === 0 ? -12 : 12) : 0;
-      const r = solo ? 0 : Math.max(18, orbits[tier] + stagger);
-      const a = phase[tier] + (2 * Math.PI * i) / count;
-      const x = Math.round((cx + r * Math.cos(a)) * 10) / 10;
-      const y = Math.round((cy + r * Math.sin(a)) * 10) / 10;
-      const baseR = tier === "core" ? 11 : tier === "active" ? 8.5 : 6.5;
-      const sig = Math.min(
-        6,
-        Math.log2(1 + (node.mention_count || 0) + (node.touch_count || 0)) * 1.4,
-      );
-      const prio = node.explicit_priority ? (node.explicit_priority - 1) * 0.8 : 0;
-      const item = { node, x, y, radius: Math.round((baseR + sig + prio) * 10) / 10 };
-      positioned.push(item);
-      byId.set(node.id, item);
-    }
-  }
-  const posEdges = [];
-  for (const e of edges) {
-    const s = byId.get(e.source_node_id);
-    const t = byId.get(e.target_node_id);
-    if (s && t) posEdges.push({ edge: e, x1: s.x, y1: s.y, x2: t.x, y2: t.y });
-  }
-  return { cx, cy, orbits, nodes: positioned, edges: posEdges };
-}
-
-function edgeColor(rel) {
-  if (rel === "contradicts") return "#ef4444";
-  if (rel === "supports") return "#22c55e";
-  if (rel === "refines") return "#38bdf8";
-  if (rel === "supersedes" || rel === "superseded_by") return "#a855f7";
-  return "#64748b";
-}
-
-function ringColor(tier) {
-  if (tier === "core") return "#f59e0b";
-  if (tier === "active") return "#38bdf8";
-  return "#94a3b8";
-}
-
-async function loadRadar() {
-  const tiers = [...document.querySelectorAll(".radar-tier:checked")].map((el) => el.value);
-  const limit = document.getElementById("radar-limit").value;
-  const params = new URLSearchParams();
+async function loadGraph(limit) {
+  const tiers = [...document.querySelectorAll(".ring-f:checked")].map((el) => el.value);
+  const params = new URLSearchParams({ limit: String(limit || $("mem-limit").value) });
   if (tiers.length > 0 && tiers.length < 3) params.set("tier", tiers.join(","));
-  params.set("limit", limit);
-
-  try {
-    const data = await apiFetch("GET", `/api/v1/memory/graph?${params.toString()}`);
-    state.graph = data;
-    document.getElementById("count-core").textContent = String(data.rings?.core ?? 0);
-    document.getElementById("count-active").textContent = String(data.rings?.active ?? 0);
-    document.getElementById("count-perimeter").textContent = String(data.rings?.perimeter ?? 0);
-    renderRadarSvg();
-    renderInspector();
-  } catch (err) {
-    showToast(`Memory Radar error: ${err.message}`, "err");
-  }
+  state.graph = await api("GET", `/api/v1/memory/graph?${params}`);
+  return state.graph;
 }
 
-function renderRadarSvg() {
-  const svg = document.getElementById("radar-svg");
-  const g = state.graph;
-  if (!g) {
-    svg.innerHTML = "";
-    return;
-  }
-  const layout = computeRadarLayout(g.nodes || [], g.edges || []);
-
-  const ringCircles = ["perimeter", "active", "core"]
-    .map((tier) => {
-      const r = layout.orbits[tier];
-      return `
-        <circle cx="${layout.cx}" cy="${layout.cy}" r="${r}"
-          fill="none" stroke="${ringColor(tier)}" stroke-opacity="0.22"
-          stroke-dasharray="${tier === "perimeter" ? "4 5" : "none"}" stroke-width="1.2" />
-        <text x="${layout.cx}" y="${layout.cy - r + 14}" text-anchor="middle"
-          fill="${ringColor(tier)}" fill-opacity="0.6" font-size="11" font-weight="600">
-          ${tier.toUpperCase()}
-        </text>`;
-    })
-    .join("");
-
-  const edgeLines = layout.edges
-    .map(({ edge, x1, y1, x2, y2 }) => {
-      const isSelected =
-        state.selectedNodeId &&
-        (edge.source_node_id === state.selectedNodeId ||
-          edge.target_node_id === state.selectedNodeId);
-      const dash = edge.relation_type === "contradicts" ? 'stroke-dasharray="5 3"' : "";
-      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"
-        stroke="${edgeColor(edge.relation_type)}"
-        stroke-opacity="${isSelected ? 0.95 : 0.45}"
-        stroke-width="${isSelected ? 2.4 : 1.4}" ${dash} />`;
-    })
-    .join("");
-
-  const nodeEls = layout.nodes
-    .map(({ node, x, y, radius }) => {
-      const sel = node.id === state.selectedNodeId ? "selected" : "";
-      const fill = ringColor(node.ring_tier);
-      const label = node.title.length > 22 ? `${node.title.slice(0, 20)}…` : node.title;
-      return `
-        <g class="radar-node ${sel}" data-node-id="${esc(node.id)}">
-          <circle cx="${x}" cy="${y}" r="${radius}" fill="${fill}" fill-opacity="0.88"
-            stroke="${node.mutability === "immutable" ? "#fef3c7" : "#0b0f17"}"
-            stroke-width="${node.mutability === "immutable" ? 2 : 1.2}" />
-          <text x="${x}" y="${y + radius + 13}" text-anchor="middle" fill="#cbd5e1" font-size="10.5">
-            ${esc(label)}
-          </text>
-        </g>`;
-    })
-    .join("");
-
-  svg.innerHTML = `${ringCircles}${edgeLines}${nodeEls}`;
-  for (const el of svg.querySelectorAll(".radar-node")) {
-    el.addEventListener("click", () => {
-      state.selectedNodeId = el.getAttribute("data-node-id");
-      renderRadarSvg();
-      renderInspector();
-    });
-  }
-}
-
-function renderInspector() {
-  const body = document.getElementById("radar-inspector-body");
-  const g = state.graph;
-  if (!g || !state.selectedNodeId) {
-    body.className = "empty-state";
-    body.innerHTML =
-      "Select any node on the radar to inspect its ring tier, mutability, signal weight, content, and graph edges.";
-    return;
-  }
-  const node = (g.nodes || []).find((n) => n.id === state.selectedNodeId);
-  if (!node) {
-    body.className = "empty-state";
-    body.textContent = "Node not in current filter view.";
-    return;
-  }
-
-  const connected = (g.edges || []).filter(
-    (e) => e.source_node_id === node.id || e.target_node_id === node.id,
-  );
-  const byId = new Map((g.nodes || []).map((n) => [n.id, n]));
-
-  body.className = "";
-  body.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-      <strong>${esc(node.title)}</strong>
-      <span class="tag tag-${esc(node.ring_tier)}">${esc(node.ring_tier)}</span>
-    </div>
-    <div class="mono muted" style="margin-top:4px;">${esc(node.id)}</div>
-    <div class="inspector-meta">
-      <div><span class="muted">Mutability:</span> ${esc(node.mutability)}</div>
-      <div><span class="muted">Tier:</span> T${esc(node.effective_tier)}</div>
-      <div><span class="muted">Mentions:</span> ${esc(node.mention_count)}</div>
-      <div><span class="muted">Touches:</span> ${esc(node.touch_count)}</div>
-      <div><span class="muted">Priority:</span> ${node.explicit_priority ?? "—"}</div>
-      <div><span class="muted">Role:</span> ${esc(node.created_by_role || "—")}</div>
-    </div>
-    <div class="inspector-content">${esc(node.content)}</div>
-    <div class="muted" style="font-size:12px;margin-bottom:6px;">Connected Edges (${connected.length})</div>
-    <div class="stack">
-      ${
-        connected.length === 0
-          ? '<div class="muted" style="font-size:12px;">No edges within current graph slice.</div>'
-          : connected
-              .map((e) => {
-                const otherId = e.source_node_id === node.id ? e.target_node_id : e.source_node_id;
-                const other = byId.get(otherId);
-                return `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px;">
-                  <span class="tag tag-${esc(e.relation_type)}">${esc(e.relation_type)}</span>
-                  <button type="button" class="node-citation-pill" data-node-id="${esc(otherId)}">
-                    ${esc(other ? other.title : otherId.slice(0, 8))}
-                  </button>
-                </div>`;
-              })
-              .join("")
-      }
-    </div>
-  `;
-}
-
-// ---------------------------------------------------------------------------
-// 2. Escalation Triage Inbox & Resolution Modal
-// ---------------------------------------------------------------------------
-
-async function loadEscalations() {
+async function loadEscalations(status = "pending") {
   const params = new URLSearchParams({ limit: "50" });
-  if (state.escStatus) params.set("status", state.escStatus);
-  try {
-    const data = await apiFetch("GET", `/api/v1/escalations?${params.toString()}`);
-    state.escalations = data.escalations || [];
-    if (state.escStatus === "pending") {
-      updatePendingBadge(state.escalations.length);
-    }
-    renderEscalations();
-  } catch (err) {
-    showToast(`Escalations error: ${err.message}`, "err");
-  }
+  if (status) params.set("status", status);
+  const data = await api("GET", `/api/v1/escalations?${params}`);
+  const list = data.escalations || [];
+  if (status === "pending") setPendingBadge(list.length);
+  return list;
 }
 
-function updatePendingBadge(count) {
-  const badge = document.getElementById("nav-escalation-badge");
-  if (count > 0) {
-    badge.textContent = String(count);
-    badge.classList.remove("hidden");
-  } else {
-    badge.classList.add("hidden");
-  }
+function setPendingBadge(n) {
+  const b = $("nav-pending");
+  b.textContent = String(n);
+  b.classList.toggle("hidden", !n);
 }
-
-function renderEscalations() {
-  const list = document.getElementById("escalations-list");
-  if (!state.escalations.length) {
-    list.innerHTML = `<div class="card empty-state">No escalations matching filter "${esc(state.escStatus || "all")}".</div>`;
-    return;
-  }
-
-  list.innerHTML = state.escalations
-    .map(
-      (e) => `
-      <div class="card esc-card">
-        <div class="esc-head">
-          <div>
-            <div class="esc-question">${esc(e.question || e.employee_question)}</div>
-            <div class="muted" style="font-size:13px;margin-top:4px;">Gap: ${esc(e.detected_gap)}</div>
-          </div>
-          <span class="tag tag-${esc(e.status)}">${esc(e.status)}</span>
-        </div>
-        <div class="esc-meta">
-          <span>Platform: <strong>${esc(e.routed_platform)}</strong></span>
-          <span>Created: ${esc(fmtDate(e.created_at))}</span>
-          <span class="mono">${esc(e.id)}</span>
-          ${e.locked_note_id ? `<button type="button" class="node-citation-pill" data-node-id="${esc(e.locked_note_id)}">locked:${esc(e.locked_note_id.slice(0, 8))}</button>` : ""}
-        </div>
-        ${e.founder_response ? `<div class="inspector-content" style="margin:0;">${esc(e.founder_response)}</div>` : ""}
-        ${
-          e.status === "pending"
-            ? `<div class="form-actions" style="margin-top:4px;">
-                <button type="button" class="btn btn-primary btn-sm" data-resolve-id="${esc(e.id)}" data-resolve-mode="approve">Approve &amp; Lock</button>
-                <button type="button" class="btn btn-secondary btn-sm" data-resolve-id="${esc(e.id)}" data-resolve-mode="edit">Edit Ruling</button>
-                <button type="button" class="btn btn-danger btn-sm" data-resolve-id="${esc(e.id)}" data-resolve-mode="reject">Reject</button>
-              </div>`
-            : ""
-        }
-      </div>`,
-    )
-    .join("");
-
-  for (const btn of list.querySelectorAll("[data-resolve-id]")) {
-    btn.addEventListener("click", () => {
-      const id = btn.getAttribute("data-resolve-id");
-      const mode = btn.getAttribute("data-resolve-mode");
-      const item = state.escalations.find((x) => x.id === id);
-      if (item) openResolveModal(item, mode);
-    });
-  }
-}
-
-function openResolveModal(item, mode) {
-  document.getElementById("resolve-id").value = item.id;
-  document.getElementById("resolve-action").value = mode || "approve";
-  document.getElementById("resolve-title").value = "";
-  document.getElementById("resolve-content").value = "";
-  document.getElementById("resolve-modal-context").innerHTML = `
-    <div><strong>Question:</strong> ${esc(item.question || item.employee_question)}</div>
-    <div class="muted" style="margin-top:4px;"><strong>Detected Gap:</strong> ${esc(item.detected_gap)}</div>
-  `;
-  syncResolveActionVisibility();
-  document.getElementById("resolve-modal").classList.remove("hidden");
-}
-
-function syncResolveActionVisibility() {
-  const action = document.getElementById("resolve-action").value;
-  const hideContent = action === "reject";
-  document.getElementById("resolve-title-wrap").classList.toggle("hidden", hideContent);
-  document.getElementById("resolve-content-wrap").classList.toggle("hidden", hideContent);
-}
-
-// ---------------------------------------------------------------------------
-// 3. Living SOP Wiki
-// ---------------------------------------------------------------------------
-
-async function loadWikiList() {
-  try {
-    const data = await apiFetch("GET", "/api/v1/wiki");
-    state.wikiDocs = data.documents || [];
-    renderWikiList();
-    if (!state.activeWikiSlug && state.wikiDocs.length > 0) {
-      await loadWikiDocument(state.wikiDocs[0].slug);
-    } else if (state.activeWikiSlug) {
-      await loadWikiDocument(state.activeWikiSlug);
-    }
-  } catch (err) {
-    showToast(`Wiki error: ${err.message}`, "err");
-  }
-}
-
-function renderWikiList() {
-  const q = document.getElementById("wiki-search").value.trim().toLowerCase();
-  const list = document.getElementById("wiki-list");
-  const filtered = state.wikiDocs.filter(
-    (d) => !q || d.title.toLowerCase().includes(q) || d.slug.toLowerCase().includes(q),
-  );
-  if (!filtered.length) {
-    list.innerHTML =
-      '<div class="muted" style="font-size:12.5px;padding:8px;">No wiki documents found.</div>';
-    return;
-  }
-  list.innerHTML = filtered
-    .map(
-      (d) => `
-      <button type="button" class="wiki-item ${d.slug === state.activeWikiSlug ? "active" : ""}" data-slug="${esc(d.slug)}">
-        <div class="wiki-item-title">${esc(d.title)}</div>
-        <div class="wiki-item-meta">/${esc(d.slug)} · v${esc(d.version)} · ${esc(fmtDate(d.updated_at))}</div>
-      </button>`,
-    )
-    .join("");
-
-  for (const btn of list.querySelectorAll(".wiki-item")) {
-    btn.addEventListener("click", () => void loadWikiDocument(btn.getAttribute("data-slug")));
-  }
-}
-
-async function loadWikiDocument(slug) {
-  state.activeWikiSlug = slug;
-  renderWikiList();
-  try {
-    const doc = await apiFetch("GET", `/api/v1/wiki/${encodeURIComponent(slug)}`);
-    state.wikiDetail = doc;
-    const article = document.getElementById("wiki-article");
-    article.className = "markdown-body";
-    const sourcesHtml = (doc.sources || [])
-      .map(
-        (s) => `
-        <button type="button" class="node-citation-pill" data-node-id="${esc(s.node_id)}" style="margin:2px;">
-          ${esc(s.title)} (${esc(s.ring_tier)})
-        </button>`,
-      )
-      .join("");
-    article.innerHTML = `
-      <div class="esc-meta" style="margin-bottom:10px;">
-        <span class="tag tag-active">v${esc(doc.version)}</span>
-        <span class="mono">/${esc(doc.slug)}</span>
-        <span>Updated ${esc(fmtDate(doc.updated_at))}</span>
-      </div>
-      ${renderMarkdown(doc.markdown_body)}
-      <hr />
-      <div>
-        <div class="muted" style="font-size:12px;margin-bottom:6px;">Verified Source Nodes (${(doc.sources || []).length})</div>
-        <div>${sourcesHtml || '<span class="muted">None</span>'}</div>
-      </div>
-    `;
-  } catch (err) {
-    showToast(`Failed to load SOP "${slug}": ${err.message}`, "err");
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 4. Morning Diff / Operations Feed
-// ---------------------------------------------------------------------------
 
 async function loadCompaction() {
   try {
-    const data = await apiFetch("GET", "/api/v1/compaction/latest");
-    state.compaction = data;
-    renderCompaction();
+    state.compaction = await api("GET", "/api/v1/compaction/latest");
   } catch (err) {
-    if (err.status === 404) {
-      state.compaction = null;
-      renderCompaction();
-      return;
+    if (err.status === 404) state.compaction = null;
+    else throw err;
+  }
+  return state.compaction;
+}
+
+// ---------------------------------------------------------------------------
+// Orbs
+// ---------------------------------------------------------------------------
+
+const orbs = {};
+function orb(id) {
+  if (!orbs[id]) {
+    orbs[id] = new window.MemoryOrb($(id), {
+      tip: $("tip"),
+      onSelect: (nodeId) => {
+        if (id === "orb-overview") location.hash = "#memory";
+        selectNode(nodeId);
+      },
+    });
+  }
+  return orbs[id];
+}
+
+// ---------------------------------------------------------------------------
+// Overview
+// ---------------------------------------------------------------------------
+
+async function showOverview() {
+  const [health, graph, pending, metrics] = await Promise.all([
+    checkHealth(),
+    loadGraph(500).catch(() => null),
+    loadEscalations("pending").catch(() => []),
+    api("GET", "/api/v1/metrics/deflection?timeframe=7d").catch(() => null),
+    loadCompaction().catch(() => null),
+  ]);
+  const wiki = await api("GET", "/api/v1/wiki").catch(() => ({ documents: [] }));
+  const rings = graph?.rings || { core: 0, active: 0, perimeter: 0 };
+  const total = rings.core + rings.active + rings.perimeter;
+  const comp = state.compaction;
+  $("overview-sub").textContent = comp
+    ? `Last clean-up ${ago(comp.completed_at || comp.started_at)}`
+    : "No clean-up has run yet";
+
+  const stat = (label, value, small = "") =>
+    `<div><dt>${esc(label)}</dt><dd>${esc(value)}${small ? `<small>${esc(small)}</small>` : ""}</dd></div>`;
+  $("overview-stats").innerHTML = [
+    stat("Active notes", total),
+    stat("Core", rings.core, total ? pct(rings.core / total) : ""),
+    stat("Connective", rings.active),
+    stat("Exterior", rings.perimeter),
+    stat("Waiting for review", pending.length),
+    stat("Answered from memory", metrics ? pct(metrics.deflection_rate) : "–", "7 days"),
+    stat("Wiki pages", (wiki.documents || []).length),
+  ].join("");
+
+  if (graph) orb("orb-overview").setData(graph.nodes, graph.edges);
+
+  const attention = pending
+    .slice(0, 6)
+    .map(
+      (e) =>
+        `<tr class="click" data-goto="#review"><td>${esc(e.question || e.employee_question)}</td><td>Unanswered question</td><td class="muted">${esc(e.routed_platform)}</td></tr>`,
+    );
+  for (const c of comp?.diff_summary?.contradiction_edges || []) {
+    attention.push(
+      `<tr><td>${citeBtn(c.source_note_id)} vs ${citeBtn(c.target_note_id)}</td><td>Two notes disagree</td><td class="muted">clean-up</td></tr>`,
+    );
+  }
+  if (isStub(health)) {
+    attention.push(
+      `<tr class="click" data-goto="#setup"><td>Placeholder models</td><td>Answers are not real until models are connected</td><td class="muted">setup</td></tr>`,
+    );
+  }
+  table($("overview-attention"), ["Item", "Why", "From"], attention, "Nothing needs attention.");
+
+  table($("overview-models"), ["Role", "Model", "State"], modelRows(health));
+
+  const d = comp?.diff_summary;
+  table(
+    $("overview-cleanup"),
+    ["Change", { t: "Count", cls: "num" }, "Example"],
+    d
+      ? [
+          ["Duplicates merged", d.merged_note_ids],
+          ["Promoted", d.promoted_note_ids],
+          ["Faded (decayed)", d.decayed_note_ids],
+          ["Contradictions flagged", d.contradiction_edges.map((c) => c.source_note_id)],
+          ["Wiki pages updated", d.wiki_slugs_updated],
+        ].map(
+          ([label, ids]) =>
+            `<tr><td>${esc(label)}</td><td class="num">${ids.length}</td><td>${ids[0] ? (label.startsWith("Wiki") ? esc(ids[0]) : citeBtn(ids[0])) : ""}</td></tr>`,
+        )
+      : [],
+    "No clean-up runs yet. Start one under Clean-up.",
+  );
+}
+
+function modelRows(h) {
+  const row = (role, model, st) =>
+    `<tr><td>${esc(role)}</td><td>${esc(model)}</td><td>${st}</td></tr>`;
+  if (!h) return [row("API", "–", '<span class="bad">Unreachable</span>')];
+  const ready = (m) =>
+    /^stub/.test(m) ? '<span class="warn">Placeholder</span>' : '<span class="ok">Ready</span>';
+  return [
+    row("Embeddings", h.embedder, ready(h.embedder)),
+    row("Answers", h.chat, ready(h.chat)),
+    row(
+      "Teacher (nightly clean-up)",
+      "Claude, set on the worker",
+      '<span class="muted">Server setting</span>',
+    ),
+    row("Escalation model", "Not set", '<span class="muted">Not built yet (ESC-1)</span>'),
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// Ask (recall)
+// ---------------------------------------------------------------------------
+
+async function ask(question, hops) {
+  const out = $("ask-answer");
+  $("ask-out").classList.remove("hidden");
+  out.textContent = "";
+  out.classList.add("pending");
+  $("ask-meta").textContent = "Searching memory…";
+  table($("ask-context"), ["#", "Note", "Whose"], []);
+  $("ask-go").disabled = true;
+  try {
+    const res = await fetch(apiUrl("/v1/memories/recall"), {
+      method: "POST",
+      headers: { ...apiHeaders(true), accept: "text/event-stream" },
+      body: JSON.stringify({ query: question, max_hops: hops }),
+    });
+    if (!res.ok) {
+      $("auth-banner").classList.toggle("hidden", res.status !== 401);
+      throw new Error(`HTTP ${res.status}`);
     }
-    showToast(`Compaction feed error: ${err.message}`, "err");
+    let trace = null;
+    let done = null;
+    let error = null;
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done: end } = await reader.read();
+      if (value) buf += dec.decode(value, { stream: true });
+      for (let i = buf.indexOf("\n\n"); i >= 0; i = buf.indexOf("\n\n")) {
+        const block = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        const ev = /^event: (.*)$/m.exec(block)?.[1];
+        const raw = /^data: (.*)$/m.exec(block)?.[1];
+        const data = raw ? JSON.parse(raw) : null;
+        if (ev === "delta") out.textContent = (out.textContent + data.token).trimStart();
+        else if (ev === "traversal_trace") {
+          trace = data;
+          $("ask-meta").textContent =
+            `${data.anchors_identified} starting notes, ${data.traversed_nodes} reached by walking links. Writing…`;
+        } else if (ev === "complete") done = data;
+        else if (ev === "error") error = data;
+      }
+      if (end) break;
+    }
+    out.classList.remove("pending");
+    if (done?.finish_reason === "no_context" && !out.textContent)
+      out.textContent = "The stored memory does not cover this question.";
+    const bits = [];
+    if (trace)
+      bits.push(
+        `${trace.anchors_identified} starting notes, ${trace.traversed_nodes} reached by walking links`,
+      );
+    if (done) {
+      bits.push(`${done.citation_ids.length} cited`);
+      bits.push(`${(done.total_ms / 1000).toFixed(1)} s with ${done.model}`);
+    }
+    if (error) bits.push(`model error: ${error.error || "failed"}`);
+    $("ask-meta").textContent = bits.join(" · ");
+    await renderAskContext(done);
+  } catch (err) {
+    out.classList.remove("pending");
+    $("ask-meta").textContent = "";
+    out.textContent = `Could not ask: ${err.message}`;
+  } finally {
+    $("ask-go").disabled = false;
   }
 }
 
-function renderCompaction() {
-  const el = document.getElementById("compaction-body");
-  const r = state.compaction;
-  if (!r) {
-    el.innerHTML =
-      '<div class="card empty-state">No Beauty Sleep compaction runs recorded yet. Click "Run Compaction Now" above to execute Flow D.</div>';
+async function renderAskContext(done) {
+  const ids = done?.context_note_ids || [];
+  if (!ids.length) {
+    table($("ask-context"), ["#", "Note", "Whose"], [], "No notes matched.");
     return;
   }
-  const d = r.diff_summary || {};
-  const stale = d.stale_doc_sections || [];
-  const friction = d.workflow_friction_bottlenecks || [];
-  const candidates = d.tier1_promotion_candidates || [];
-  const wikis = d.wiki_slugs_updated || [];
-
-  el.innerHTML = `
-    <div class="kpi-strip">
-      <div class="kpi-card"><div class="kpi-label">Nodes Merged</div><div class="kpi-value">${esc(r.nodes_merged)}</div></div>
-      <div class="kpi-card"><div class="kpi-label">Conflicts Flagged</div><div class="kpi-value" style="color:var(--danger);">${esc(r.conflicts_flagged)}</div></div>
-      <div class="kpi-card"><div class="kpi-label">Nodes Promoted</div><div class="kpi-value" style="color:var(--ok);">${esc(r.nodes_promoted)}</div></div>
-      <div class="kpi-card"><div class="kpi-label">Nodes Decayed</div><div class="kpi-value" style="color:var(--muted);">${esc(r.nodes_decayed)}</div></div>
-    </div>
-
-    <div class="card">
-      <div class="card-header">
-        <h3>Run Summary</h3>
-        <span class="mono muted">${esc(r.run_id)} · ${esc(fmtDate(r.completed_at || r.started_at))}</span>
-      </div>
-      <div class="esc-meta">
-        <span>Clusters processed: <strong>${esc(d.clusters_processed ?? 0)}</strong></span>
-        <span>Tags normalized: <strong>${esc(d.tags_normalized ?? 0)}</strong></span>
-        <span>Wiki SOPs updated: <strong>${wikis.length ? wikis.map(esc).join(", ") : "none"}</strong></span>
-      </div>
-    </div>
-
-    ${
-      stale.length
-        ? `<div class="card">
-            <div class="card-header"><h3>Stale ClickUp Doc Sections (SOP Drift)</h3><span class="tag tag-contradicts">${stale.length}</span></div>
-            <div class="stack">
-              ${stale
-                .map(
-                  (s) => `<div style="font-size:13px;">
-                    <strong>${esc(s.doc_title)}</strong> drifted against ticket <strong>${esc(s.ticket_title)}</strong>
-                    ${s.inline_comment_posted ? '<span class="tag tag-approved">Inline comment posted</span>' : ""}
-                  </div>`,
-                )
-                .join("")}
-            </div>
-          </div>`
-        : ""
-    }
-
-    ${
-      friction.length
-        ? `<div class="card">
-            <div class="card-header"><h3>Workflow Friction Bottlenecks</h3><span class="tag tag-pending">${friction.length}</span></div>
-            <div class="stack">
-              ${friction
-                .map(
-                  (f) => `<div style="font-size:13px;">
-                    <span class="tag">${esc(f.platform)}</span>
-                    <strong>${esc(f.external_ref_id)}</strong> — ${esc(f.friction_type)} (${esc(f.occurrences)}×)
-                  </div>`,
-                )
-                .join("")}
-            </div>
-          </div>`
-        : ""
-    }
-
-    ${
-      candidates.length
-        ? `<div class="card">
-            <div class="card-header"><h3>Tier 1 Promotion Candidates</h3></div>
-            <div class="stack">
-              ${candidates
-                .map(
-                  (
-                    c,
-                  ) => `<div style="display:flex;justify-content:space-between;align-items:center;">
-                    <span>${esc(c.title)} <span class="muted">(prevalence ${esc(c.prevalence)})</span></span>
-                    <button type="button" class="node-citation-pill" data-node-id="${esc(c.note_id)}">inspect</button>
-                  </div>`,
-                )
-                .join("")}
-            </div>
-          </div>`
-        : ""
-    }
-
-    <details class="card">
-      <summary style="cursor:pointer;font-weight:600;">Raw diff_summary JSON</summary>
-      <pre class="json-pre">${esc(JSON.stringify(d, null, 2))}</pre>
-    </details>
-  `;
+  if (!state.graph || ids.some((id) => !state.graph.nodes.some((n) => n.id === id))) {
+    await loadGraph(500).catch(() => null);
+  }
+  const byId = new Map((state.graph?.nodes || []).map((n) => [n.id, n]));
+  const cited = new Set(done.citation_ids || []);
+  table(
+    $("ask-context"),
+    ["#", "Note", "Whose", "Cited"],
+    ids.map((id, i) => {
+      const n = byId.get(id);
+      return `<tr><td class="num">${i + 1}</td><td>${n ? `${citeBtn(id, n.title)}${n.content.trim() !== n.title.trim() ? `<div class="muted small">${esc(n.content.slice(0, 220))}</div>` : ""}` : `<span class="mono">${esc(id.slice(0, 8))}</span>`}</td>
+        <td>${n ? `Your memory ${ringPill(n.ring_tier)}` : '<span class="muted">Shared governance rule</span>'}</td><td>${cited.has(id) ? "Yes" : ""}</td></tr>`;
+    }),
+  );
 }
 
 // ---------------------------------------------------------------------------
-// 5. Executive KPI Deflection Dashboard
+// Memory
 // ---------------------------------------------------------------------------
 
-async function loadMetrics() {
+async function showMemory() {
   try {
-    const data = await apiFetch(
+    const g = await loadGraph();
+    $("count-core").textContent = `(${g.rings.core})`;
+    $("count-active").textContent = `(${g.rings.active})`;
+    $("count-perimeter").textContent = `(${g.rings.perimeter})`;
+    const o = orb("orb-memory");
+    o.setData(g.nodes, g.edges);
+    renderSectors(o);
+    renderMemoryTable();
+    renderInspector();
+  } catch (err) {
+    toast(`Memory: ${err.message}`, "err");
+  }
+}
+
+function renderSectors(o) {
+  const el = $("orb-sectors");
+  el.replaceChildren(
+    ...o.sectors.map((s) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = o.focus === s.id ? "on" : "";
+      b.setAttribute("aria-pressed", String(o.focus === s.id));
+      const dot = document.createElement("i");
+      dot.style.background = s.color;
+      const count = document.createElement("b");
+      count.textContent = String(s.n);
+      b.append(dot, document.createTextNode(s.label), count);
+      b.onclick = () => {
+        o.setFocus(o.focus === s.id ? null : s.id);
+        renderSectors(o);
+        renderMemoryTable();
+      };
+      return b;
+    }),
+  );
+}
+
+function memoryRows() {
+  const q = $("mem-search").value.trim().toLowerCase();
+  const o = orbs["orb-memory"];
+  const focus = o?.focus;
+  const sector = focus ? o.sectors.find((s) => s.id === focus) : null;
+  return (state.graph?.nodes || []).filter((n) => {
+    if (sector) {
+      const si = o.byId.get(n.id)?.si;
+      if (o.sectors[si]?.id !== focus) return false;
+    }
+    if (!q) return true;
+    return `${n.title} ${n.content} ${(n.tags || []).join(" ")}`.toLowerCase().includes(q);
+  });
+}
+
+function renderMemoryTable() {
+  const rows = memoryRows();
+  table(
+    $("mem-table"),
+    ["Note", "Ring", "Tags", { t: "Touches", cls: "num" }, "Last used", "Added"],
+    rows.map(
+      (n) => `<tr class="click${n.id === state.selected ? " sel" : ""}" data-node="${esc(n.id)}">
+        <td>${esc(n.title)}${n.mutability === "immutable" ? ' <span class="pill">locked</span>' : ""}</td>
+        <td>${ringPill(n.ring_tier)}</td><td>${tagPills(n.tags)}</td>
+        <td class="num">${n.touch_count}</td><td class="nowrap">${esc(ago(n.last_touched_at))}</td><td class="nowrap">${esc(new Date(n.created_at).toLocaleDateString())}</td></tr>`,
+    ),
+    "No notes match.",
+  );
+}
+
+function selectNode(id) {
+  state.selected = id;
+  if (location.hash !== "#memory") {
+    location.hash = "#memory";
+    return;
+  }
+  orbs["orb-memory"]?.select(id);
+  renderInspector();
+  renderMemoryTable();
+}
+
+function renderInspector() {
+  const el = $("mem-inspector");
+  const g = state.graph;
+  const n = g?.nodes.find((x) => x.id === state.selected);
+  if (!n) {
+    el.className = "inspector muted";
+    el.textContent = state.selected
+      ? "That note is outside the current filter."
+      : "Select a dot or a row to see the note.";
+    return;
+  }
+  const byId = new Map(g.nodes.map((x) => [x.id, x]));
+  const links = g.edges.filter((e) => e.source_node_id === n.id || e.target_node_id === n.id);
+  el.className = "inspector";
+  el.innerHTML = `<h3>${esc(n.title)}</h3>
+    <dl>
+      <dt>Ring</dt><dd>${ringPill(n.ring_tier)}</dd>
+      <dt>State</dt><dd>${n.mutability === "immutable" ? "Locked rule" : "Can change"} · tier ${esc(n.effective_tier)}</dd>
+      <dt>Tags</dt><dd>${tagPills(n.tags) || "–"}</dd>
+      <dt>Touches</dt><dd>${esc(n.touch_count)} (last ${esc(ago(n.last_touched_at))})</dd>
+      <dt>Mentions</dt><dd>${esc(n.mention_count)}</dd>
+      <dt>Added</dt><dd>${esc(fmtDate(n.created_at))}${n.created_by_role ? ` by ${esc(n.created_by_role)}` : ""}</dd>
+      <dt>Id</dt><dd class="mono">${esc(n.id)}</dd>
+    </dl>
+    <div class="body">${esc(n.content)}</div>
+    <h2>Links (${links.length})</h2>
+    ${
+      links.length
+        ? `<table class="t"><tbody>${links
+            .map((e) => {
+              const other = e.source_node_id === n.id ? e.target_node_id : e.source_node_id;
+              return `<tr><td>${esc(e.relation_type.replace(/_/g, " "))}</td><td>${citeBtn(other, byId.get(other)?.title)}</td><td class="num">${Number(e.hebbian_weight).toFixed(2)}</td></tr>`;
+            })
+            .join("")}</tbody></table>`
+        : '<p class="muted small">No links to other notes in this view.</p>'
+    }`;
+}
+
+// ---------------------------------------------------------------------------
+// Review queue
+// ---------------------------------------------------------------------------
+
+async function showReview(target = $("esc-table"), status = $("esc-status").value) {
+  renderReviewer(target === $("esc-table") ? $("esc-reviewer") : $("wiz-reviewer"));
+  try {
+    state.escalations = await loadEscalations(status);
+    renderEscalations(target);
+  } catch (err) {
+    toast(`Review queue: ${err.message}`, "err");
+  }
+}
+
+function renderEscalations(target) {
+  table(
+    target,
+    ["Question", "Gap", "From", "Asked", "Answer"],
+    state.escalations.map((e) => {
+      const answer =
+        e.status === "pending"
+          ? `<td class="answer-cell"><textarea rows="2" data-answer="${esc(e.id)}" placeholder="Your answer, saved as a locked rule"></textarea>
+             <button class="btn pri sm" type="button" data-resolve="${esc(e.id)}" data-action="approve">Approve and lock</button>
+             <button class="btn sm" type="button" data-resolve="${esc(e.id)}" data-action="reject">Reject</button></td>`
+          : `<td>${esc(e.founder_response || e.status.replace(/_/g, " "))}${e.locked_note_id ? ` ${citeBtn(e.locked_note_id, "locked note")}` : ""}</td>`;
+      return `<tr><td>${esc(e.question || e.employee_question)}</td><td class="muted">${esc(e.detected_gap)}</td>
+        <td>${esc(e.routed_platform)}</td><td>${esc(ago(e.created_at))}</td>${answer}</tr>`;
+    }),
+    "The queue is empty.",
+  );
+}
+
+/** "Answer as" picker: resolving needs a founder or admin identity (SME-2). */
+async function renderReviewer(el) {
+  let ids = [];
+  try {
+    ids = ((await api("GET", "/api/v1/identities")).identities || []).filter(
+      (i) => i.role === "founder" || i.role === "admin",
+    );
+  } catch {
+    el.innerHTML = '<span class="muted">Could not load reviewers.</span>';
+    return;
+  }
+  if (!ids.some((i) => i.id === state.reviewer)) state.reviewer = ids[0]?.id || "";
+  if (!ids.length) {
+    el.innerHTML = `<span class="warn">Add a reviewer to answer questions:</span>
+      <input id="rev-name" placeholder="Name" size="14" />
+      <select id="rev-role"><option value="founder">Founder</option><option value="admin">Admin</option></select>
+      <button class="btn sm" type="button" id="rev-add">Add</button>`;
+    return;
+  }
+  el.innerHTML = `<label class="inline">Answer as <select id="rev-pick">${ids
+    .map(
+      (i) =>
+        `<option value="${esc(i.id)}"${i.id === state.reviewer ? " selected" : ""}>${esc(i.internal_user_id)} (${esc(i.role)}, ${esc(i.platform)})</option>`,
+    )
+    .join("")}</select></label>`;
+}
+
+async function addReviewer(el) {
+  const name = $("rev-name").value.trim();
+  if (!name) {
+    toast("Enter a name.", "err");
+    return;
+  }
+  try {
+    const r = await api("POST", "/api/v1/identities", {
+      internal_user_id: name,
+      role: $("rev-role").value,
+      platform: "simulator",
+      platform_user_id: `cc-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+    });
+    state.reviewer = r.identity.id;
+    sessionStorage.setItem("zg_reviewer", state.reviewer);
+    renderReviewer(el);
+  } catch (err) {
+    toast(`Could not add reviewer: ${err.message}`, "err");
+  }
+}
+
+async function resolveEscalation(id, action, target) {
+  const box = target.querySelector(`[data-answer="${CSS.escape(id)}"]`);
+  const content = box?.value.trim() || "";
+  if (action !== "reject" && !content) {
+    toast("Write the answer first.", "err");
+    box?.focus();
+    return;
+  }
+  try {
+    const body = action === "reject" ? { action } : { action, content };
+    if (state.reviewer) body.resolver_identity_id = state.reviewer;
+    const res = await api("POST", `/api/v1/escalations/${encodeURIComponent(id)}/resolve`, body);
+    toast(res.locked_node_id ? `Locked as note ${res.locked_node_id.slice(0, 8)}` : "Resolved");
+    await showReview(target, target === $("esc-table") ? $("esc-status").value : "pending");
+  } catch (err) {
+    toast(`Could not resolve: ${err.message}`, "err");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Wiki, clean-up, answer rate, channels
+// ---------------------------------------------------------------------------
+
+async function showWiki() {
+  try {
+    const data = await api("GET", "/api/v1/wiki");
+    state.wiki = data.documents || [];
+    table(
+      $("wiki-list"),
+      ["Page", { t: "Version", cls: "num" }, "Updated"],
+      state.wiki.map(
+        (d) =>
+          `<tr class="click" data-wiki="${esc(d.slug)}"><td>${esc(d.title)}</td><td class="num">${esc(d.version)}</td><td>${esc(ago(d.updated_at))}</td></tr>`,
+      ),
+      "No pages yet. The nightly clean-up writes them.",
+    );
+  } catch (err) {
+    toast(`Wiki: ${err.message}`, "err");
+  }
+}
+
+async function openWiki(slug) {
+  const el = $("wiki-doc");
+  try {
+    const d = await api("GET", `/api/v1/wiki/${encodeURIComponent(slug)}`);
+    el.className = "doc";
+    el.innerHTML = `${markdown(d.markdown_body)}
+      <h2>Sources</h2><table class="t"><tbody>${(d.sources || [])
+        .map(
+          (s) =>
+            `<tr><td>${citeBtn(s.node_id, s.title)}</td><td>${ringPill(s.ring_tier)}</td><td class="muted">${esc(s.status)}</td></tr>`,
+        )
+        .join("")}</tbody></table>
+      <p class="muted small">Version ${esc(d.version)}, updated ${esc(fmtDate(d.updated_at))}</p>`;
+  } catch (err) {
+    toast(`Wiki: ${err.message}`, "err");
+  }
+}
+
+async function showCleanup() {
+  const el = $("compaction-body");
+  try {
+    const run = await loadCompaction();
+    if (!run) {
+      el.innerHTML = '<p class="muted">No clean-up runs yet.</p>';
+      return;
+    }
+    const d = run.diff_summary;
+    const ids = (list) => list.map((id) => citeBtn(id)).join(" ") || "–";
+    el.innerHTML = `
+      <p class="muted">Run <span class="mono">${esc(run.run_id.slice(0, 8))}</span>, started ${esc(fmtDate(run.started_at))}, ${run.completed_at ? `finished ${esc(fmtDate(run.completed_at))}` : "still running"}.</p>
+      <table class="t"><thead><tr><th>Change</th><th class="num">Count</th><th>Notes</th></tr></thead><tbody>
+        <tr><td>Clusters checked</td><td class="num">${d.clusters_processed}</td><td></td></tr>
+        <tr><td>Duplicates merged</td><td class="num">${run.nodes_merged}</td><td>${ids(d.merged_note_ids)}</td></tr>
+        <tr><td>Promoted</td><td class="num">${run.nodes_promoted}</td><td>${ids(d.promoted_note_ids)}</td></tr>
+        <tr><td>Faded (decayed)</td><td class="num">${run.nodes_decayed}</td><td>${ids(d.decayed_note_ids)}</td></tr>
+        <tr><td>Contradictions flagged</td><td class="num">${run.conflicts_flagged}</td><td>${d.contradiction_edges.map((c) => `${citeBtn(c.source_note_id)} vs ${citeBtn(c.target_note_id)}`).join("<br>") || "–"}</td></tr>
+        <tr><td>Tags normalised</td><td class="num">${d.tags_normalized}</td><td></td></tr>
+        <tr><td>Wiki pages updated</td><td class="num">${d.wiki_slugs_updated.length}</td><td>${esc(d.wiki_slugs_updated.join(", ")) || "–"}</td></tr>
+      </tbody></table>
+      <h2>Candidates for a locked rule</h2>
+      <table class="t" id="comp-cands"></table>
+      <h2>Out-of-date documents</h2>
+      <table class="t" id="comp-stale"></table>
+      <h2>Workflow friction</h2>
+      <table class="t" id="comp-friction"></table>`;
+    table(
+      $("comp-cands"),
+      ["Note", { t: "How common", cls: "num" }],
+      d.tier1_promotion_candidates.map(
+        (c) =>
+          `<tr><td>${citeBtn(c.note_id, c.title)}</td><td class="num">${esc(c.prevalence)}</td></tr>`,
+      ),
+      "None.",
+    );
+    table(
+      $("comp-stale"),
+      ["Document", "Contradicted by", "Comment posted"],
+      d.stale_doc_sections.map(
+        (s) =>
+          `<tr><td>${citeBtn(s.doc_note_id, s.doc_title)}</td><td>${citeBtn(s.ticket_note_id, s.ticket_title)}</td><td>${s.inline_comment_posted ? "Yes" : "No"}</td></tr>`,
+      ),
+      "None.",
+    );
+    table(
+      $("comp-friction"),
+      ["Platform", "Item", "Kind", { t: "Times", cls: "num" }],
+      d.workflow_friction_bottlenecks.map(
+        (f) =>
+          `<tr><td>${esc(f.platform)}</td><td class="mono">${esc(f.external_ref_id)}</td><td>${esc(f.friction_type)}</td><td class="num">${esc(f.occurrences)}</td></tr>`,
+      ),
+      "None.",
+    );
+  } catch (err) {
+    toast(`Clean-up: ${err.message}`, "err");
+  }
+}
+
+async function showMetrics() {
+  const el = $("metrics-body");
+  try {
+    const m = await api(
       "GET",
       `/api/v1/metrics/deflection?timeframe=${encodeURIComponent(state.timeframe)}`,
     );
-    state.metrics = data;
-    renderMetrics();
+    const w = Math.round((m.deflection_rate || 0) * 100);
+    el.innerHTML = `<dl class="stats">
+        <div><dt>Answered from memory</dt><dd>${esc(pct(m.deflection_rate))}</dd></div>
+        <div><dt>Questions</dt><dd>${esc(m.total_queries)}</dd></div>
+        <div><dt>Answered automatically</dt><dd>${esc(m.automated_resolutions)}</dd></div>
+        <div><dt>Sent to a person</dt><dd>${esc(m.escalations)}</dd></div>
+      </dl>
+      <div style="border:1px solid var(--rule);border-radius:4px;height:14px;max-width:640px;overflow:hidden" role="img" aria-label="${w}% answered from memory">
+        <div style="width:${w}%;height:100%;background:var(--accent)"></div></div>`;
   } catch (err) {
-    showToast(`Metrics error: ${err.message}`, "err");
+    toast(`Answer rate: ${err.message}`, "err");
   }
 }
-
-function renderMetrics() {
-  const el = document.getElementById("metrics-body");
-  const m = state.metrics;
-  if (!m) {
-    el.innerHTML = '<div class="card empty-state">No metrics loaded.</div>';
-    return;
-  }
-  const pct = Math.round((m.deflection_rate || 0) * 1000) / 10;
-  const circ = 2 * Math.PI * 56;
-  const offset = circ * (1 - Math.max(0, Math.min(1, m.deflection_rate || 0)));
-  const autoPct = m.total_queries > 0 ? (m.automated_resolutions / m.total_queries) * 100 : 0;
-  const escPct = m.total_queries > 0 ? (m.escalations / m.total_queries) * 100 : 0;
-
-  el.innerHTML = `
-    <div class="card gauge-card">
-      <svg width="150" height="150" viewBox="0 0 150 150" role="img" aria-label="Deflection Rate ${pct}%">
-        <circle cx="75" cy="75" r="56" fill="none" stroke="#253048" stroke-width="14" />
-        <circle cx="75" cy="75" r="56" fill="none" stroke="#22c55e" stroke-width="14"
-          stroke-linecap="round"
-          stroke-dasharray="${circ.toFixed(1)}"
-          stroke-dashoffset="${offset.toFixed(1)}"
-          transform="rotate(-90 75 75)" />
-        <text x="75" y="72" text-anchor="middle" fill="#e6edf7" font-size="24" font-weight="700">${pct}%</text>
-        <text x="75" y="92" text-anchor="middle" fill="#92a3bd" font-size="11">DEFLECTION</text>
-      </svg>
-      <div class="muted" style="font-size:12px;">Window: ${esc(m.timeframe)}</div>
-    </div>
-
-    <div class="stack">
-      <div class="kpi-strip">
-        <div class="kpi-card">
-          <div class="kpi-label">Total Queries</div>
-          <div class="kpi-value">${esc(m.total_queries)}</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Automated Resolutions</div>
-          <div class="kpi-value" style="color:var(--ok);">${esc(m.automated_resolutions)}</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Founder Escalations</div>
-          <div class="kpi-value" style="color:var(--warn);">${esc(m.escalations)}</div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header"><h3>Resolution Mix</h3></div>
-        <div class="esc-meta">
-          <span>Automated: <strong>${autoPct.toFixed(1)}%</strong></span>
-          <span>Escalated: <strong>${escPct.toFixed(1)}%</strong></span>
-        </div>
-        <div class="ratio-bar">
-          <div class="ratio-auto" style="width:${autoPct}%;"></div>
-          <div class="ratio-esc" style="width:${escPct}%;"></div>
-        </div>
-      </div>
-    </div>
-  `;
-}
-
-// ---------------------------------------------------------------------------
-// 6. Multi-Channel Simulator Test Console
-// ---------------------------------------------------------------------------
 
 function renderSimFeed() {
-  const el = document.getElementById("sim-feed");
-  if (!state.simFeed.length) {
-    el.className = "stack empty-state";
-    el.textContent =
-      "Events sent via POST /api/v1/events/ingest will appear here with rendered replies, citations, and escalation details.";
+  table(
+    $("sim-feed"),
+    ["Sent", "Platform", "Message", "Result", "Reply"],
+    state.simFeed.map(
+      ({
+        req,
+        res,
+      }) => `<tr><td>${esc(new Date(req.timestamp).toLocaleTimeString())}</td><td>${esc(req.platform)}</td><td>${esc(req.text)}</td>
+        <td>${esc(res.status)}${res.reason ? `<div class="muted small">${esc(res.reason)}</div>` : ""}${res.note_id ? ` ${citeBtn(res.note_id, "note")}` : ""}</td>
+        <td>${res.response_action ? `<div class="doc" style="min-height:0;padding:2px 10px">${markdown(res.response_action.body_markdown)}</div>` : res.escalation_id ? "Sent to the review queue" : ""}</td></tr>`,
+    ),
+    "Nothing sent yet.",
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Setup wizard
+// ---------------------------------------------------------------------------
+
+const WIZ = ["Connect", "Models", "Add knowledge", "Review", "Go live"];
+
+function renderWizard() {
+  const s = state.wizStep;
+  $("wiz-step-label").textContent =
+    `Step ${s} of ${WIZ.length}. Everything here can be changed later.`;
+  $("wiz-steps").innerHTML = WIZ.map(
+    (n, i) =>
+      `<li><button type="button" data-step="${i + 1}" class="${i + 1 < s ? "done" : ""}"${i + 1 === s ? ' aria-current="step"' : ""}>${i + 1}. ${esc(n)}</button></li>`,
+  ).join("");
+  $("wiz-back").disabled = s === 1;
+  $("wiz-next").textContent = s === WIZ.length ? "Open the overview" : "Next";
+  const body = $("wiz-body");
+  if (s === 1) {
+    body.innerHTML = `<div class="form-grid narrow">
+        <label class="full">Expert name <input id="wiz-name" value="${esc(localStorage.getItem("zg_expert_name") || "")}" placeholder="Support handbook" /></label>
+        <label class="full">API base URL <input id="wiz-base" value="${esc(state.baseUrl)}" placeholder="blank = this site" /></label>
+        <label class="full">API token <input id="wiz-token" type="password" autocomplete="off" value="${esc(state.token)}" placeholder="blank = the demo token" /></label>
+        <div class="full"><button class="btn" type="button" id="wiz-test">Test connection</button> <span id="wiz-test-out" class="muted"></span></div>
+      </div>
+      <p class="note">The token decides which expert (tenant) you are working on. Create one on the server with <code>pnpm api:key &lt;tenant&gt; &lt;name&gt;</code>. Sign-in with team accounts comes in CC-1.</p>`;
+  } else if (s === 2) {
+    body.innerHTML = `<table class="t" id="wiz-models"></table>
+      <p class="note">The Claude teacher runs the nightly clean-up on the worker (<code>ANTHROPIC_API_KEY</code> there). Entering keys here, and choosing an escalation model, come with the settings work in CC-2.</p>`;
+    checkHealth().then((h) => table($("wiz-models"), ["Role", "Model", "State"], modelRows(h)));
+  } else if (s === 3) {
+    body.innerHTML = `<p>Paste text or drop .txt / .md files. Each paragraph becomes one note. Short, single-fact paragraphs work best.</p>
+      <div class="drop" id="wiz-drop">Drop files here, or <label style="display:inline"><u>choose files</u><input type="file" id="wiz-files" accept=".txt,.md,.markdown,text/plain,text/markdown" multiple class="sr" /></label></div>
+      <textarea id="wiz-text" rows="10" style="width:100%" placeholder="Refunds are accepted up to 30 days after delivery.&#10;&#10;Orders ship within 2 business days."></textarea>
+      <div class="toolbar" style="margin-top:8px">
+        <label class="inline grow">Tags <input id="wiz-tags" placeholder="comma separated, optional" /></label>
+        <span id="wiz-count" class="muted">0 notes</span>
+        <button class="btn pri" type="button" id="wiz-add">Add to memory</button>
+      </div>
+      <table class="t" id="wiz-results"></table>
+      <p class="note">Interviews with an onboarding agent (CC-4) and Slack, Discord and ClickUp history import (CC-5) are not built yet. Live channel messages already arrive through Channels.</p>`;
+    renderWizResults();
+  } else if (s === 4) {
+    body.innerHTML = `<h2>Questions waiting for an answer</h2><div class="toolbar" id="wiz-reviewer"></div><table class="t" id="wiz-esc"></table>
+      <h2>Notes added in this setup</h2><table class="t" id="wiz-results"></table>`;
+    renderWizResults();
+    showReview($("wiz-esc"), "pending");
+  } else {
+    body.innerHTML = `<table class="t" id="wiz-check"></table><p style="margin-top:12px"><a href="#ask">Ask it a question</a> to check the answers.</p>`;
+    goLiveChecks();
+  }
+}
+
+function splitNotes(text) {
+  return text
+    .replace(/\r\n/g, "\n")
+    .split(/\n\s*\n/)
+    .map((p) =>
+      p
+        .replace(/^#+\s+/gm, "")
+        .replace(/\s+/g, " ")
+        .trim(),
+    )
+    .filter((p) => p.length >= 12);
+}
+
+function renderWizResults() {
+  const el = $("wiz-results");
+  if (!el) return;
+  table(
+    el,
+    ["Note", "Result", "Ring", { t: "Links", cls: "num" }],
+    state.wizAdded.map(
+      (r) =>
+        `<tr><td>${r.note_id ? citeBtn(r.note_id, r.text.slice(0, 90)) : esc(r.text.slice(0, 90))}</td><td>${r.error ? `<span class="bad">${esc(r.error)}</span>` : esc(r.action.replace(/_/g, " "))}</td><td>${r.ring ? ringPill({ exterior: "perimeter", connective: "active" }[r.ring] || r.ring) : ""}</td><td class="num">${r.edges ?? ""}</td></tr>`,
+    ),
+    "Nothing added yet.",
+  );
+}
+
+async function wizAdd() {
+  const notes = splitNotes($("wiz-text").value);
+  if (!notes.length) {
+    toast("Nothing to add.", "err");
     return;
   }
-  el.className = "stack";
-  el.innerHTML = state.simFeed
-    .map((entry) => {
-      const r = entry.response;
-      const action = r?.response_action;
-      const citations = action?.citations || [];
-      return `
-        <div class="sim-entry">
-          <div class="esc-head">
-            <div class="esc-meta">
-              <span class="tag">${esc(entry.request.platform)}</span>
-              <span class="tag">${esc(entry.request.event_type)}</span>
-              <span>${esc(entry.request.resolved_role)}</span>
-            </div>
-            <span class="tag tag-${esc(r.status)}">${esc(r.status)}</span>
-          </div>
-          <div><strong>Input:</strong> ${esc(entry.request.text)}</div>
-          ${
-            action
-              ? `<div class="markdown-body" style="background:var(--surface);padding:10px;border-radius:8px;border:1px solid var(--border);">
-                  ${renderMarkdown(action.body_markdown)}
-                </div>`
-              : ""
-          }
-          ${
-            citations.length
-              ? `<div class="esc-meta">Citations: ${citations
-                  .map(
-                    (c) =>
-                      `<button type="button" class="node-citation-pill" data-node-id="${esc(c.node_id)}">${esc(c.title)} (${esc(c.ring_tier)})</button>`,
-                  )
-                  .join(" ")}</div>`
-              : ""
-          }
-          <details>
-            <summary class="muted" style="cursor:pointer;font-size:12px;">Raw JSON (${esc(r.event_id)})</summary>
-            <pre class="json-pre">${esc(JSON.stringify(r, null, 2))}</pre>
-          </details>
-        </div>`;
-    })
-    .join("");
-}
-
-// ---------------------------------------------------------------------------
-// Navigation & Event Wiring
-// ---------------------------------------------------------------------------
-
-async function switchView(view) {
-  state.activeView = view;
-  for (const btn of document.querySelectorAll(".nav-btn")) {
-    btn.classList.toggle("active", btn.getAttribute("data-view") === view);
-  }
-  for (const sec of document.querySelectorAll(".view")) {
-    sec.classList.toggle("active", sec.id === `view-${view}`);
-  }
-  const meta = VIEW_META[view];
-  if (meta) {
-    document.getElementById("view-title").textContent = meta.title;
-    document.getElementById("view-subtitle").textContent = meta.subtitle;
-  }
-  await refreshActiveView();
-}
-
-async function refreshActiveView() {
-  if (state.activeView === "radar") await loadRadar();
-  else if (state.activeView === "escalations") await loadEscalations();
-  else if (state.activeView === "wiki") await loadWikiList();
-  else if (state.activeView === "compaction") await loadCompaction();
-  else if (state.activeView === "metrics") await loadMetrics();
-}
-
-function wireEvents() {
-  for (const btn of document.querySelectorAll(".nav-btn")) {
-    btn.addEventListener("click", () => void switchView(btn.getAttribute("data-view")));
-  }
-
-  document.getElementById("btn-refresh").addEventListener("click", () => {
-    void checkHealth();
-    void refreshActiveView();
-  });
-
-  // Global click handler for [node:UUID] citation pills -> jump to Memory Radar
-  document.addEventListener("click", (ev) => {
-    const pill = ev.target.closest?.(".node-citation-pill");
-    if (!pill) return;
-    const nodeId = pill.getAttribute("data-node-id");
-    if (!nodeId) return;
-    state.selectedNodeId = nodeId;
-    void switchView("radar");
-  });
-
-  // Radar filters
-  for (const cb of document.querySelectorAll(".radar-tier")) {
-    cb.addEventListener("change", () => void loadRadar());
-  }
-  document.getElementById("radar-limit").addEventListener("change", () => void loadRadar());
-
-  // Escalation filters
-  for (const btn of document.querySelectorAll("[data-esc-status]")) {
-    btn.addEventListener("click", () => {
-      for (const b of document.querySelectorAll("[data-esc-status]")) b.classList.remove("active");
-      btn.classList.add("active");
-      state.escStatus = btn.getAttribute("data-esc-status") || "";
-      void loadEscalations();
-    });
-  }
-
-  // Resolve modal
-  const closeResolve = () => document.getElementById("resolve-modal").classList.add("hidden");
-  document.getElementById("btn-close-resolve").addEventListener("click", closeResolve);
-  document.getElementById("btn-cancel-resolve").addEventListener("click", closeResolve);
-  document.getElementById("resolve-action").addEventListener("change", syncResolveActionVisibility);
-  document.getElementById("resolve-form").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const id = document.getElementById("resolve-id").value;
-    const action = document.getElementById("resolve-action").value;
-    const title = document.getElementById("resolve-title").value.trim();
-    const content = document.getElementById("resolve-content").value.trim();
-    const resolverId = document.getElementById("resolve-identity-id").value.trim();
-
-    const payload = { action };
-    if (action !== "reject") {
-      if (!content) {
-        showToast("Please provide the founder ruling content.", "err");
-        return;
-      }
-      payload.content = content;
-      if (title) payload.title = title;
-    }
-    if (resolverId) payload.resolver_identity_id = resolverId;
-
+  const tags = $("wiz-tags")
+    .value.split(",")
+    .map((t) => t.trim().toLowerCase().replace(/\s+/g, "_"))
+    .filter(Boolean)
+    .slice(0, 32);
+  const btn = $("wiz-add");
+  btn.disabled = true;
+  let ok = 0;
+  for (const [i, text] of notes.entries()) {
+    btn.textContent = `Adding ${i + 1} of ${notes.length}…`;
     try {
-      const res = await apiFetch(
-        "POST",
-        `/api/v1/escalations/${encodeURIComponent(id)}/resolve`,
-        payload,
-      );
-      closeResolve();
-      showToast(
-        res.locked_node_id
-          ? `Resolved & locked node ${res.locked_node_id.slice(0, 8)}`
-          : `Escalation ${res.resolution_status}`,
-      );
-      await loadEscalations();
-    } catch (err) {
-      showToast(`Resolution failed: ${err.message}`, "err");
-    }
-  });
-
-  // Wiki search
-  document.getElementById("wiki-search").addEventListener("input", renderWikiList);
-
-  // Compaction trigger
-  document.getElementById("btn-run-compaction").addEventListener("click", async () => {
-    const btn = document.getElementById("btn-run-compaction");
-    btn.disabled = true;
-    try {
-      const res = await apiFetch("POST", "/api/v1/compaction/run", {
-        force_full: document.getElementById("comp-force-full").checked,
-        lookback_hours: Number(document.getElementById("comp-lookback").value) || 24,
-        decay_days: Number(document.getElementById("comp-decay").value) || 30,
-        post_drift_comments: document.getElementById("comp-drift-comments").checked,
+      const r = await api("POST", "/v1/memories/ingest", {
+        content: text,
+        ...(tags.length ? { initial_tags: tags } : {}),
       });
-      if (res.run) {
-        state.compaction = res.run;
-        renderCompaction();
-      } else {
-        await loadCompaction();
-      }
-      showToast(`Compaction completed (${res.job_id.slice(0, 8)})`);
+      state.wizAdded.unshift({
+        text,
+        note_id: r.note_id,
+        action: r.action_taken,
+        ring: r.assigned_ring,
+        edges: r.edges_created?.length ?? 0,
+      });
+      ok++;
     } catch (err) {
-      showToast(`Compaction failed: ${err.message}`, "err");
-    } finally {
-      btn.disabled = false;
+      state.wizAdded.unshift({ text, error: err.message });
     }
-  });
-
-  // Metrics timeframe
-  for (const btn of document.querySelectorAll("[data-tf]")) {
-    btn.addEventListener("click", () => {
-      for (const b of document.querySelectorAll("[data-tf]")) b.classList.remove("active");
-      btn.classList.add("active");
-      state.timeframe = btn.getAttribute("data-tf") || "7d";
-      void loadMetrics();
-    });
+    renderWizResults();
   }
+  btn.disabled = false;
+  btn.textContent = "Add to memory";
+  $("wiz-text").value = "";
+  $("wiz-count").textContent = "0 notes";
+  toast(`Added ${ok} of ${notes.length} notes`, ok === notes.length ? "ok" : "err");
+}
 
-  // Simulator
-  const simPlatform = document.getElementById("sim-platform");
-  const toggleArtifact = () => {
-    document
-      .getElementById("sim-artifact-fields")
-      .classList.toggle("hidden", simPlatform.value !== "clickup");
-  };
-  simPlatform.addEventListener("change", toggleArtifact);
+async function goLiveChecks() {
+  const [h, g, pending] = await Promise.all([
+    checkHealth(),
+    loadGraph(50).catch(() => null),
+    loadEscalations("pending").catch(() => null),
+  ]);
+  const total = g ? g.rings.core + g.rings.active + g.rings.perimeter : 0;
+  const row = (check, good, detail) =>
+    `<tr><td>${esc(check)}</td><td>${good === null ? '<span class="muted">Unknown</span>' : good ? '<span class="ok">Done</span>' : '<span class="warn">Not yet</span>'}</td><td class="muted">${esc(detail)}</td></tr>`;
+  table(
+    $("wiz-check"),
+    ["Check", "State", "Detail"],
+    [
+      row(
+        "API reachable",
+        !!h,
+        h ? `embedder ${h.embedder}, chat ${h.chat}` : "check the connection",
+      ),
+      row(
+        "Real models connected",
+        h ? !isStub(h) : null,
+        h && isStub(h) ? "placeholder models give placeholder answers" : "",
+      ),
+      row("Memory has notes", total > 0, `${total} active notes`),
+      row(
+        "Review queue clear",
+        pending ? pending.length === 0 : null,
+        pending ? `${pending.length} waiting` : "",
+      ),
+    ],
+  );
+}
 
-  for (const btn of document.querySelectorAll("[data-preset]")) {
-    btn.addEventListener("click", () => {
-      const p = btn.getAttribute("data-preset");
-      if (p === "query") {
-        simPlatform.value = "simulator";
-        document.getElementById("sim-event-type").value = "direct_query";
-        document.getElementById("sim-role").value = "employee";
-        document.getElementById("sim-user").value = "sim-emp-1";
-        document.getElementById("sim-channel").value = "sim-ops";
-        document.getElementById("sim-text").value =
-          "What is our refund approval policy for enterprise orders over $500?";
-      } else if (p === "passive") {
-        simPlatform.value = "simulator";
-        document.getElementById("sim-event-type").value = "passive_message";
-        document.getElementById("sim-role").value = "founder";
-        document.getElementById("sim-user").value = "sim-founder-1";
-        document.getElementById("sim-channel").value = "sim-leadership";
-        document.getElementById("sim-text").value =
-          "Policy update: all refunds above $500 require written founder approval before processing. #refund-policy";
-      } else if (p === "clickup") {
-        simPlatform.value = "clickup";
-        document.getElementById("sim-event-type").value = "direct_query";
-        document.getElementById("sim-role").value = "employee";
-        document.getElementById("sim-user").value = "cu-user-42";
-        document.getElementById("sim-channel").value = "cu-task-101";
-        document.getElementById("sim-text").value =
-          "Ticket moved to Needs Founder: can we grant a 60-day payment extension for Acme Corp?";
-      }
-      toggleArtifact();
-    });
+// ---------------------------------------------------------------------------
+// Routing and events
+// ---------------------------------------------------------------------------
+
+const LOADERS = {
+  overview: showOverview,
+  ask: () => $("ask-q").focus(),
+  radar: showMemory,
+  escalations: () => showReview(),
+  wiki: showWiki,
+  compaction: showCleanup,
+  metrics: showMetrics,
+  simulator: renderSimFeed,
+  setup: renderWizard,
+  settings: () => {
+    $("set-base").value = state.baseUrl;
+    $("set-token").value = state.token;
+  },
+};
+
+function route() {
+  const key = location.hash.replace(/^#/, "") || "overview";
+  const view = ROUTES[key] || "overview";
+  for (const el of document.querySelectorAll(".view"))
+    el.classList.toggle("hidden", el.id !== `view-${view}`);
+  for (const a of document.querySelectorAll(".nav a")) {
+    if (a.dataset.view === view) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
   }
+  $("tip").classList.add("hidden");
+  Promise.resolve(LOADERS[view]?.()).catch((err) => toast(err.message, "err"));
+}
 
-  document.getElementById("btn-sim-clear").addEventListener("click", () => {
-    state.simFeed = [];
-    renderSimFeed();
-  });
+function saveConnection(base, token) {
+  state.baseUrl = base.trim();
+  state.token = token.trim();
+  sessionStorage.setItem("zg_api_base", state.baseUrl);
+  sessionStorage.setItem("zg_api_token", state.token);
+}
 
-  document.getElementById("sim-form").addEventListener("submit", async (ev) => {
+document.addEventListener("click", (ev) => {
+  const t = ev.target.closest(
+    "[data-node],[data-goto],[data-wiki],[data-resolve],[data-step],[data-tf]",
+  );
+  if (!t) return;
+  if (t.dataset.resolve) resolveEscalation(t.dataset.resolve, t.dataset.action, t.closest("table"));
+  else if (t.dataset.node) selectNode(t.dataset.node);
+  else if (t.dataset.goto) location.hash = t.dataset.goto;
+  else if (t.dataset.wiki) openWiki(t.dataset.wiki);
+  else if (t.dataset.step) {
+    state.wizStep = Number(t.dataset.step);
+    renderWizard();
+  } else if (t.dataset.tf) {
+    state.timeframe = t.dataset.tf;
+    for (const b of document.querySelectorAll("#tf-buttons .btn"))
+      b.classList.toggle("on", b === t);
+    showMetrics();
+  }
+});
+
+document.addEventListener("input", (ev) => {
+  if (ev.target.id === "wiz-text")
+    $("wiz-count").textContent = `${splitNotes(ev.target.value).length} notes`;
+  if (ev.target.id === "wiz-name") localStorage.setItem("zg_expert_name", ev.target.value);
+  if (ev.target.id === "mem-search") renderMemoryTable();
+});
+
+document.addEventListener("change", (ev) => {
+  if (ev.target.classList.contains("ring-f") || ev.target.id === "mem-limit") showMemory();
+  if (ev.target.id === "esc-status") showReview();
+  if (ev.target.id === "wiz-files") readFiles(ev.target.files);
+  if (ev.target.id === "rev-pick") {
+    state.reviewer = ev.target.value;
+    sessionStorage.setItem("zg_reviewer", state.reviewer);
+  }
+});
+
+async function readFiles(files) {
+  const texts = await Promise.all([...files].map((f) => f.text()));
+  const box = $("wiz-text");
+  box.value = [box.value, ...texts].filter(Boolean).join("\n\n");
+  $("wiz-count").textContent = `${splitNotes(box.value).length} notes`;
+}
+
+for (const type of ["dragover", "dragleave", "drop"]) {
+  document.addEventListener(type, (ev) => {
+    const drop = ev.target.closest?.("#wiz-drop");
+    if (!drop) return;
     ev.preventDefault();
-    const platform = simPlatform.value;
-    const payload = {
-      event_id: `sim-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      platform,
-      channel_id: document.getElementById("sim-channel").value.trim(),
-      thread_id: document.getElementById("sim-thread").value.trim() || null,
-      platform_user_id: document.getElementById("sim-user").value.trim(),
-      resolved_role: document.getElementById("sim-role").value,
-      event_type: document.getElementById("sim-event-type").value,
-      text: document.getElementById("sim-text").value.trim(),
-      timestamp: new Date().toISOString(),
-    };
-    if (platform === "clickup") {
-      payload.artifact_context = {
-        artifact_type: "ticket",
-        external_id: document.getElementById("sim-art-id").value.trim() || "cu-task-101",
-        list_or_folder: document.getElementById("sim-art-list").value.trim() || "Operations",
-        status_to: "Needs Founder",
-      };
-    }
-
-    try {
-      const res = await apiFetch("POST", "/api/v1/events/ingest", payload);
-      state.simFeed.unshift({ request: payload, response: res });
-      renderSimFeed();
-      showToast(`Event ${res.status}`);
-    } catch (err) {
-      showToast(`Ingest failed: ${err.message}`, "err");
-    }
-  });
-
-  // Settings modal
-  const openSettings = () => {
-    document.getElementById("settings-base-url").value = state.baseUrl;
-    document.getElementById("settings-token").value = state.token;
-    document.getElementById("settings-modal").classList.remove("hidden");
-  };
-  const closeSettings = () => document.getElementById("settings-modal").classList.add("hidden");
-  document.getElementById("btn-open-settings").addEventListener("click", openSettings);
-  document.getElementById("btn-banner-settings").addEventListener("click", openSettings);
-  document.getElementById("btn-close-settings").addEventListener("click", closeSettings);
-  document.getElementById("btn-cancel-settings").addEventListener("click", closeSettings);
-  document.getElementById("settings-form").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    state.baseUrl = document.getElementById("settings-base-url").value.trim();
-    state.token = document.getElementById("settings-token").value.trim();
-    sessionStorage.setItem("zg_api_base", state.baseUrl);
-    sessionStorage.setItem("zg_api_token", state.token);
-    closeSettings();
-    await checkHealth();
-    await refreshActiveView();
-    showToast("Connection settings updated");
+    drop.classList.toggle("over", type === "dragover");
+    if (type === "drop") readFiles(ev.dataTransfer.files);
   });
 }
 
-// Bootstrap
-wireEvents();
-void checkHealth();
-void loadRadar();
+$("wiz-back").onclick = () => {
+  state.wizStep = Math.max(1, state.wizStep - 1);
+  renderWizard();
+};
+$("wiz-next").onclick = () => {
+  if (state.wizStep === 1) {
+    saveConnection($("wiz-base").value, $("wiz-token").value);
+    checkHealth();
+  }
+  if (state.wizStep === WIZ.length) {
+    location.hash = "#overview";
+    return;
+  }
+  state.wizStep++;
+  renderWizard();
+};
+document.addEventListener("click", async (ev) => {
+  if (ev.target.id === "wiz-add") wizAdd();
+  if (ev.target.id === "rev-add") addReviewer(ev.target.parentElement);
+  if (ev.target.id === "wiz-test") {
+    saveConnection($("wiz-base").value, $("wiz-token").value);
+    const h = await checkHealth();
+    $("wiz-test-out").textContent = h
+      ? `Connected: ${h.embedder}, ${h.chat}`
+      : "Could not reach the API.";
+  }
+});
+
+$("ask-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const q = $("ask-q").value.trim();
+  if (q) ask(q, Number($("ask-hops").value));
+});
+$("mem-refresh").onclick = showMemory;
+$("comp-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    const r = await api("POST", "/api/v1/compaction/run", {
+      force_full: $("comp-force-full").checked,
+      lookback_hours: Number($("comp-lookback").value) || 24,
+    });
+    toast(`Clean-up ${r.status}`);
+    showCleanup();
+  } catch (err) {
+    toast(`Clean-up failed: ${err.message}`, "err");
+  }
+});
+$("sim-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const req = {
+    event_id: `sim-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    platform: $("sim-platform").value,
+    channel_id: $("sim-channel").value.trim(),
+    thread_id: $("sim-thread").value.trim() || null,
+    platform_user_id: $("sim-user").value.trim(),
+    resolved_role: $("sim-role").value,
+    event_type: $("sim-event-type").value,
+    text: $("sim-text").value.trim(),
+    timestamp: new Date().toISOString(),
+  };
+  if (req.platform === "clickup") {
+    req.artifact_context = {
+      artifact_type: "ticket",
+      external_id: "cu-task-101",
+      list_or_folder: "Operations",
+      status_to: "Needs Founder",
+    };
+  }
+  try {
+    const res = await api("POST", "/api/v1/events/ingest", req);
+    state.simFeed.unshift({ req, res });
+    renderSimFeed();
+    $("sim-text").value = "";
+  } catch (err) {
+    toast(`Send failed: ${err.message}`, "err");
+  }
+});
+$("settings-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  saveConnection($("set-base").value, $("set-token").value);
+  const h = await checkHealth();
+  toast(h ? "Connected" : "Could not reach the API", h ? "ok" : "err");
+});
+
+window.addEventListener("hashchange", route);
+checkHealth();
+loadEscalations("pending").catch(() => {});
+route();

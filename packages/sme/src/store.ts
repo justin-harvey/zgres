@@ -280,6 +280,10 @@ export interface MemoryGraphNode {
   explicit_priority: number | null;
   created_by_role: SmeRole | null;
   created_at: string;
+  /** Tag names on the note, sorted (Control Center orb sectors). */
+  tags: string[];
+  /** Last recall touch, or null if never touched. */
+  last_touched_at: string | null;
 }
 
 export interface MemoryGraphEdge {
@@ -337,10 +341,14 @@ export async function getMemoryGraph(
     explicit_priority: number | null;
     created_by_role: SmeRole | null;
     created_at: Date;
+    tags: string[];
+    last_touched_at: Date | null;
   }>(
     `SELECT id, title, summary, content, ring, effective_tier, human_verified,
             confidence::text AS confidence, touch_count, mention_count,
-            explicit_priority, created_by_role, created_at
+            explicit_priority, created_by_role, created_at, last_touched_at,
+            ARRAY(SELECT t.name FROM note_tags nt JOIN tags t ON t.id = nt.tag_id
+                   WHERE nt.note_id = atomic_notes.id ORDER BY t.name) AS tags
        FROM atomic_notes
       WHERE tenant_id = zg_current_tenant()
         AND status = 'active'
@@ -367,6 +375,8 @@ export async function getMemoryGraph(
     explicit_priority: n.explicit_priority,
     created_by_role: n.created_by_role,
     created_at: n.created_at.toISOString(),
+    tags: n.tags ?? [],
+    last_touched_at: n.last_touched_at ? n.last_touched_at.toISOString() : null,
   }));
 
   if (nodes.length === 0) {

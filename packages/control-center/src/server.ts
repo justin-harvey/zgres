@@ -1,6 +1,6 @@
 /**
  * Lightweight zero-dependency HTTP server for the zgres SME Control Center.
- * Serves the static SPA and proxies /api/v1/* and /healthz to the headless
+ * Serves the static SPA and proxies /api/v1/*, /v1/memories/* and /healthz to the headless
  * zettel-api server so browsers have zero CORS friction.
  */
 import { readFile } from "node:fs/promises";
@@ -145,7 +145,12 @@ export function createControlCenterServer(opts: ControlCenterServerOptions): Ser
   const fetchImpl = opts.fetchImpl ?? fetch;
   return createServer((req, res) => {
     const url = req.url ?? "/";
-    if (url.startsWith("/api/v1/") || url === "/healthz" || url.startsWith("/healthz?")) {
+    if (
+      url.startsWith("/api/v1/") ||
+      url.startsWith("/v1/memories/") ||
+      url === "/healthz" ||
+      url.startsWith("/healthz?")
+    ) {
       void proxyToApi(req, res, opts.apiBaseUrl, opts.defaultToken, fetchImpl);
       return;
     }

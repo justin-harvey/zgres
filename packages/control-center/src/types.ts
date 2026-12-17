@@ -40,6 +40,8 @@ export interface MemoryGraphNode {
   explicit_priority: number | null;
   created_by_role: SmeRole | null;
   created_at: string;
+  tags: string[];
+  last_touched_at: string | null;
 }
 
 export interface MemoryGraphEdge {

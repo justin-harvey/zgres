@@ -1,394 +1,247 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Zettel-Gres SME Control Center</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <div class="app-shell">
-      <aside class="sidebar">
-        <div class="brand">
-          <div class="brand-mark" aria-hidden="true">ZG</div>
-          <div>
-            <div class="brand-title">Zettel-Gres</div>
-            <div class="brand-sub">Multi-Channel SME</div>
-          </div>
+    <div class="shell">
+      <nav class="side" aria-label="Sections">
+        <div class="brand">Zettel-Gres <span>Control Center</span></div>
+        <ul class="nav" id="nav">
+          <li><a href="#overview" data-view="overview">Overview</a></li>
+          <li><a href="#ask" data-view="ask">Ask</a></li>
+          <li><a href="#memory" data-view="radar">Memory</a></li>
+          <li>
+            <a href="#review" data-view="escalations"
+              >Review queue <span id="nav-pending" class="count hidden"></span
+            ></a>
+          </li>
+          <li><a href="#wiki" data-view="wiki">Wiki</a></li>
+          <li><a href="#cleanup" data-view="compaction">Clean-up</a></li>
+          <li><a href="#kpis" data-view="metrics">Answer rate</a></li>
+          <li><a href="#channels" data-view="simulator">Channels</a></li>
+        </ul>
+        <ul class="nav nav-foot">
+          <li><a href="#setup" data-view="setup">Setup</a></li>
+          <li><a href="#settings" data-view="settings">Connection</a></li>
+        </ul>
+        <div class="conn" id="conn">Checking API…</div>
+      </nav>
+
+      <main id="main">
+        <div id="auth-banner" class="banner hidden">
+          The API refused the token. Set one under <a href="#settings">Connection</a>.
         </div>
 
-        <nav class="nav" aria-label="Control Center Views">
-          <button type="button" class="nav-btn active" data-view="radar">
-            <span class="nav-dot dot-core"></span>
-            <span>Memory Radar</span>
-          </button>
-          <button type="button" class="nav-btn" data-view="escalations">
-            <span class="nav-dot dot-warn"></span>
-            <span>Escalation Inbox</span>
-            <span id="nav-escalation-badge" class="badge hidden">0</span>
-          </button>
-          <button type="button" class="nav-btn" data-view="wiki">
-            <span class="nav-dot dot-active"></span>
-            <span>Living Wiki</span>
-          </button>
-          <button type="button" class="nav-btn" data-view="compaction">
-            <span class="nav-dot dot-sleep"></span>
-            <span>Morning Diff</span>
-          </button>
-          <button type="button" class="nav-btn" data-view="metrics">
-            <span class="nav-dot dot-ok"></span>
-            <span>Deflection KPIs</span>
-          </button>
-          <button type="button" class="nav-btn" data-view="simulator">
-            <span class="nav-dot dot-sim"></span>
-            <span>Channel Simulator</span>
-          </button>
-        </nav>
-
-        <div class="sidebar-footer">
-          <div class="conn-status" id="conn-status">
-            <span class="status-led" id="conn-led"></span>
-            <span id="conn-text">Not connected</span>
+        <!-- Overview -->
+        <section id="view-overview" class="view" aria-labelledby="h-overview">
+          <header class="vh">
+            <h1 id="h-overview">Overview</h1>
+            <p id="overview-sub" class="muted"></p>
+          </header>
+          <dl class="stats" id="overview-stats"></dl>
+          <div class="split">
+            <div class="orb-panel">
+              <canvas id="orb-overview" class="orb" role="img" aria-label="Memory orb: notes by ring and tag"></canvas>
+            </div>
+            <div class="stack">
+              <h2>Needs attention</h2>
+              <table class="t" id="overview-attention"></table>
+              <h2>Models</h2>
+              <table class="t" id="overview-models"></table>
+            </div>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="btn-open-settings">
-            API &amp; Token Settings
-          </button>
-        </div>
-      </aside>
+          <h2>Last clean-up</h2>
+          <table class="t" id="overview-cleanup"></table>
+        </section>
 
-      <main class="main">
-        <header class="topbar">
-          <div>
-            <h1 id="view-title">Memory Radar</h1>
-            <p id="view-subtitle" class="muted">
-              Concentric memory topology across Core, Active, and Perimeter rings.
+        <!-- Ask (recall) -->
+        <section id="view-ask" class="view hidden" aria-labelledby="h-ask">
+          <header class="vh">
+            <h1 id="h-ask">Ask</h1>
+            <p class="muted">
+              Answers come only from stored memory, with citations. Same pipeline as
+              <code>POST /v1/memories/recall</code> and the MCP tool.
             </p>
+          </header>
+          <form id="ask-form" class="ask-form">
+            <label for="ask-q" class="sr">Question</label>
+            <input id="ask-q" type="text" maxlength="4000" placeholder="Ask a question" required />
+            <label class="inline">Hops <select id="ask-hops">
+              <option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option>
+            </select></label>
+            <button class="btn pri" type="submit" id="ask-go">Ask</button>
+          </form>
+          <div id="ask-out" class="hidden">
+            <div class="answer" id="ask-answer" aria-live="polite"></div>
+            <p class="muted small" id="ask-meta"></p>
+            <h2>Context the answer used</h2>
+            <table class="t" id="ask-context"></table>
           </div>
-          <div class="topbar-actions">
-            <span id="toast" class="toast hidden" role="status" aria-live="polite"></span>
-            <button type="button" class="btn btn-secondary" id="btn-refresh">Refresh</button>
-          </div>
-        </header>
+        </section>
 
-        <div id="auth-banner" class="banner banner-warn hidden">
-          <span>
-            Configure a Bearer API token to load live tenant data from the Section 6 REST API.
-          </span>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-banner-settings">
-            Configure Token
-          </button>
-        </div>
-
-        <!-- 1. Memory Radar Visualizer -->
-        <section id="view-radar" class="view active">
+        <!-- Memory -->
+        <section id="view-radar" class="view hidden" aria-labelledby="h-memory">
+          <header class="vh">
+            <h1 id="h-memory">Memory</h1>
+            <p class="muted">
+              Each dot is a note. Distance from the centre is its ring (core, connective, exterior); each
+              sector is a tag. Larger dots are cited more; a white halo marks a locked rule; recently used
+              notes pulse.
+            </p>
+          </header>
           <div class="toolbar">
-            <div class="ring-pills">
-              <label class="pill pill-core">
-                <input type="checkbox" class="radar-tier" value="core" checked />
-                Core <strong id="count-core">0</strong>
-              </label>
-              <label class="pill pill-active">
-                <input type="checkbox" class="radar-tier" value="active" checked />
-                Active <strong id="count-active">0</strong>
-              </label>
-              <label class="pill pill-perimeter">
-                <input type="checkbox" class="radar-tier" value="perimeter" checked />
-                Perimeter <strong id="count-perimeter">0</strong>
-              </label>
-            </div>
-            <div class="toolbar-right">
-              <label class="inline-field">
-                Limit
-                <select id="radar-limit">
-                  <option value="50">50</option>
-                  <option value="100" selected>100</option>
-                  <option value="250">250</option>
-                </select>
-              </label>
-            </div>
+            <fieldset class="checks">
+              <legend class="sr">Rings</legend>
+              <label><input type="checkbox" class="ring-f" value="core" checked /> Core <span id="count-core"></span></label>
+              <label><input type="checkbox" class="ring-f" value="active" checked /> Connective <span id="count-active"></span></label>
+              <label><input type="checkbox" class="ring-f" value="perimeter" checked /> Exterior <span id="count-perimeter"></span></label>
+            </fieldset>
+            <label class="inline">Show <select id="mem-limit">
+              <option>50</option><option selected>200</option><option>500</option>
+            </select></label>
+            <label class="inline grow">Filter <input id="mem-search" type="search" placeholder="Text or tag" /></label>
+            <button class="btn" type="button" id="mem-refresh">Refresh</button>
           </div>
-
-          <div class="radar-grid">
-            <div class="card radar-canvas-card">
-              <svg id="radar-svg" viewBox="0 0 760 560" role="img" aria-label="Memory Radar Graph"></svg>
-              <div class="radar-legend">
-                <span><i class="leg-line leg-supports"></i>supports</span>
-                <span><i class="leg-line leg-refines"></i>refines</span>
-                <span><i class="leg-line leg-contradicts"></i>contradicts</span>
-                <span><i class="leg-line leg-supersedes"></i>supersedes</span>
-              </div>
+          <div class="split">
+            <div class="orb-panel">
+              <canvas id="orb-memory" class="orb" role="img" aria-label="Memory orb: notes by ring and tag"></canvas>
+              <div class="sectors" id="orb-sectors" role="group" aria-label="Tags: click to focus"></div>
             </div>
-            <div class="card inspector-card" id="radar-inspector">
-              <div class="card-header">
-                <h2>Node Inspector</h2>
-              </div>
-              <div id="radar-inspector-body" class="empty-state">
-                Select any node on the radar to inspect its ring tier, mutability, signal weight,
-                content, and graph edges.
-              </div>
-            </div>
+            <div id="mem-inspector" class="inspector muted">Select a dot or a row to see the note.</div>
           </div>
+          <table class="t" id="mem-table"></table>
         </section>
 
-        <!-- 2. Escalation Triage Inbox -->
-        <section id="view-escalations" class="view">
+        <!-- Review queue -->
+        <section id="view-escalations" class="view hidden" aria-labelledby="h-review">
+          <header class="vh">
+            <h1 id="h-review">Review queue</h1>
+            <p class="muted">Questions the expert could not answer. Approving locks your answer into core memory.</p>
+          </header>
           <div class="toolbar">
-            <div class="segmented" role="group" aria-label="Filter escalations by status">
-              <button type="button" class="seg-btn active" data-esc-status="pending">Pending</button>
-              <button type="button" class="seg-btn" data-esc-status="approved">Approved</button>
-              <button type="button" class="seg-btn" data-esc-status="edited_and_approved">Edited</button>
-              <button type="button" class="seg-btn" data-esc-status="rejected">Rejected</button>
-              <button type="button" class="seg-btn" data-esc-status="">All</button>
-            </div>
+            <label class="inline">Status <select id="esc-status">
+              <option value="pending" selected>Pending</option>
+              <option value="approved">Approved</option>
+              <option value="edited_and_approved">Edited and approved</option>
+              <option value="rejected">Rejected</option>
+              <option value="">All</option>
+            </select></label>
+            <div class="reviewer inline" id="esc-reviewer"></div>
           </div>
-          <div id="escalations-list" class="stack"></div>
+          <table class="t" id="esc-table"></table>
         </section>
 
-        <!-- 3. Living SOP Wiki -->
-        <section id="view-wiki" class="view">
-          <div class="wiki-layout">
-            <div class="card wiki-sidebar">
-              <div class="card-header">
-                <h2>SOP Documents</h2>
-              </div>
-              <input
-                type="search"
-                id="wiki-search"
-                class="input"
-                placeholder="Filter SOPs by title or slug..."
-              />
-              <div id="wiki-list" class="wiki-list"></div>
-            </div>
-            <div class="card wiki-content-card">
-              <div id="wiki-article" class="empty-state">
-                Select a Living SOP document from the sidebar, or run Beauty Sleep compaction to
-                compile new documents.
-              </div>
-            </div>
+        <!-- Wiki -->
+        <section id="view-wiki" class="view hidden" aria-labelledby="h-wiki">
+          <header class="vh">
+            <h1 id="h-wiki">Wiki</h1>
+            <p class="muted">Procedures compiled from memory during the nightly clean-up.</p>
+          </header>
+          <div class="split wiki">
+            <table class="t" id="wiki-list"></table>
+            <article id="wiki-doc" class="doc muted">Pick a page.</article>
           </div>
         </section>
 
-        <!-- 4. Morning Diff / Operations Feed -->
-        <section id="view-compaction" class="view">
-          <div class="card compaction-controls">
-            <div class="card-header">
-              <h2>Beauty Sleep Compaction</h2>
-              <button type="button" class="btn btn-primary" id="btn-run-compaction">
-                Run Compaction Now
-              </button>
-            </div>
-            <div class="form-row">
-              <label class="checkbox-inline">
-                <input type="checkbox" id="comp-force-full" />
-                Force full pass
-              </label>
-              <label class="inline-field">
-                Lookback (hrs)
-                <input type="number" id="comp-lookback" class="input input-sm" value="24" min="1" max="8760" />
-              </label>
-              <label class="inline-field">
-                Decay window (days)
-                <input type="number" id="comp-decay" class="input input-sm" value="30" min="1" max="3650" />
-              </label>
-              <label class="checkbox-inline">
-                <input type="checkbox" id="comp-drift-comments" />
-                Post ClickUp drift comments
-              </label>
-            </div>
-          </div>
-          <div id="compaction-body" class="stack"></div>
+        <!-- Clean-up -->
+        <section id="view-compaction" class="view hidden" aria-labelledby="h-cleanup">
+          <header class="vh">
+            <h1 id="h-cleanup">Clean-up</h1>
+            <p class="muted">What the last consolidation run changed.</p>
+          </header>
+          <form class="toolbar" id="comp-form">
+            <label class="inline">Look back <input id="comp-lookback" type="number" min="1" max="720" value="24" /> hours</label>
+            <label class="inline"><input type="checkbox" id="comp-force-full" /> Full pass</label>
+            <button class="btn" type="submit">Run now</button>
+          </form>
+          <div id="compaction-body"></div>
         </section>
 
-        <!-- 5. Executive KPI Deflection Dashboard -->
-        <section id="view-metrics" class="view">
-          <div class="toolbar">
-            <div class="segmented" role="group" aria-label="Deflection timeframe">
-              <button type="button" class="seg-btn" data-tf="24h">24h</button>
-              <button type="button" class="seg-btn active" data-tf="7d">7d</button>
-              <button type="button" class="seg-btn" data-tf="30d">30d</button>
-              <button type="button" class="seg-btn" data-tf="90d">90d</button>
-              <button type="button" class="seg-btn" data-tf="all">All</button>
-            </div>
+        <!-- Answer rate -->
+        <section id="view-metrics" class="view hidden" aria-labelledby="h-kpi">
+          <header class="vh">
+            <h1 id="h-kpi">Answer rate</h1>
+            <p class="muted">Questions answered from memory versus questions escalated to a person.</p>
+          </header>
+          <div class="toolbar" id="tf-buttons">
+            <button class="btn" type="button" data-tf="24h">24 hours</button>
+            <button class="btn on" type="button" data-tf="7d">7 days</button>
+            <button class="btn" type="button" data-tf="30d">30 days</button>
+            <button class="btn" type="button" data-tf="90d">90 days</button>
+            <button class="btn" type="button" data-tf="all">All</button>
           </div>
-          <div id="metrics-body" class="metrics-grid"></div>
+          <div id="metrics-body"></div>
         </section>
 
-        <!-- 6. Multi-Channel Simulator Test Console -->
-        <section id="view-simulator" class="view">
-          <div class="sim-layout">
-            <form id="sim-form" class="card sim-form">
-              <div class="card-header">
-                <h2>Send Channel Event</h2>
-              </div>
-              <div class="preset-row">
-                <button type="button" class="btn btn-secondary btn-xs" data-preset="query">
-                  Employee Query
-                </button>
-                <button type="button" class="btn btn-secondary btn-xs" data-preset="passive">
-                  Founder Directive
-                </button>
-                <button type="button" class="btn btn-secondary btn-xs" data-preset="clickup">
-                  ClickUp Preflight
-                </button>
-              </div>
-              <div class="form-grid-2">
-                <label class="field">
-                  Platform
-                  <select id="sim-platform" class="input">
-                    <option value="simulator" selected>simulator</option>
-                    <option value="discord">discord</option>
-                    <option value="slack">slack</option>
-                    <option value="sms">sms</option>
-                    <option value="email">email</option>
-                    <option value="clickup">clickup</option>
-                  </select>
-                </label>
-                <label class="field">
-                  Event Type
-                  <select id="sim-event-type" class="input">
-                    <option value="direct_query" selected>direct_query</option>
-                    <option value="passive_message">passive_message</option>
-                    <option value="approval_action">approval_action</option>
-                  </select>
-                </label>
-                <label class="field">
-                  Resolved Role
-                  <select id="sim-role" class="input">
-                    <option value="employee" selected>employee</option>
-                    <option value="founder">founder</option>
-                    <option value="admin">admin</option>
-                    <option value="external">external</option>
-                  </select>
-                </label>
-                <label class="field">
-                  Platform User ID
-                  <input type="text" id="sim-user" class="input" value="sim-employee-1" required />
-                </label>
-                <label class="field">
-                  Channel ID
-                  <input type="text" id="sim-channel" class="input" value="sim-ops-channel" required />
-                </label>
-                <label class="field">
-                  Thread ID (optional)
-                  <input type="text" id="sim-thread" class="input" placeholder="auto-generated" />
-                </label>
-              </div>
-              <label class="field">
-                Message Text
-                <textarea
-                  id="sim-text"
-                  class="input"
-                  rows="4"
-                  placeholder="Ask an operational question or post a founder policy directive..."
-                  required
-                ></textarea>
-              </label>
-              <div id="sim-artifact-fields" class="artifact-box hidden">
-                <div class="artifact-title">ClickUp Artifact Context</div>
-                <div class="form-grid-2">
-                  <label class="field">
-                    External Ticket ID
-                    <input type="text" id="sim-art-id" class="input" value="cu-task-101" />
-                  </label>
-                  <label class="field">
-                    List / Folder
-                    <input type="text" id="sim-art-list" class="input" value="Billing Operations" />
-                  </label>
-                </div>
-              </div>
-              <div class="form-actions">
-                <button type="submit" class="btn btn-primary" id="btn-sim-send">
-                  Dispatch Event
-                </button>
-                <button type="button" class="btn btn-secondary" id="btn-sim-clear">
-                  Clear Feed
-                </button>
-              </div>
-            </form>
+        <!-- Channels -->
+        <section id="view-simulator" class="view hidden" aria-labelledby="h-channels">
+          <header class="vh">
+            <h1 id="h-channels">Channels</h1>
+            <p class="muted">
+              Send a test message as if it came from a channel (<code>POST /api/v1/events/ingest</code>). Live
+              Slack, Discord, SMS, email and ClickUp adapters are configured on the server.
+            </p>
+          </header>
+          <form id="sim-form" class="form-grid">
+            <label>Platform <select id="sim-platform">
+              <option value="simulator">Simulator</option><option value="slack">Slack</option>
+              <option value="discord">Discord</option><option value="sms">SMS</option>
+              <option value="email">Email</option><option value="clickup">ClickUp</option>
+            </select></label>
+            <label>Kind <select id="sim-event-type">
+              <option value="direct_query">Question</option>
+              <option value="passive_message">Statement (learn from it)</option>
+              <option value="approval_action">Approval</option>
+            </select></label>
+            <label>Role <select id="sim-role">
+              <option value="employee">Employee</option><option value="founder">Founder</option>
+              <option value="admin">Admin</option><option value="external">External</option>
+            </select></label>
+            <label>Channel <input id="sim-channel" value="sim-ops" /></label>
+            <label>User <input id="sim-user" value="sim-user-1" /></label>
+            <label>Thread <input id="sim-thread" placeholder="optional" /></label>
+            <label class="full">Message <textarea id="sim-text" rows="3" required></textarea></label>
+            <div class="full"><button class="btn pri" type="submit">Send</button></div>
+          </form>
+          <h2>Sent this session</h2>
+          <table class="t" id="sim-feed"></table>
+        </section>
 
-            <div class="card sim-feed-card">
-              <div class="card-header">
-                <h2>Response &amp; Dispatch Feed</h2>
-              </div>
-              <div id="sim-feed" class="stack empty-state">
-                Events sent via POST /api/v1/events/ingest will appear here with rendered replies,
-                citations, and escalation details.
-              </div>
-            </div>
+        <!-- Setup wizard -->
+        <section id="view-setup" class="view hidden" aria-labelledby="h-setup">
+          <header class="vh">
+            <h1 id="h-setup">Set up an expert</h1>
+            <p class="muted" id="wiz-step-label"></p>
+          </header>
+          <ol class="steps" id="wiz-steps"></ol>
+          <div id="wiz-body"></div>
+          <div class="wiz-nav">
+            <button class="btn" type="button" id="wiz-back">Back</button>
+            <button class="btn pri" type="button" id="wiz-next">Next</button>
           </div>
+        </section>
+
+        <!-- Connection -->
+        <section id="view-settings" class="view hidden" aria-labelledby="h-settings">
+          <header class="vh">
+            <h1 id="h-settings">Connection</h1>
+            <p class="muted">Kept in this browser tab only (session storage).</p>
+          </header>
+          <form id="settings-form" class="form-grid narrow">
+            <label class="full">API base URL <input id="set-base" placeholder="blank = this site" /></label>
+            <label class="full">API token <input id="set-token" type="password" autocomplete="off" placeholder="blank = the demo token" /></label>
+            <div class="full"><button class="btn pri" type="submit">Save and test</button></div>
+          </form>
         </section>
       </main>
     </div>
-
-    <!-- Escalation Resolution Modal -->
-    <div id="resolve-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="resolve-modal-title">
-      <div class="modal">
-        <div class="modal-header">
-          <h2 id="resolve-modal-title">Resolve Escalation</h2>
-          <button type="button" class="icon-btn" id="btn-close-resolve" aria-label="Close">×</button>
-        </div>
-        <div id="resolve-modal-context" class="modal-context"></div>
-        <form id="resolve-form" class="stack">
-          <input type="hidden" id="resolve-id" />
-          <label class="field">
-            Action
-            <select id="resolve-action" class="input">
-              <option value="approve">Approve &amp; Lock to Core</option>
-              <option value="edit">Edit Ruling &amp; Lock to Core</option>
-              <option value="reject">Reject Escalation</option>
-            </select>
-          </label>
-          <label class="field" id="resolve-title-wrap">
-            Rule Title (optional)
-            <input type="text" id="resolve-title" class="input" placeholder="e.g. Refund Approval Cap" />
-          </label>
-          <label class="field" id="resolve-content-wrap">
-            Authoritative Founder Ruling
-            <textarea
-              id="resolve-content"
-              class="input"
-              rows="4"
-              placeholder="Enter the canonical policy rule to lock into Core Memory..."
-            ></textarea>
-          </label>
-          <label class="field">
-            Resolver Identity UUID (optional — defaults to API caller)
-            <input type="text" id="resolve-identity-id" class="input" placeholder="UUID from /api/v1/identities" />
-          </label>
-          <div class="form-actions">
-            <button type="submit" class="btn btn-primary" id="btn-submit-resolve">
-              Commit Resolution
-            </button>
-            <button type="button" class="btn btn-secondary" id="btn-cancel-resolve">Cancel</button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    <!-- Settings Modal -->
-    <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
-      <div class="modal">
-        <div class="modal-header">
-          <h2 id="settings-modal-title">API Connection Settings</h2>
-          <button type="button" class="icon-btn" id="btn-close-settings" aria-label="Close">×</button>
-        </div>
-        <form id="settings-form" class="stack">
-          <label class="field">
-            API Base URL (leave blank to use built-in proxy)
-            <input type="text" id="settings-base-url" class="input" placeholder="" />
-          </label>
-          <label class="field">
-            Bearer Token (ZG_TOKEN / tenant API key)
-            <input type="password" id="settings-token" class="input" placeholder="Paste API token..." />
-          </label>
-          <div class="form-actions">
-            <button type="submit" class="btn btn-primary">Save &amp; Reconnect</button>
-            <button type="button" class="btn btn-secondary" id="btn-cancel-settings">Cancel</button>
-          </div>
-        </form>
-      </div>
-    </div>
-
+    <div id="tip" class="tip hidden" role="tooltip"></div>
+    <div id="toast" class="toast hidden" role="status"></div>
+    <script src="/orb.js"></script>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

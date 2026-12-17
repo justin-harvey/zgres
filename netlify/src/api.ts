@@ -1,6 +1,7 @@
 /**
  * Netlify Function v2 adapter for zettel-api + Multi-Channel SME routes.
- * Routes /api/v1/* and /healthz directly into the Fastify server via app.inject(),
+ * Routes /api/v1/*, /v1/memories/* (ingest + recall, used by the Control Center
+ * setup wizard and Ask page) and /healthz directly into the Fastify server via app.inject(),
  * backed by Supabase Postgres (Supavisor transaction pooler on port 6543).
  */
 import { bearerAuth, buildServer, parseApiKeys } from "@zgres/api";
@@ -10,7 +11,7 @@ import type { FastifyInstance } from "fastify";
 import pg from "pg";
 
 export const config = {
-  path: ["/api/v1/*", "/healthz"],
+  path: ["/api/v1/*", "/v1/memories/*", "/healthz"],
 };
 
 let cachedApp: FastifyInstance | null = null;

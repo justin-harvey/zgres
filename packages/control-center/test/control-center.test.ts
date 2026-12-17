@@ -26,6 +26,8 @@ describe("SME-6 Memory Radar layout engine", () => {
         explicit_priority: 4,
         created_by_role: "founder",
         created_at: "2026-12-16T00:00:00.000Z",
+        tags: [],
+        last_touched_at: null,
       },
       {
         id: "00000000-0000-4000-8000-000000000002",
@@ -40,6 +42,8 @@ describe("SME-6 Memory Radar layout engine", () => {
         explicit_priority: null,
         created_by_role: "admin",
         created_at: "2026-12-16T00:00:00.000Z",
+        tags: [],
+        last_touched_at: null,
       },
       {
         id: "00000000-0000-4000-8000-000000000003",
@@ -54,6 +58,8 @@ describe("SME-6 Memory Radar layout engine", () => {
         explicit_priority: 1,
         created_by_role: "founder",
         created_at: "2026-12-16T00:00:00.000Z",
+        tags: [],
+        last_touched_at: null,
       },
     ];
     const edges: MemoryGraphEdge[] = [
