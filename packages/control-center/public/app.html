@@ -44,7 +44,8 @@
           </ul>
           <p class="nav-group" id="ng-build">Build</p>
           <ul class="nav" aria-labelledby="ng-build">
-            <li><a href="#setup" data-view="setup">Setup and connection</a></li>
+            <li><a href="#setup" data-view="setup">Setup wizard</a></li>
+            <li><a href="#settings" data-view="settings">Settings &amp; keys</a></li>
             <li><a href="#account" data-view="account">Account and team</a></li>
             <li><a href="#channels" data-view="simulator">Channels</a></li>
           </ul>
@@ -364,6 +365,19 @@
             <button class="btn" type="button" id="wiz-back">Back</button>
             <button class="btn pri" type="button" id="wiz-next">Next</button>
           </div>
+        </section>
+
+        <!-- Settings & keys (CC-2, ADR-0004 ESC-5, ADR-0005 D2-D3) -->
+        <section id="view-settings" class="view hidden" aria-labelledby="h-settings">
+          <header class="vh">
+            <h1 id="h-settings">Settings and keys</h1>
+            <p class="muted">
+              Workspace profile, write-only encrypted API keys, escalation model cascade, and
+              nightly clean-up teacher policy. Every secret and policy change is recorded on the
+              governance audit chain.
+            </p>
+          </header>
+          <div id="settings-body"></div>
         </section>
 
       </main>

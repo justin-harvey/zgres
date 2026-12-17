@@ -7,7 +7,12 @@
  * ZG_TWILIO_ACCOUNT_SID / ZG_TWILIO_AUTH_TOKEN / ZG_TWILIO_FROM_NUMBER,
  * HOST, PORT.
  */
-import { chatFromEnv, embedderFromEnv, escalationFromEnv } from "@zgres/llm";
+import {
+  chatFromEnv,
+  embedderFromEnv,
+  escalationFromEnv,
+  parseAllowedEscalationHosts,
+} from "@zgres/llm";
 import {
   type AdapterRegistry,
   ClickUpAdapter,
@@ -15,7 +20,7 @@ import {
   SlackAdapter,
   TwilioAdapter,
 } from "@zgres/sme";
-import { poolTx } from "@zgres/store";
+import { parseSecretsMasterKey, poolTx } from "@zgres/store";
 import pg from "pg";
 import { bearerAuth, buildServer, jwtVerifierFromEnv, parseApiKeys } from "./server.ts";
 
@@ -72,6 +77,8 @@ const pool = new pg.Pool({ connectionString: url, max: 10 });
 const embedder = embedderFromEnv();
 const chat = chatFromEnv();
 const escalation = escalationFromEnv();
+const secretsMasterKey = parseSecretsMasterKey(process.env.ZG_SECRETS_KEY);
+const escalationAllowedHosts = parseAllowedEscalationHosts(process.env.ZG_ESCALATION_ALLOWED_HOSTS);
 const maxAnswerTokens = process.env.ZG_CHAT_MAX_TOKENS
   ? Number(process.env.ZG_CHAT_MAX_TOKENS)
   : 512;
@@ -94,6 +101,8 @@ const app = buildServer(
     embedder,
     chat,
     escalation,
+    secretsMasterKey,
+    escalationAllowedHosts,
     maxAnswerTokens,
     authenticate: bearerAuth(keys),
     jwtVerifier,

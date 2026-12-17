@@ -39,6 +39,17 @@
  *   zg ingest parked  <tenant>
  *   zg ingest requeue <tenant> [--note <note_id>] --actor <you> --yes
  *
+ * Per-tenant escalation model (ADR-0004 ESC-2, ESC-3):
+ *   zg escalation show          <tenant>
+ *   zg escalation set           <tenant> [--mode none|shadow|live] [--kind openai_compatible|anthropic|stub]
+ *                               [--url URL] [--model MODEL] [--family FAMILY] [--secret NAME] [--cred-ref ENV]
+ *                               [--timeout MS] [--max-hour N] [--monthly-cap N] --actor <you> --yes
+ *   zg escalation consent       <tenant> [--revoke] --actor <you> --yes
+ *   zg escalation enable        <tenant> [--mode live|shadow] --actor <you> --yes
+ *   zg escalation disable       <tenant> --actor <you> --yes
+ *   zg escalation test          <tenant>
+ *   zg escalation shadow-report <tenant> [--days N]
+ *
  * Sleep-cycle ladder: see `pnpm sleep:tenant help`.
  */
 import { readFileSync } from "node:fs";
@@ -53,6 +64,15 @@ import {
   axiomList,
   axiomUpsert,
   CliError,
+  type EscalationMode,
+  type EscalationPolicyEndpointKind,
+  escalationConsent,
+  escalationDisable,
+  escalationEnable,
+  escalationSet,
+  escalationShadowReport,
+  escalationShow,
+  escalationTest,
   floorStatus,
   ingestParked,
   ingestRequeue,
@@ -210,6 +230,59 @@ try {
       needActor();
       write();
       show(await ingestRequeue(ctx, arg(0, "tenant"), flag("note")));
+      break;
+    case "escalation show":
+      show(await escalationShow(ctx, arg(0, "tenant")));
+      break;
+    case "escalation set":
+      needActor();
+      write();
+      show(
+        await escalationSet(ctx, arg(0, "tenant"), {
+          ...(flag("mode") ? { mode: flag("mode") as EscalationMode } : {}),
+          ...(flag("kind") ? { endpoint_kind: flag("kind") as EscalationPolicyEndpointKind } : {}),
+          ...(flag("url") ? { endpoint_url: flag("url") } : {}),
+          ...(flag("model") ? { model_id: flag("model") } : {}),
+          ...(flag("family") ? { model_family: flag("family") } : {}),
+          ...(flag("secret") ? { secret_name: flag("secret") } : {}),
+          ...(flag("cred-ref") ? { credential_ref: flag("cred-ref") } : {}),
+          ...(flag("timeout") ? { timeout_ms: Number(flag("timeout")) } : {}),
+          ...(flag("max-hour") ? { max_escalations_per_hour: Number(flag("max-hour")) } : {}),
+          ...(flag("monthly-cap") ? { monthly_token_cap: Number(flag("monthly-cap")) } : {}),
+        }),
+      );
+      break;
+    case "escalation consent":
+      needActor();
+      write();
+      show(await escalationConsent(ctx, arg(0, "tenant"), !flags.has("revoke")));
+      break;
+    case "escalation enable": {
+      needActor();
+      write();
+      const mode = (flag("mode") ?? "live") as "live" | "shadow";
+      if (mode !== "live" && mode !== "shadow") {
+        throw new CliError("--mode must be live or shadow");
+      }
+      show(await escalationEnable(ctx, arg(0, "tenant"), mode));
+      break;
+    }
+    case "escalation disable":
+      needActor();
+      write();
+      show(await escalationDisable(ctx, arg(0, "tenant")));
+      break;
+    case "escalation test":
+      show(await escalationTest(ctx, arg(0, "tenant")));
+      break;
+    case "escalation shadow-report":
+      show(
+        await escalationShadowReport(
+          ctx,
+          arg(0, "tenant"),
+          flag("days") ? Number(flag("days")) : 30,
+        ),
+      );
       break;
     default:
       console.error(`unknown command: ${group} ${sub ?? ""}`);

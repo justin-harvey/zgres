@@ -15,8 +15,7 @@ const ROUTES = {
   channels: "simulator",
   setup: "setup",
   account: "account",
-  // Connection merged into Setup step 1 (UX-21); old links still work.
-  settings: "setup",
+  settings: "settings",
 };
 const RING_NAME = { core: "Core", active: "Connective", perimeter: "Exterior" };
 
@@ -38,6 +37,12 @@ const state = {
   reviewer: sessionStorage.getItem("zg_reviewer") || "",
   wizStep: 1,
   wizAdded: [],
+  profile: null,
+  secrets: [],
+  secretsEncConfigured: false,
+  teacher: null,
+  escalation: null,
+  shadowReport: null,
 };
 
 // ---------------------------------------------------------------------------
@@ -1068,47 +1073,373 @@ function renderSimFeed() {
 }
 
 // ---------------------------------------------------------------------------
-// Setup wizard
+// CC-2 Setup wizard & Settings (profile, encrypted secrets, teacher, escalation)
 // ---------------------------------------------------------------------------
 
-const WIZ = ["Connect", "Models", "Add knowledge", "Review", "Go live"];
+const WIZ = ["Profile", "Models & keys", "Invite team", "Add knowledge", "Go live"];
 
-function renderWizard() {
+const ESC_PRESETS = {
+  none: {
+    label: "None (fast model only)",
+    mode: "none",
+    endpoint_kind: "openai_compatible",
+    endpoint_url: "",
+    model_id: "",
+    model_family: "",
+  },
+  local_qwen30b: {
+    label: "Local Qwen3-30B-A3B (llama.cpp / vLLM)",
+    mode: "shadow",
+    endpoint_kind: "openai_compatible",
+    endpoint_url: "http://127.0.0.1:8083",
+    model_id: "Qwen3-30B-A3B",
+    model_family: "qwen",
+  },
+  local_ollama: {
+    label: "Local llama.cpp / Ollama (7B–14B)",
+    mode: "shadow",
+    endpoint_kind: "openai_compatible",
+    endpoint_url: "http://127.0.0.1:11434/v1",
+    model_id: "mistral-small:latest",
+    model_family: "mistral",
+  },
+  hosted_openai: {
+    label: "Hosted OpenAI-compatible (OpenAI / Mistral / OpenRouter)",
+    mode: "shadow",
+    endpoint_kind: "openai_compatible",
+    endpoint_url: "https://api.openai.com/v1",
+    model_id: "gpt-4o-mini",
+    model_family: "gpt",
+  },
+  hosted_anthropic: {
+    label: "Hosted Anthropic (requires non-Claude teacher)",
+    mode: "shadow",
+    endpoint_kind: "anthropic",
+    endpoint_url: "https://api.anthropic.com",
+    model_id: "claude-sonnet-4-5",
+    model_family: "claude",
+  },
+  stub: {
+    label: "Deterministic stub (testing & verification)",
+    mode: "shadow",
+    endpoint_kind: "stub",
+    endpoint_url: "",
+    model_id: "stub-escalation-v1",
+    model_family: "stub",
+  },
+};
+
+async function loadSettingsState() {
+  const [prof, sec, teach, esc] = await Promise.all([
+    api("GET", "/api/v1/settings/profile").catch(() => null),
+    api("GET", "/api/v1/secrets").catch(() => null),
+    api("GET", "/api/v1/settings/teacher").catch(() => null),
+    api("GET", "/api/v1/settings/escalation").catch(() => null),
+  ]);
+  if (prof) {
+    state.profile = prof.profile;
+    state.secretsEncConfigured = Boolean(prof.secrets_encryption_configured);
+  }
+  if (sec) {
+    state.secrets = sec.secrets || [];
+    state.secretsEncConfigured = Boolean(sec.encryption_configured);
+  }
+  if (teach) state.teacher = teach;
+  if (esc) state.escalation = esc;
+}
+
+function fmtTestResult(tr) {
+  if (!tr) return '<span class="muted">Not tested yet</span>';
+  if (tr.ok) {
+    return `<span class="ok">Pass</span> · TTFT ${esc(tr.ttft_ms ?? "–")} ms · ${esc(tr.tokens_per_sec ?? "–")} tok/s · ${esc(tr.total_ms)} ms${tr.output_preview ? `<br><span class="muted small">${esc(tr.output_preview)}</span>` : ""}`;
+  }
+  return `<span class="bad">Failed</span> · ${esc(tr.error || "unknown error")}`;
+}
+
+function escalationFormHtml(prefix, escData) {
+  const p = escData?.policy || {
+    mode: "none",
+    endpoint_kind: "openai_compatible",
+    endpoint_url: "",
+    model_id: "",
+    model_family: "",
+    secret_name: "escalation_api_key",
+    credential_ref: "",
+    triggers: {
+      on_contradictions: true,
+      on_max_hops: true,
+      on_ambiguity: true,
+      ambiguity_margin: 0.15,
+    },
+    timeout_ms: 15000,
+    max_output_tokens: 512,
+    max_escalations_per_hour: 60,
+    monthly_token_cap: 2000000,
+    external_egress_consent: false,
+    last_test_at: null,
+    last_test_result: null,
+  };
+  const keyStatus = escData?.key_status || "not_required";
+  const presets = Object.entries(ESC_PRESETS)
+    .map(([k, v]) => `<option value="${esc(k)}">${esc(v.label)}</option>`)
+    .join("");
+  return `
+    <div class="form-grid" data-esc-form="${esc(prefix)}">
+      <label class="full">Preset
+        <select id="${prefix}-preset">
+          <option value="">Choose a preset…</option>
+          ${presets}
+        </select>
+      </label>
+      <label>Mode
+        <select id="${prefix}-mode"${ro()}>
+          <option value="none"${p.mode === "none" ? " selected" : ""}>none (disabled)</option>
+          <option value="shadow"${p.mode === "shadow" ? " selected" : ""}>shadow (log only, fast served)</option>
+          <option value="live"${p.mode === "live" ? " selected" : ""}>live (escalate on triggers)</option>
+        </select>
+      </label>
+      <label>Adapter
+        <select id="${prefix}-kind"${ro()}>
+          <option value="openai_compatible"${p.endpoint_kind === "openai_compatible" ? " selected" : ""}>openai_compatible</option>
+          <option value="anthropic"${p.endpoint_kind === "anthropic" ? " selected" : ""}>anthropic</option>
+          <option value="stub"${p.endpoint_kind === "stub" ? " selected" : ""}>stub</option>
+        </select>
+      </label>
+      <label class="full">Endpoint URL
+        <input id="${prefix}-url" value="${esc(p.endpoint_url || "")}" placeholder="http://127.0.0.1:8083 or https://api.openai.com/v1"${ro()} />
+      </label>
+      <label>Model ID
+        <input id="${prefix}-model" value="${esc(p.model_id || "")}" placeholder="Qwen3-30B-A3B or gpt-4o-mini"${ro()} />
+      </label>
+      <label>Model family
+        <input id="${prefix}-family" value="${esc(p.model_family || "")}" placeholder="qwen, mistral, gpt, gemini..."${ro()} />
+      </label>
+      <label>API key (stored encrypted, write-only)
+        <input id="${prefix}-apikey" type="password" autocomplete="off" placeholder="${keyStatus === "found" ? "key stored — paste to rotate" : "paste API key (optional for local)"}"${ro()} />
+      </label>
+      <label>Secret name / env ref fallback
+        <input id="${prefix}-credref" value="${esc(p.credential_ref || "")}" placeholder="optional ENV_VAR_NAME"${ro()} />
+      </label>
+      <label>Timeout (ms)
+        <input id="${prefix}-timeout" type="number" min="500" max="120000" value="${esc(p.timeout_ms)}"${ro()} />
+      </label>
+      <label>Max escalations / hour
+        <input id="${prefix}-maxhour" type="number" min="0" max="100000" value="${esc(p.max_escalations_per_hour)}"${ro()} />
+      </label>
+      <label>Monthly token cap
+        <input id="${prefix}-cap" type="number" min="0" max="1000000000" value="${esc(p.monthly_token_cap)}"${ro()} />
+      </label>
+      <fieldset class="full checks">
+        <legend class="muted small">Escalation triggers (all on by default)</legend>
+        <label><input type="checkbox" id="${prefix}-tr-contra"${p.triggers?.on_contradictions !== false ? " checked" : ""}${ro()} /> Contradictions</label>
+        <label><input type="checkbox" id="${prefix}-tr-hops"${p.triggers?.on_max_hops !== false ? " checked" : ""}${ro()} /> 3-hop traversal</label>
+        <label><input type="checkbox" id="${prefix}-tr-ambig"${p.triggers?.on_ambiguity !== false ? " checked" : ""}${ro()} /> Route ambiguity</label>
+      </fieldset>
+      <label class="full inline">
+        <input type="checkbox" id="${prefix}-consent"${p.external_egress_consent ? " checked" : ""}${ro()} />
+        I consent to sending retrieved memory notes to this external hosted endpoint (required for hosted shadow/live).
+      </label>
+      <div class="full toolbar">
+        <button class="btn pri" type="button" data-esc-save="${esc(prefix)}"${ro()}>Save escalation policy</button>
+        <button class="btn" type="button" data-esc-test="${esc(prefix)}"${ro()}>Test connection</button>
+        <span class="pill">Key: ${esc(keyStatus)}</span>
+      </div>
+      <div class="full note" id="${prefix}-test-out">${fmtTestResult(p.last_test_result)}</div>
+    </div>`;
+}
+
+async function saveEscalationFromForm(prefix) {
+  if (!writable()) return false;
+  const apiKey = $(`${prefix}-apikey`)?.value?.trim();
+  const kind = $(`${prefix}-kind`).value;
+  const url = $(`${prefix}-url`).value.trim() || null;
+  const modelId = $(`${prefix}-model`).value.trim() || null;
+  const modelFamily = $(`${prefix}-family`).value.trim().toLowerCase() || null;
+  const credRef = $(`${prefix}-credref`).value.trim() || null;
+  const mode = $(`${prefix}-mode`).value;
+  const consent = Boolean($(`${prefix}-consent`).checked);
+
+  let secretName = state.escalation?.policy?.secret_name || null;
+  if (apiKey) {
+    const provider =
+      kind === "anthropic"
+        ? "anthropic"
+        : url?.includes("openai.com")
+          ? "openai"
+          : url?.includes("mistral.ai")
+            ? "mistral"
+            : url?.includes("openrouter")
+              ? "openrouter"
+              : "custom";
+    await api("PUT", "/api/v1/secrets/escalation_api_key", { provider, value: apiKey });
+    secretName = "escalation_api_key";
+    $(`${prefix}-apikey`).value = "";
+  }
+
+  await api("PUT", "/api/v1/settings/escalation", {
+    mode,
+    endpoint_kind: kind,
+    endpoint_url: url,
+    model_id: modelId,
+    model_family: modelFamily,
+    secret_name: secretName,
+    credential_ref: credRef,
+    timeout_ms: Number($(`${prefix}-timeout`).value) || 15000,
+    max_escalations_per_hour: Number($(`${prefix}-maxhour`).value) || 60,
+    monthly_token_cap: Number($(`${prefix}-cap`).value) || 2000000,
+    external_egress_consent: consent,
+    triggers: {
+      on_contradictions: Boolean($(`${prefix}-tr-contra`).checked),
+      on_max_hops: Boolean($(`${prefix}-tr-hops`).checked),
+      on_ambiguity: Boolean($(`${prefix}-tr-ambig`).checked),
+    },
+  });
+  await loadSettingsState();
+  toast("Escalation policy saved", "ok");
+  return true;
+}
+
+async function testEscalationFromForm(prefix) {
+  if (!writable()) return;
+  const out = $(`${prefix}-test-out`);
+  if (out) out.innerHTML = '<span class="muted">Running canary streaming check…</span>';
+  const apiKey = $(`${prefix}-apikey`)?.value?.trim();
+  let secretName = state.escalation?.policy?.secret_name || null;
+  if (apiKey) {
+    await api("PUT", "/api/v1/secrets/escalation_api_key", { provider: "custom", value: apiKey });
+    secretName = "escalation_api_key";
+    $(`${prefix}-apikey`).value = "";
+  }
+  const kind = $(`${prefix}-kind`).value;
+  const res = await api("POST", "/api/v1/settings/escalation/test", {
+    endpoint_kind: kind,
+    endpoint_url: $(`${prefix}-url`).value.trim() || null,
+    model_id: $(`${prefix}-model`).value.trim() || null,
+    model_family: $(`${prefix}-family`).value.trim().toLowerCase() || null,
+    secret_name: secretName,
+    credential_ref: $(`${prefix}-credref`).value.trim() || null,
+    timeout_ms: Number($(`${prefix}-timeout`).value) || 15000,
+  });
+  if (out) out.innerHTML = fmtTestResult(res.test);
+  await loadSettingsState();
+  toast(
+    res.test.ok ? "Escalation canary passed" : "Escalation canary failed",
+    res.test.ok ? "ok" : "err",
+  );
+}
+
+function applyEscalationPreset(prefix, key) {
+  const preset = ESC_PRESETS[key];
+  if (!preset) return;
+  $(`${prefix}-mode`).value = preset.mode;
+  $(`${prefix}-kind`).value = preset.endpoint_kind;
+  $(`${prefix}-url`).value = preset.endpoint_url;
+  $(`${prefix}-model`).value = preset.model_id;
+  $(`${prefix}-family`).value = preset.model_family;
+}
+
+async function renderWizard() {
   const s = state.wizStep;
   $("wiz-step-label").textContent =
-    `Step ${s} of ${WIZ.length}. Everything here can be changed later.`;
+    `Step ${s} of ${WIZ.length}. Everything here can be changed later in Settings.`;
   $("wiz-steps").innerHTML = WIZ.map(
     (n, i) =>
       `<li><button type="button" data-step="${i + 1}" class="${i + 1 < s ? "done" : ""}"${i + 1 === s ? ' aria-current="step"' : ""}>${i + 1}. ${esc(n)}</button></li>`,
   ).join("");
   $("wiz-back").disabled = s === 1;
-  $("wiz-next").textContent = s === WIZ.length ? "Open the overview" : "Next";
+  $("wiz-next").textContent = s === WIZ.length ? "Complete setup" : "Next";
   const body = $("wiz-body");
   const roNote =
     s > 1 && isReadOnly()
-      ? `<p class="banner info">Connected to the read-only public demo: you can look, but adding and approving are off. <a href="#setup" data-step="1">Go back to step 1</a> to connect your own server.</p>`
+      ? `<p class="banner info">Connected to the read-only public demo: you can look, but saving changes is off. <a href="#setup" data-step="1">Go back to step 1</a> to connect your own server.</p>`
       : "";
+
   if (s === 1) {
-    body.innerHTML = `<div class="form-grid narrow">
-        <label class="full">Expert name <input id="wiz-name" value="${esc(localStorage.getItem("zg_expert_name") || "")}" placeholder="Support handbook" /></label>
-        <label class="full">API base URL <input id="wiz-base" value="${esc(state.baseUrl)}" placeholder="blank = this site" /></label>
-        <label class="full">API token <input id="wiz-token" type="password" autocomplete="off" value="${esc(state.token)}" placeholder="blank = the demo token" /></label>
-        <div class="full"><button class="btn" type="button" id="wiz-test">Save and test connection</button> <span id="wiz-test-out" class="muted"></span></div>
+    await loadSettingsState();
+    const prof = state.profile;
+    const ownerName = state.me?.user?.display_name || "";
+    body.innerHTML = `<h2>Workspace &amp; owner profile</h2>
+      <div class="form-grid narrow">
+        <label class="full">SME name <input id="wiz-name" value="${esc(prof?.name || localStorage.getItem("zg_expert_name") || "")}" placeholder="Acme Support SME"${ro()} /></label>
+        <label>Domain <input id="wiz-domain" value="${esc(prof?.domain || "")}" placeholder="SaaS support, Ops, Legal..."${ro()} /></label>
+        <label>Owner display name <input id="wiz-owner-name" value="${esc(ownerName)}" placeholder="Your name"${ro()} /></label>
+        <label class="full">Description <textarea id="wiz-desc" rows="2" placeholder="What this SME knows and who it serves"${ro()}>${esc(prof?.description || "")}</textarea></label>
+        <div class="full"><button class="btn pri" type="button" id="wiz-save-profile"${ro()}>Save profile</button></div>
       </div>
-      <p class="note">The URL and token are kept in this browser tab only (session storage). The token decides which expert (tenant) you are working on. Create one on the server with <code>pnpm api:key &lt;tenant&gt; &lt;name&gt;</code>. Sign-in with team accounts is coming soon.</p>
-      <details class="own"${isReadOnly() || !state.baseUrl ? " open" : ""}>
-        <summary>Run your own server</summary>
-        <p>This site is a read-only demo, so your expert needs a server of its own. On a machine with Docker:</p>
-        <pre><code>git clone https://github.com/justin-harvey/zgres
-cd zgres
-ZG_SME_ENABLED=true ZG_CORS_ORIGINS=${esc(location.origin)} deploy/quickstart.sh</code></pre>
-        <p>The first run downloads about 2.6 GB of models. When it finishes, enter <code>http://localhost:8787</code> above as the API base URL, and the <code>ZG_TOKEN</code> value from <code>deploy/.quickstart.env</code> as the token. Your notes stay on your machine; this page only talks to the server you enter.</p>
+      <details class="own"${!state.me || isReadOnly() ? " open" : ""} style="margin-top:16px">
+        <summary>Server connection (self-hosted or API key)</summary>
+        <div class="form-grid narrow" style="margin-top:8px">
+          <label class="full">API base URL <input id="wiz-base" value="${esc(state.baseUrl)}" placeholder="blank = this site" /></label>
+          <label class="full">API token <input id="wiz-token" type="password" autocomplete="off" value="${esc(state.token)}" placeholder="blank = signed-in session or demo" /></label>
+          <div class="full"><button class="btn" type="button" id="wiz-test">Save and test connection</button> <span id="wiz-test-out" class="muted"></span></div>
+        </div>
+        <p class="note">To run your own server with Docker: <code>ZG_SME_ENABLED=true ZG_CORS_ORIGINS=${esc(location.origin)} deploy/quickstart.sh</code></p>
       </details>`;
   } else if (s === 2) {
-    body.innerHTML = `<table class="t" id="wiz-models"></table>
-      <p class="note">The Claude teacher runs the nightly clean-up on the worker (<code>ANTHROPIC_API_KEY</code> there). Entering keys here, and choosing an escalation model, are coming soon.</p>`;
+    await loadSettingsState();
+    const tp = state.teacher?.policy;
+    const tkStatus = state.teacher?.key_status || "missing";
+    body.innerHTML = `<h2>1. Default online models</h2>
+      <table class="t" id="wiz-models"></table>
+      <h2>2. Nightly clean-up teacher (Claude)</h2>
+      <div class="form-grid narrow">
+        <label>Claude API key (encrypted, write-only)
+          <input id="wiz-claude-key" type="password" autocomplete="off" placeholder="${tkStatus === "found" ? "key stored — paste to rotate" : "sk-ant-..."}"${ro()} />
+        </label>
+        <label>Teacher mode
+          <select id="wiz-teacher-mode"${ro()}>
+            <option value="api"${(tp?.teacher_mode || "api") === "api" ? " selected" : ""}>api (Claude)</option>
+            <option value="local"${tp?.teacher_mode === "local" ? " selected" : ""}>local</option>
+            <option value="none"${tp?.teacher_mode === "none" ? " selected" : ""}>none (deterministic only)</option>
+          </select>
+        </label>
+        <label class="full inline">
+          <input type="checkbox" id="wiz-teacher-consent"${tp?.external_teacher_consent ? " checked" : ""}${ro()} />
+          I consent to sending masked note pairs to the external teacher for nightly clean-up.
+        </label>
+        <div class="full toolbar">
+          <button class="btn" type="button" id="wiz-save-teacher"${ro()}>Save teacher settings</button>
+          <span class="pill">Key: ${esc(tkStatus)}</span>
+        </div>
+      </div>
+      <h2>3. Escalation model (two-tier cascade)</h2>
+      <p class="muted small">Answers normally use the fast local model. On contradictions, 3-hop paths, or ambiguous hubs, recall can escalate to a stronger cross-family model.</p>
+      ${escalationFormHtml("wiz-esc", state.escalation)}`;
     checkHealth().then((h) => table($("wiz-models"), ["Role", "Model", "State"], modelRows(h)));
   } else if (s === 3) {
+    const activeTenant = state.tenantId || state.me?.tenants?.[0]?.tenant_id || "";
+    body.innerHTML = `<h2>Invite teammates</h2>
+      <p class="muted small">Owners and admins can manage settings and approve knowledge. Members can ask questions and browse memory. You can skip this step and invite teammates later in Account &amp; team.</p>
+      <div class="form-grid narrow">
+        <label>User ID (Auth sub) <input id="wiz-mem-uid" placeholder="user-uuid"${ro()} /></label>
+        <label>Email <input id="wiz-mem-email" type="email" placeholder="teammate@company.com"${ro()} /></label>
+        <label>Display name <input id="wiz-mem-name" placeholder="optional"${ro()} /></label>
+        <label>Role
+          <select id="wiz-mem-role"${ro()}>
+            <option value="member">member</option>
+            <option value="admin">admin</option>
+            <option value="owner">owner</option>
+          </select>
+        </label>
+        <div class="full"><button class="btn pri" type="button" id="wiz-invite-btn"${ro()}>Invite teammate</button></div>
+      </div>
+      <table class="t cards" id="wiz-members-table" style="margin-top:12px"></table>`;
+    if (activeTenant) {
+      api("GET", `/api/v1/tenants/${encodeURIComponent(activeTenant)}/members`)
+        .then((res) =>
+          table(
+            $("wiz-members-table"),
+            ["Member", "Email", "Role"],
+            (res.members || []).map(
+              (m) =>
+                `<tr><td>${esc(m.display_name || m.user_id)}</td><td>${esc(m.email)}</td><td><span class="pill">${esc(m.role)}</span></td></tr>`,
+            ),
+            "Only you so far.",
+          ),
+        )
+        .catch(() => {});
+    }
+  } else if (s === 4) {
     body.innerHTML = `<p>Paste text or drop .txt / .md files. Each paragraph becomes one note. Short, single-fact paragraphs work best.</p>
       <div class="drop" id="wiz-drop">Drop files here, or <label style="display:inline"><u>choose files</u><input type="file" id="wiz-files" accept=".txt,.md,.markdown,text/plain,text/markdown" multiple class="sr"${ro()} /></label></div>
       <textarea id="wiz-text" rows="10" style="width:100%"${ro()} placeholder="Refunds are accepted up to 30 days after delivery.&#10;&#10;Orders ship within 2 business days."></textarea>
@@ -1117,19 +1448,145 @@ ZG_SME_ENABLED=true ZG_CORS_ORIGINS=${esc(location.origin)} deploy/quickstart.sh
         <span id="wiz-count" class="muted">0 notes</span>
         <button class="btn pri" type="button" id="wiz-add"${ro()}>Add to memory</button>
       </div>${isReadOnly() ? `<p class="muted small">${RO_HINT}</p>` : ""}
-      <table class="t" id="wiz-results"></table>
-      <p class="note">Interviews with an onboarding agent, and importing Slack, Discord and ClickUp history, are coming soon. Live channel messages already arrive through Channels.</p>`;
+      <table class="t" id="wiz-results"></table>`;
     renderWizResults();
-  } else if (s === 4) {
-    body.innerHTML = `<h2>Questions waiting for an answer</h2><div class="toolbar" id="wiz-reviewer"></div><table class="t cards" id="wiz-esc"></table>
-      <h2>Notes added in this setup</h2><table class="t" id="wiz-results"></table>`;
-    renderWizResults();
-    showReview($("wiz-esc"), "pending");
   } else {
-    body.innerHTML = `<table class="t" id="wiz-check"></table><p style="margin-top:12px"><a href="#ask">Ask it a question</a> to check the answers.</p>`;
+    body.innerHTML = `<table class="t" id="wiz-check"></table><p style="margin-top:12px"><a href="#ask">Ask it a question</a> or open <a href="#settings">Settings &amp; keys</a> any time.</p>`;
     goLiveChecks();
   }
   if (roNote) body.insertAdjacentHTML("afterbegin", roNote);
+}
+
+async function showSettings() {
+  const body = $("settings-body");
+  if (!body) return;
+  await loadSettingsState();
+  const shadow = await api(
+    "GET",
+    "/api/v1/settings/escalation/shadow-report?days=30&limit=10",
+  ).catch(() => null);
+  state.shadowReport = shadow;
+  const prof = state.profile;
+  const escPol = state.escalation?.policy;
+  const usage = state.escalation?.usage || {
+    escalations_last_hour: 0,
+    tokens_this_month: 0,
+    escalations_this_month: 0,
+  };
+  const tp = state.teacher?.policy;
+  const tkStatus = state.teacher?.key_status || "missing";
+
+  body.innerHTML = `
+    <h2>Workspace profile</h2>
+    <div class="form-grid narrow">
+      <label>SME name <input id="set-name" value="${esc(prof?.name || "")}"${ro()} /></label>
+      <label>Domain <input id="set-domain" value="${esc(prof?.domain || "")}" placeholder="e.g. SaaS support"${ro()} /></label>
+      <label class="full">Description <textarea id="set-desc" rows="2"${ro()}>${esc(prof?.description || "")}</textarea></label>
+      <div class="full"><button class="btn pri" type="button" id="set-save-profile"${ro()}>Save profile</button></div>
+    </div>
+
+    <h2>API keys &amp; secrets (write-only)</h2>
+    <p class="muted small">Secrets are encrypted with AES-256-GCM envelope encryption (${state.secretsEncConfigured ? '<span class="ok">encryption key active</span>' : '<span class="warn">ZG_SECRETS_KEY not set — env_ref only</span>'}). Values are never shown after saving.</p>
+    <table class="t cards" id="set-secrets-table"></table>
+    <div class="form-grid narrow" style="margin-top:10px">
+      <label>Secret name <input id="set-sec-name" placeholder="claude_api_key or escalation_api_key"${ro()} /></label>
+      <label>Provider
+        <select id="set-sec-provider"${ro()}>
+          <option value="anthropic">anthropic</option>
+          <option value="openai">openai</option>
+          <option value="mistral">mistral</option>
+          <option value="gemini">gemini</option>
+          <option value="openrouter">openrouter</option>
+          <option value="local">local</option>
+          <option value="custom">custom</option>
+        </select>
+      </label>
+      <label class="full">Secret value (paste key) <input id="set-sec-val" type="password" autocomplete="off" placeholder="sk-..."${ro()} /></label>
+      <div class="full"><button class="btn pri" type="button" id="set-sec-save"${ro()}>Save / rotate secret</button></div>
+    </div>
+
+    <h2>Escalation model (two-tier cascade)</h2>
+    <dl class="stats" id="set-esc-stats">
+      <div><dt>Mode</dt><dd>${esc(escPol?.mode || "none")}</dd></div>
+      <div><dt>Model</dt><dd>${esc(escPol?.model_id || "not set")}</dd></div>
+      <div><dt>Family</dt><dd>${esc(escPol?.model_family || "–")}</dd></div>
+      <div><dt>Key</dt><dd>${esc(state.escalation?.key_status || "not_required")}</dd></div>
+      <div><dt>Last hour</dt><dd>${esc(usage.escalations_last_hour)} / ${esc(escPol?.max_escalations_per_hour ?? 60)}</dd></div>
+      <div><dt>Month tokens</dt><dd>${esc(usage.tokens_this_month.toLocaleString())} / ${esc((escPol?.monthly_token_cap ?? 2000000).toLocaleString())}</dd></div>
+    </dl>
+    <div class="toolbar" style="margin:8px 0">
+      <span class="muted small">Quick mode:</span>
+      <button class="btn${escPol?.mode === "none" ? " on" : ""}" type="button" data-esc-mode="none"${ro()}>Off (none)</button>
+      <button class="btn${escPol?.mode === "shadow" ? " on" : ""}" type="button" data-esc-mode="shadow"${ro()}>Shadow</button>
+      <button class="btn${escPol?.mode === "live" ? " on" : ""}" type="button" data-esc-mode="live"${ro()}>Live</button>
+    </div>
+    ${escalationFormHtml("set-esc", state.escalation)}
+
+    <h2>Escalation shadow report (30 days)</h2>
+    <table class="t" id="set-shadow-table"></table>
+
+    <h2>Teacher / nightly clean-up policy</h2>
+    <div class="form-grid narrow">
+      <label>Teacher mode
+        <select id="set-teacher-mode"${ro()}>
+          <option value="api"${(tp?.teacher_mode || "api") === "api" ? " selected" : ""}>api</option>
+          <option value="agent"${tp?.teacher_mode === "agent" ? " selected" : ""}>agent</option>
+          <option value="local"${tp?.teacher_mode === "local" ? " selected" : ""}>local</option>
+          <option value="none"${tp?.teacher_mode === "none" ? " selected" : ""}>none</option>
+        </select>
+      </label>
+      <label>Teacher family <input id="set-teacher-family" value="${esc(tp?.teacher_family || "claude")}"${ro()} /></label>
+      <label>Stage
+        <select id="set-teacher-stage"${ro()}>
+          <option value="shadow"${(tp?.stage || "shadow") === "shadow" ? " selected" : ""}>shadow</option>
+          <option value="supervised"${tp?.stage === "supervised" ? " selected" : ""}>supervised</option>
+        </select>
+      </label>
+      <label class="inline"><input type="checkbox" id="set-teacher-consent"${tp?.external_teacher_consent ? " checked" : ""}${ro()} /> External teacher consent</label>
+      <div class="full toolbar">
+        <button class="btn pri" type="button" id="set-save-teacher"${ro()}>Save teacher policy</button>
+        <span class="pill">Key: ${esc(tkStatus)}</span>
+      </div>
+    </div>
+
+    <h2>Policy &amp; key audit history</h2>
+    <table class="t" id="set-audit-table"></table>
+  `;
+
+  table(
+    $("set-secrets-table"),
+    ["Name", "Provider", "Storage", "Key", "Updated", ""],
+    (state.secrets || []).map(
+      (s) =>
+        `<tr><td><code>${esc(s.name)}</code></td><td>${esc(s.provider)}</td><td>${esc(s.storage_kind)}${s.env_var_name ? ` (${esc(s.env_var_name)})` : ""}</td><td><code>••••${esc(s.last4)}</code></td><td class="muted">${esc(fmtDate(s.updated_at))}</td><td><button class="btn" type="button" data-del-secret="${esc(s.name)}"${ro()}>Delete</button></td></tr>`,
+    ),
+    "No secrets stored for this SME yet.",
+  );
+
+  table(
+    $("set-shadow-table"),
+    ["Metric", "Value"],
+    shadow && shadow.total_runs > 0
+      ? [
+          `<tr><td>Total shadow runs</td><td>${esc(shadow.total_runs)} (${esc(shadow.ok_runs)} ok, ${esc(shadow.failed_runs)} failed)</td></tr>`,
+          `<tr><td>Triggers</td><td>contradictions: ${esc(shadow.triggers.contradictions)}, max_hops: ${esc(shadow.triggers.max_hops)}, ambiguity: ${esc(shadow.triggers.ambiguity)}</td></tr>`,
+          `<tr><td>Avg latency</td><td>fast ${esc(shadow.avg_fast_latency_ms ?? "–")} ms · escalation ${esc(shadow.avg_escalation_latency_ms ?? "–")} ms</td></tr>`,
+          `<tr><td>Citation coverage</td><td>fast ${shadow.fast_citation_rate != null ? `${Math.round(shadow.fast_citation_rate * 100)}%` : "–"} · escalation ${shadow.escalation_citation_rate != null ? `${Math.round(shadow.escalation_citation_rate * 100)}%` : "–"}</td></tr>`,
+          `<tr><td>Estimated tokens</td><td>${esc(shadow.total_estimated_tokens.toLocaleString())}</td></tr>`,
+        ]
+      : [],
+    "No shadow runs recorded yet. Switch escalation mode to shadow to compare models without affecting answer latency.",
+  );
+
+  table(
+    $("set-audit-table"),
+    ["When", "Actor", "Action", "Target"],
+    (state.escalation?.audit_history || []).map(
+      (a) =>
+        `<tr><td class="muted">${esc(fmtDate(a.created_at))}</td><td>${esc(a.actor)}</td><td><code>${esc(a.action)}</code></td><td class="muted">${esc(a.target_table)}</td></tr>`,
+    ),
+    "No policy or secret changes recorded yet.",
+  );
 }
 
 function splitNotes(text) {
@@ -1206,8 +1663,11 @@ async function goLiveChecks() {
     checkHealth(),
     loadGraph(50).catch(() => null),
     loadEscalations("pending").catch(() => null),
+    loadSettingsState(),
   ]);
   const total = g ? g.rings.core + g.rings.active + g.rings.perimeter : 0;
+  const escPol = state.escalation?.policy;
+  const escTested = Boolean(escPol?.last_test_result?.ok);
   const row = (check, good, detail) =>
     `<tr><td>${esc(check)}</td><td>${good === null ? '<span class="muted">Unknown</span>' : good ? '<span class="ok">Done</span>' : '<span class="warn">Not yet</span>'}</td><td class="muted">${esc(detail)}</td></tr>`;
   table(
@@ -1220,9 +1680,18 @@ async function goLiveChecks() {
         h ? `embedder ${h.embedder}, chat ${h.chat}` : "check the connection",
       ),
       row(
-        "Real models connected",
-        h ? !isStub(h) : null,
-        h && isStub(h) ? "placeholder models give placeholder answers" : "",
+        "Workspace profile",
+        Boolean(state.profile?.name),
+        state.profile
+          ? `${state.profile.name}${state.profile.domain ? ` (${state.profile.domain})` : ""}`
+          : "name your SME in step 1",
+      ),
+      row(
+        "Escalation model",
+        escPol && escPol.mode !== "none" ? escTested : null,
+        escPol && escPol.mode !== "none"
+          ? `${escPol.mode} · ${escPol.model_id || "unset"} (${escTested ? "tested" : "run connection test"})`
+          : "off (fast model only)",
       ),
       row("Memory has notes", total > 0, `${total} active notes`),
       row(
@@ -1252,9 +1721,9 @@ const LOADERS = {
   metrics: showMetrics,
   simulator: renderSimFeed,
   setup: () => {
-    if (location.hash === "#settings") state.wizStep = 1;
     renderWizard();
   },
+  settings: showSettings,
   account: showAccount,
 };
 
@@ -1323,6 +1792,8 @@ document.addEventListener("change", (ev) => {
     state.reviewer = ev.target.value;
     sessionStorage.setItem("zg_reviewer", state.reviewer);
   }
+  if (ev.target.id === "wiz-esc-preset") applyEscalationPreset("wiz-esc", ev.target.value);
+  if (ev.target.id === "set-esc-preset") applyEscalationPreset("set-esc", ev.target.value);
 });
 
 async function readFiles(files) {
@@ -1348,10 +1819,13 @@ $("wiz-back").onclick = () => {
 };
 $("wiz-next").onclick = async () => {
   if (state.wizStep === 1) {
-    saveConnection($("wiz-base").value, $("wiz-token").value);
+    if ($("wiz-base")) saveConnection($("wiz-base").value, $("wiz-token").value);
     await checkHealth();
   }
   if (state.wizStep === WIZ.length) {
+    if (!isReadOnly()) {
+      await api("PATCH", "/api/v1/settings/profile", { mark_setup_complete: true }).catch(() => {});
+    }
     location.hash = "#overview";
     return;
   }
@@ -1361,6 +1835,131 @@ $("wiz-next").onclick = async () => {
 document.addEventListener("click", async (ev) => {
   if (ev.target.id === "wiz-add") wizAdd();
   if (ev.target.id === "rev-add") addReviewer(ev.target.parentElement);
+  if (ev.target.id === "wiz-save-profile") {
+    if (!writable()) return;
+    try {
+      await api("PATCH", "/api/v1/settings/profile", {
+        name: $("wiz-name").value.trim() || undefined,
+        domain: $("wiz-domain").value.trim() || null,
+        description: $("wiz-desc").value.trim() || null,
+        ...($("wiz-owner-name").value.trim()
+          ? { owner_display_name: $("wiz-owner-name").value.trim() }
+          : {}),
+      });
+      await loadSettingsState();
+      toast("Workspace profile saved", "ok");
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  }
+  if (ev.target.id === "wiz-save-teacher") {
+    if (!writable()) return;
+    try {
+      const k = $("wiz-claude-key").value.trim();
+      if (k) {
+        await api("PUT", "/api/v1/secrets/claude_api_key", { provider: "anthropic", value: k });
+        $("wiz-claude-key").value = "";
+      }
+      await api("PUT", "/api/v1/settings/teacher", {
+        teacher_mode: $("wiz-teacher-mode").value,
+        external_teacher_consent: Boolean($("wiz-teacher-consent").checked),
+      });
+      await loadSettingsState();
+      toast("Teacher settings saved", "ok");
+      renderWizard();
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  }
+  if (ev.target.id === "wiz-invite-btn") {
+    if (!writable()) return;
+    const tid = state.tenantId || state.me?.tenants?.[0]?.tenant_id;
+    if (!tid) return toast("Select an SME workspace first", "err");
+    try {
+      await api("POST", `/api/v1/tenants/${encodeURIComponent(tid)}/members`, {
+        user_id: $("wiz-mem-uid").value.trim(),
+        email: $("wiz-mem-email").value.trim(),
+        ...($("wiz-mem-name").value.trim() ? { display_name: $("wiz-mem-name").value.trim() } : {}),
+        role: $("wiz-mem-role").value,
+      });
+      toast("Teammate invited", "ok");
+      renderWizard();
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  }
+  if (ev.target.dataset?.escSave) {
+    saveEscalationFromForm(ev.target.dataset.escSave)
+      .then((ok) => {
+        if (ok && location.hash === "#settings") showSettings();
+      })
+      .catch((err) => toast(err.message, "err"));
+  }
+  if (ev.target.dataset?.escTest) {
+    testEscalationFromForm(ev.target.dataset.escTest).catch((err) => toast(err.message, "err"));
+  }
+  if (ev.target.dataset?.escMode) {
+    if (!writable()) return;
+    api("PUT", "/api/v1/settings/escalation", { mode: ev.target.dataset.escMode })
+      .then(() => {
+        toast(`Escalation mode set to ${ev.target.dataset.escMode}`, "ok");
+        showSettings();
+      })
+      .catch((err) => toast(err.message, "err"));
+  }
+  if (ev.target.id === "set-save-profile") {
+    if (!writable()) return;
+    api("PATCH", "/api/v1/settings/profile", {
+      name: $("set-name").value.trim() || undefined,
+      domain: $("set-domain").value.trim() || null,
+      description: $("set-desc").value.trim() || null,
+    })
+      .then(() => {
+        toast("Profile saved", "ok");
+        showSettings();
+      })
+      .catch((err) => toast(err.message, "err"));
+  }
+  if (ev.target.id === "set-sec-save") {
+    if (!writable()) return;
+    const name = $("set-sec-name").value.trim().toLowerCase();
+    const val = $("set-sec-val").value;
+    if (!name || !val) return toast("Secret name and value are required", "err");
+    api("PUT", `/api/v1/secrets/${encodeURIComponent(name)}`, {
+      provider: $("set-sec-provider").value,
+      value: val,
+    })
+      .then(() => {
+        $("set-sec-val").value = "";
+        toast(`Secret ${name} saved`, "ok");
+        showSettings();
+      })
+      .catch((err) => toast(err.message, "err"));
+  }
+  if (ev.target.dataset?.delSecret) {
+    if (!writable()) return;
+    const name = ev.target.dataset.delSecret;
+    api("DELETE", `/api/v1/secrets/${encodeURIComponent(name)}`)
+      .then(() => {
+        toast(`Secret ${name} deleted`, "ok");
+        showSettings();
+      })
+      .catch((err) => toast(err.message, "err"));
+  }
+  if (ev.target.id === "set-save-teacher") {
+    if (!writable()) return;
+    api("PUT", "/api/v1/settings/teacher", {
+      teacher_mode: $("set-teacher-mode").value,
+      teacher_family: $("set-teacher-family").value.trim().toLowerCase() || "claude",
+      stage: $("set-teacher-stage").value,
+      external_teacher_consent: Boolean($("set-teacher-consent").checked),
+    })
+      .then(() => {
+        toast("Teacher policy saved", "ok");
+        showSettings();
+      })
+      .catch((err) => toast(err.message, "err"));
+  }
   if (ev.target.id === "wiz-test") {
     saveConnection($("wiz-base").value, $("wiz-token").value);
     const h = await checkHealth();

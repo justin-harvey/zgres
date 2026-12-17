@@ -157,6 +157,7 @@ export function createControlCenterServer(opts: ControlCenterServerOptions): Ser
     if (
       url.startsWith("/api/v1/") ||
       url.startsWith("/v1/memories/") ||
+      url.startsWith("/v1/admin/") ||
       url === "/healthz" ||
       url.startsWith("/healthz?")
     ) {

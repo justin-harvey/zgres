@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@zgres/core": "workspace:*",
+    "@zgres/llm": "workspace:*",
     "@zgres/store": "workspace:*",
     "pg": "^8.13.0"
   }

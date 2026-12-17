@@ -19,15 +19,30 @@ import {
   recallMessages,
   redraftInstruction,
 } from "@zgres/core";
-import { EscalationError, type EscalationModel, StubChat } from "@zgres/llm";
 import {
+  buildEscalationModel,
+  EscalationError,
+  type EscalationModel,
+  isLocalEscalationEndpoint,
+  parseAllowedEscalationHosts,
+  StubChat,
+  validateEscalationEndpoint,
+} from "@zgres/llm";
+import {
+  type EscalationTriggersConfig,
   type FrictionFlag,
   finishRecall,
+  getEscalationUsageSummary,
+  getTenantEscalationPolicy,
+  insertEscalationShadowResult,
   openTouch,
   type RecallSystemEvent,
   RouteSessionError,
   recall,
+  recordEscalationUsage,
+  resolveTenantSecret,
   resumeRecall,
+  type TenantEscalationPolicyRecord,
 } from "@zgres/store";
 import type { Caller } from "./auth.ts";
 import type { RecallRequest, ServerDeps } from "./server.ts";
@@ -69,7 +84,7 @@ export interface EscalationDisclosure {
 }
 
 export interface EscalationSkippedDisclosure {
-  reason: "timeout" | "error";
+  reason: "timeout" | "error" | "cap" | "missing_key" | "host_disallowed";
 }
 
 export const DEFAULT_ESCALATION_TIMEOUT_MS = 15_000;
@@ -78,14 +93,20 @@ export const DEFAULT_ESCALATION_TIMEOUT_MS = 15_000;
  * Evaluates the three two-tier cascade triggers (ADR-0004 ESC-1, BUILD-PLAN M7):
  * contradictions > 0, hops == 3 (max depth >= 3), or high branch ambiguity.
  */
-export function evaluateEscalationTrigger(input: {
-  contradictions: number;
-  maxDepth: number;
-  ambiguous: boolean;
-}): EscalationTriggerReason | null {
-  if (input.contradictions > 0) return "contradictions";
-  if (input.maxDepth >= 3) return "max_hops";
-  if (input.ambiguous) return "ambiguity";
+export function evaluateEscalationTrigger(
+  input: {
+    contradictions: number;
+    maxDepth: number;
+    ambiguous: boolean;
+  },
+  triggers?: Partial<EscalationTriggersConfig>,
+): EscalationTriggerReason | null {
+  const onContradictions = triggers?.on_contradictions ?? true;
+  const onMaxHops = triggers?.on_max_hops ?? true;
+  const onAmbiguity = triggers?.on_ambiguity ?? true;
+  if (onContradictions && input.contradictions > 0) return "contradictions";
+  if (onMaxHops && input.maxDepth >= 3) return "max_hops";
+  if (onAmbiguity && input.ambiguous) return "ambiguity";
   return null;
 }
 
@@ -96,6 +117,10 @@ export type RecallDeps = Pick<
   | "chat"
   | "escalation"
   | "escalationTimeoutMs"
+  | "secretsMasterKey"
+  | "escalationAllowedHosts"
+  | "escalationFetch"
+  | "shadowExecHook"
   | "maxAnswerTokens"
   | "dbRole"
   | "verifier"
@@ -126,6 +151,17 @@ export async function runRecall(
   const t0 = performance.now();
 
   const txCtx = { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole };
+
+  // ADR-0004 ESC-2: load per-tenant escalation policy (falls back to env deps.escalation).
+  let tenantPolicy: TenantEscalationPolicyRecord | null = null;
+  try {
+    const loaded = await deps.tx(txCtx, (db) => getTenantEscalationPolicy(db, caller.tenant));
+    if (!loaded.is_default) tenantPolicy = loaded;
+  } catch {
+    // Graceful fallback when running against unit-test mock tx or pre-0025 schema.
+  }
+
+  const mayEscalate = tenantPolicy ? tenantPolicy.mode !== "none" : Boolean(deps.escalation);
   const isResume = Boolean(body.route_session_id && body.selected_branch_id);
   let queryText = body.query;
   let found: Awaited<ReturnType<typeof recall>>;
@@ -145,7 +181,7 @@ export async function runRecall(
         maxHops: body.max_hops,
         maxForks: body.max_forks,
         interactive: body.interactive,
-        checkAmbiguity: Boolean(deps.escalation),
+        checkAmbiguity: mayEscalate,
       });
     }
   } catch (err) {
@@ -272,22 +308,125 @@ export async function runRecall(
     }
   };
 
-  const escalation: EscalationModel | null = deps.escalation ?? null;
-  const escalationTimeoutMs =
-    deps.escalationTimeoutMs ?? escalation?.timeoutMs ?? DEFAULT_ESCALATION_TIMEOUT_MS;
   const maxDepth = found.notes.reduce((m, n) => Math.max(m, n.depth), 0);
   const contradictionCount = Math.max(contradictions.length, found.subgraph_contradictions ?? 0);
-  const triggerReason =
-    escalation && context.refs.length > 0
-      ? evaluateEscalationTrigger({
+
+  let escalation: EscalationModel | null = null;
+  let escalationMode: "none" | "shadow" | "live" = "none";
+  let escalationTimeoutMs = deps.escalationTimeoutMs ?? DEFAULT_ESCALATION_TIMEOUT_MS;
+  let escalationMaxTokens = maxAnswerTokens;
+  let escalated: EscalationDisclosure | null = null;
+  let escalationSkipped: EscalationSkippedDisclosure | null = null;
+  let triggerReason: EscalationTriggerReason | null = null;
+
+  if (tenantPolicy) {
+    escalationMode = tenantPolicy.mode;
+    escalationTimeoutMs = tenantPolicy.timeout_ms;
+    escalationMaxTokens = Math.min(maxAnswerTokens, tenantPolicy.max_output_tokens);
+    if (escalationMode !== "none" && context.refs.length > 0) {
+      triggerReason = evaluateEscalationTrigger(
+        {
           contradictions: contradictionCount,
           maxDepth,
           ambiguous: Boolean(found.ambiguity),
-        })
-      : null;
+        },
+        tenantPolicy.triggers,
+      );
+    }
+    if (triggerReason && escalationMode !== "none") {
+      // Check caps, host allow-list, and credentials before building the client (ADR-0004 D5, D7).
+      const allowedHosts = deps.escalationAllowedHosts
+        ? [...deps.escalationAllowedHosts]
+        : parseAllowedEscalationHosts(process.env.ZG_ESCALATION_ALLOWED_HOSTS);
+      const effectiveUrl =
+        tenantPolicy.endpoint_url ??
+        (tenantPolicy.endpoint_kind === "anthropic" ? "https://api.anthropic.com" : null);
 
-  let escalated: EscalationDisclosure | null = null;
-  let escalationSkipped: EscalationSkippedDisclosure | null = null;
+      if (tenantPolicy.endpoint_kind !== "stub") {
+        if (!effectiveUrl || !validateEscalationEndpoint(effectiveUrl, allowedHosts).ok) {
+          escalationSkipped = { reason: "host_disallowed" };
+        }
+      }
+
+      if (!escalationSkipped && !readOnly) {
+        try {
+          const usage = await deps.tx(txCtx, (db) => getEscalationUsageSummary(db, caller.tenant));
+          if (
+            (tenantPolicy.max_escalations_per_hour >= 0 &&
+              usage.escalations_last_hour >= tenantPolicy.max_escalations_per_hour) ||
+            (tenantPolicy.monthly_token_cap >= 0 &&
+              usage.tokens_this_month >= tenantPolicy.monthly_token_cap)
+          ) {
+            escalationSkipped = { reason: "cap" };
+          }
+        } catch {
+          // If usage check fails, do not block recall.
+        }
+      }
+
+      if (!escalationSkipped) {
+        let apiKey: string | undefined;
+        try {
+          if (tenantPolicy.secret_name) {
+            apiKey =
+              (await deps.tx(txCtx, (db) =>
+                resolveTenantSecret(
+                  db,
+                  tenantPolicy.secret_name as string,
+                  deps.secretsMasterKey ?? null,
+                ),
+              )) ?? undefined;
+          }
+          if (!apiKey && tenantPolicy.credential_ref) {
+            apiKey = process.env[tenantPolicy.credential_ref]?.trim() || undefined;
+          }
+        } catch {
+          apiKey = undefined;
+        }
+        const isLocal =
+          tenantPolicy.endpoint_kind === "stub" || isLocalEscalationEndpoint(effectiveUrl);
+        const needsKey =
+          tenantPolicy.endpoint_kind === "anthropic" ||
+          (!isLocal && tenantPolicy.endpoint_kind !== "stub");
+        if (needsKey && !apiKey) {
+          escalationSkipped = { reason: "missing_key" };
+        } else if (tenantPolicy.model_id && tenantPolicy.model_family) {
+          escalation = buildEscalationModel({
+            endpointKind: tenantPolicy.endpoint_kind,
+            endpointUrl: effectiveUrl,
+            modelId: tenantPolicy.model_id,
+            modelFamily: tenantPolicy.model_family,
+            apiKey,
+            timeoutMs: escalationTimeoutMs,
+            maxTokens: escalationMaxTokens,
+            fetch: deps.escalationFetch,
+          });
+        } else if (tenantPolicy.endpoint_kind === "stub") {
+          escalation = buildEscalationModel({
+            endpointKind: "stub",
+            modelId: tenantPolicy.model_id || "stub-escalation-v1",
+            modelFamily: tenantPolicy.model_family || "stub",
+            timeoutMs: escalationTimeoutMs,
+          });
+        } else {
+          escalationSkipped = { reason: "error" };
+        }
+      }
+    }
+  } else if (deps.escalation) {
+    escalation = deps.escalation;
+    escalationMode = "live";
+    escalationTimeoutMs =
+      deps.escalationTimeoutMs ?? escalation.timeoutMs ?? DEFAULT_ESCALATION_TIMEOUT_MS;
+    if (context.refs.length > 0) {
+      triggerReason = evaluateEscalationTrigger({
+        contradictions: contradictionCount,
+        maxDepth,
+        ambiguous: Boolean(found.ambiguity),
+      });
+    }
+  }
+
   let activeModel = chat.model;
 
   type EscalationDraftResult =
@@ -318,7 +457,7 @@ export async function runRecall(
     const tEsc = performance.now();
     try {
       for await (const token of escModel.stream(msgs, {
-        maxTokens: maxAnswerTokens,
+        maxTokens: escalationMaxTokens,
         signal: draft.signal,
       })) {
         modelTtftMs ??= performance.now() - t0;
@@ -384,7 +523,7 @@ export async function runRecall(
   let useEscalationForRedraft = false;
   if (context.refs.length === 0) {
     end = await runDraft(gate, () => fixed(NO_CONTEXT_ANSWER));
-  } else if (escalation && triggerReason) {
+  } else if (escalation && triggerReason && escalationMode === "live") {
     const attempt = await tryEscalationDraft(gate, messages);
     if (attempt.ok) {
       end = attempt.end;
@@ -611,6 +750,118 @@ export async function runRecall(
         }
       : {}),
   });
+  const totalMs = Math.round(performance.now() - t0);
+
+  // Record live escalation usage for hourly/monthly caps (best-effort, non-fatal).
+  if (!readOnly && escalated && tenantPolicy) {
+    const approxTokens = Math.max(1, Math.ceil((context.tokens * 4 + answer.length) / 4));
+    await deps
+      .tx(txCtx, (db) =>
+        recordEscalationUsage(db, {
+          tenantId: caller.tenant,
+          recallId,
+          mode: "live",
+          triggerReason: escalated.reason,
+          modelId: escalated.model_id,
+          modelFamily: escalated.family,
+          estimatedTokens: approxTokens,
+          latencyMs: escalated.latency_ms,
+        }),
+      )
+      .catch((err) => log.error({ err }, "escalation usage record failed"));
+  }
+
+  // ADR-0004 ESC-3: shadow mode executes off the request path so serving latency is unchanged.
+  if (
+    !readOnly &&
+    escalationMode === "shadow" &&
+    escalation &&
+    triggerReason &&
+    !escalationSkipped &&
+    context.refs.length > 0 &&
+    finish !== "client_closed"
+  ) {
+    const shadowModel = escalation;
+    const shadowTrigger = triggerReason;
+    const shadowFastAnswer = answer;
+    const shadowFastCitations = citationIds.length;
+    const shadowFastLatency = totalMs;
+    const shadowPromise = (async () => {
+      const tShadow = performance.now();
+      const ctrl = new AbortController();
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        ctrl.abort(
+          new EscalationError("timeout", `shadow timed out after ${escalationTimeoutMs} ms`),
+        );
+      }, escalationTimeoutMs);
+      let shadowOut = "";
+      let status: "ok" | "timeout" | "error" = "ok";
+      let errorMessage: string | null = null;
+      try {
+        for await (const chunk of shadowModel.stream(messages, {
+          maxTokens: escalationMaxTokens,
+          signal: ctrl.signal,
+        })) {
+          shadowOut += chunk;
+        }
+        if (timedOut) {
+          status = "timeout";
+          errorMessage = `timed out after ${escalationTimeoutMs} ms`;
+        }
+      } catch (err) {
+        status =
+          timedOut || (err instanceof EscalationError && err.code === "timeout")
+            ? "timeout"
+            : "error";
+        errorMessage = err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300);
+      } finally {
+        clearTimeout(timer);
+      }
+      const shadowLatency = Math.round(performance.now() - tShadow);
+      const shadowCitations = status === "ok" ? parseCitations(shadowOut, context.refs).length : 0;
+      const approxTokens =
+        status === "ok" ? Math.max(1, Math.ceil((context.tokens * 4 + shadowOut.length) / 4)) : 0;
+      await deps
+        .tx(txCtx, async (db) => {
+          await insertEscalationShadowResult(db, {
+            tenantId: caller.tenant,
+            recallId,
+            triggerReason: shadowTrigger,
+            fastModel: chat.model,
+            fastAnswer: shadowFastAnswer,
+            fastLatencyMs: shadowFastLatency,
+            fastCitationCount: shadowFastCitations,
+            escalationModel: shadowModel.model,
+            escalationFamily: shadowModel.family,
+            escalationAnswer: status === "ok" ? shadowOut : null,
+            escalationLatencyMs: shadowLatency,
+            escalationCitationCount: shadowCitations,
+            estimatedTokens: approxTokens,
+            status,
+            errorMessage,
+          });
+          if (status === "ok") {
+            await recordEscalationUsage(db, {
+              tenantId: caller.tenant,
+              recallId,
+              mode: "shadow",
+              triggerReason: shadowTrigger,
+              modelId: shadowModel.model,
+              modelFamily: shadowModel.family,
+              estimatedTokens: approxTokens,
+              latencyMs: shadowLatency,
+            });
+          }
+        })
+        .catch((err) => log.error({ err }, "shadow escalation persist failed"));
+    })();
+    if (deps.shadowExecHook) {
+      deps.shadowExecHook(shadowPromise);
+    }
+  }
+
   send("complete", {
     citation_ids: citationIds,
     context_note_ids: contextIds,
@@ -618,7 +869,7 @@ export async function runRecall(
     model: activeModel,
     ttft_ms: ttftMs === null ? null : Math.round(ttftMs),
     model_ttft_ms: modelTtftMs === null ? null : Math.round(modelTtftMs),
-    total_ms: Math.round(performance.now() - t0),
+    total_ms: totalMs,
     queue_touch_id: touchId,
     ...(escalated ? { escalated } : {}),
     ...(escalationSkipped ? { escalation_skipped: escalationSkipped } : {}),

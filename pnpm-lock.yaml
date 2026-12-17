@@ -261,6 +261,9 @@ importers:
       '@zgres/core':
         specifier: workspace:*
         version: link:../core
+      '@zgres/llm':
+        specifier: workspace:*
+        version: link:../llm
       '@zgres/store':
         specifier: workspace:*
         version: link:../store
