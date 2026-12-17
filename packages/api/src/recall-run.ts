@@ -19,8 +19,16 @@ import {
   recallMessages,
   redraftInstruction,
 } from "@zgres/core";
-import { StubChat } from "@zgres/llm";
-import { type FrictionFlag, finishRecall, openTouch, recall } from "@zgres/store";
+import { EscalationError, type EscalationModel, StubChat } from "@zgres/llm";
+import {
+  type FrictionFlag,
+  finishRecall,
+  openTouch,
+  type RecallSystemEvent,
+  RouteSessionError,
+  recall,
+  resumeRecall,
+} from "@zgres/store";
 import type { Caller } from "./auth.ts";
 import type { RecallRequest, ServerDeps } from "./server.ts";
 
@@ -31,7 +39,8 @@ export type RecallFinish =
   | "no_context"
   | "client_closed"
   | "synthesis_error"
-  | "governance_blocked";
+  | "governance_blocked"
+  | "awaiting_clarification";
 
 export interface RecallSink {
   /** Called once, after retrieval succeeded and before the first event. */
@@ -50,11 +59,43 @@ export class RecallUnavailable extends Error {
   }
 }
 
+export type EscalationTriggerReason = "contradictions" | "max_hops" | "ambiguity";
+
+export interface EscalationDisclosure {
+  reason: EscalationTriggerReason;
+  model_id: string;
+  family: string;
+  latency_ms: number;
+}
+
+export interface EscalationSkippedDisclosure {
+  reason: "timeout" | "error";
+}
+
+export const DEFAULT_ESCALATION_TIMEOUT_MS = 15_000;
+
+/**
+ * Evaluates the three two-tier cascade triggers (ADR-0004 ESC-1, BUILD-PLAN M7):
+ * contradictions > 0, hops == 3 (max depth >= 3), or high branch ambiguity.
+ */
+export function evaluateEscalationTrigger(input: {
+  contradictions: number;
+  maxDepth: number;
+  ambiguous: boolean;
+}): EscalationTriggerReason | null {
+  if (input.contradictions > 0) return "contradictions";
+  if (input.maxDepth >= 3) return "max_hops";
+  if (input.ambiguous) return "ambiguity";
+  return null;
+}
+
 export type RecallDeps = Pick<
   ServerDeps,
   | "tx"
   | "embedder"
   | "chat"
+  | "escalation"
+  | "escalationTimeoutMs"
   | "maxAnswerTokens"
   | "dbRole"
   | "verifier"
@@ -84,16 +125,59 @@ export async function runRecall(
   const publishTouches = !readOnly && (deps.publishTouches ?? true);
   const t0 = performance.now();
 
+  const txCtx = { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole };
+  const isResume = Boolean(body.route_session_id && body.selected_branch_id);
+  let queryText = body.query;
   let found: Awaited<ReturnType<typeof recall>>;
   try {
-    found = await recall(
-      { tx: deps.tx, embedder: deps.embedder },
-      { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole },
-      { query: body.query, maxHops: body.max_hops, maxForks: body.max_forks },
-    );
+    if (isResume) {
+      const resumed = await resumeRecall({ tx: deps.tx }, txCtx, {
+        routeSessionId: body.route_session_id as string,
+        selectedBranchId: body.selected_branch_id as string,
+        maxHops: body.max_hops,
+        maxForks: body.max_forks,
+      });
+      queryText = resumed.queryText;
+      found = resumed;
+    } else {
+      found = await recall({ tx: deps.tx, embedder: deps.embedder }, txCtx, {
+        query: body.query,
+        maxHops: body.max_hops,
+        maxForks: body.max_forks,
+        interactive: body.interactive,
+        checkAmbiguity: Boolean(deps.escalation),
+      });
+    }
   } catch (err) {
+    if (err instanceof RouteSessionError) throw err;
     throw new RecallUnavailable(err);
   }
+
+  if (found.qualifying_question) {
+    sink.open();
+    sink.send("traversal_trace", {
+      ...found.trace,
+      context_notes: 0,
+      context_tokens: 0,
+      omitted_notes: 0,
+      interactive: "paused",
+      hub_note_id: found.qualifying_question.hub_note_id,
+    });
+    sink.send("qualifying_question", found.qualifying_question);
+    sink.send("complete", {
+      citation_ids: [],
+      context_note_ids: [],
+      finish_reason: "awaiting_clarification" satisfies RecallFinish,
+      route_session_id: found.qualifying_question.route_session_id,
+      model: null,
+      ttft_ms: null,
+      model_ttft_ms: null,
+      total_ms: Math.round(performance.now() - t0),
+      queue_touch_id: null,
+    });
+    return;
+  }
+
   const context = buildContext(found.notes, body.token_budget);
   const contextIds = context.refs.map((r) => r.id);
 
@@ -105,7 +189,15 @@ export async function runRecall(
     context_notes: context.refs.length,
     context_tokens: context.tokens,
     omitted_notes: context.omitted,
-    ...(body.interactive ? { interactive: "unavailable" } : {}),
+    ...(isResume
+      ? {
+          interactive: "resumed",
+          route_session_id: body.route_session_id,
+          selected_branch_id: body.selected_branch_id,
+        }
+      : body.interactive
+        ? { interactive: "clear" }
+        : {}),
   });
 
   const recallId = randomUUID();
@@ -120,7 +212,6 @@ export async function runRecall(
   const gateCtx = { refs: context.refs, contradictions };
   const ownNote = ctxNotes.find((n) => !n.system);
   const ctxEdges = ctxNotes.filter((n) => n.edge_id && !n.system);
-  const txCtx = { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole };
 
   // Touch event (doc 03 §3): published once the first chunk is out, off the
   // streaming path, then finalised with the cited ids at the end.
@@ -181,18 +272,137 @@ export async function runRecall(
     }
   };
 
+  const escalation: EscalationModel | null = deps.escalation ?? null;
+  const escalationTimeoutMs =
+    deps.escalationTimeoutMs ?? escalation?.timeoutMs ?? DEFAULT_ESCALATION_TIMEOUT_MS;
+  const maxDepth = found.notes.reduce((m, n) => Math.max(m, n.depth), 0);
+  const contradictionCount = Math.max(contradictions.length, found.subgraph_contradictions ?? 0);
+  const triggerReason =
+    escalation && context.refs.length > 0
+      ? evaluateEscalationTrigger({
+          contradictions: contradictionCount,
+          maxDepth,
+          ambiguous: Boolean(found.ambiguity),
+        })
+      : null;
+
+  let escalated: EscalationDisclosure | null = null;
+  let escalationSkipped: EscalationSkippedDisclosure | null = null;
+  let activeModel = chat.model;
+
+  type EscalationDraftResult =
+    | { ok: true; end: DraftEnd; latencyMs: number }
+    | { ok: false; skipped: "timeout" | "error" };
+
+  /**
+   * Attempts synthesis on the escalation model within `escalationTimeoutMs`.
+   * If the model times out or errors before any token has been released to the
+   * client, returns `{ ok: false, skipped }` so the caller falls back to the
+   * fast model without emitting an error event (ADR-0004 D7).
+   */
+  const tryEscalationDraft = async (
+    g: OutputGate,
+    msgs: ReturnType<typeof recallMessages>,
+  ): Promise<EscalationDraftResult> => {
+    const escModel = escalation as EscalationModel;
+    const draft = new AbortController();
+    let timedOut = false;
+    const onClose = () => draft.abort();
+    signal.addEventListener("abort", onClose, { once: true });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      draft.abort(
+        new EscalationError("timeout", `escalation timed out after ${escalationTimeoutMs} ms`),
+      );
+    }, escalationTimeoutMs);
+    const tEsc = performance.now();
+    try {
+      for await (const token of escModel.stream(msgs, {
+        maxTokens: maxAnswerTokens,
+        signal: draft.signal,
+      })) {
+        modelTtftMs ??= performance.now() - t0;
+        emit(g.push(token));
+        if (g.blocked) {
+          draft.abort();
+          return { ok: true, end: "blocked", latencyMs: performance.now() - tEsc };
+        }
+      }
+      if (signal.aborted) {
+        return { ok: true, end: "client_closed", latencyMs: performance.now() - tEsc };
+      }
+      if (timedOut) {
+        log.error({ escalation_model: escModel.model }, "escalation synthesis timed out");
+        if (g.released.length === 0) {
+          return { ok: false, skipped: "timeout" };
+        }
+        emit(g.flush());
+        if (g.blocked) {
+          return { ok: true, end: "blocked", latencyMs: performance.now() - tEsc };
+        }
+        send("error", { error: "synthesis_unavailable" });
+        return { ok: true, end: "synthesis_error", latencyMs: performance.now() - tEsc };
+      }
+      emit(g.flush());
+      return {
+        ok: true,
+        end: g.blocked ? "blocked" : "stop",
+        latencyMs: performance.now() - tEsc,
+      };
+    } catch (err) {
+      if (signal.aborted) {
+        return { ok: true, end: "client_closed", latencyMs: performance.now() - tEsc };
+      }
+      const isTimeout = timedOut || (err instanceof EscalationError && err.code === "timeout");
+      log.error({ err, escalation_model: escModel.model }, "escalation synthesis failed");
+      if (g.released.length === 0) {
+        return { ok: false, skipped: isTimeout ? "timeout" : "error" };
+      }
+      // Mid-stream failure after tokens were already emitted: flush and report.
+      emit(g.flush());
+      if (g.blocked) {
+        return { ok: true, end: "blocked", latencyMs: performance.now() - tEsc };
+      }
+      send("error", { error: "synthesis_unavailable" });
+      return { ok: true, end: "synthesis_error", latencyMs: performance.now() - tEsc };
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onClose);
+    }
+  };
+
   const fromModel = (messages: ReturnType<typeof recallMessages>) => (s: AbortSignal) =>
     chat.stream(messages, { maxTokens: maxAnswerTokens, signal: s });
   async function* fixed(text: string) {
     yield text;
   }
 
-  const messages = recallMessages(body.query, context);
+  const messages = recallMessages(queryText, context);
   let gate = new OutputGate(found.rules, gateCtx);
   const gates = [gate];
   let end: DraftEnd;
+  let useEscalationForRedraft = false;
   if (context.refs.length === 0) {
     end = await runDraft(gate, () => fixed(NO_CONTEXT_ANSWER));
+  } else if (escalation && triggerReason) {
+    const attempt = await tryEscalationDraft(gate, messages);
+    if (attempt.ok) {
+      end = attempt.end;
+      activeModel = escalation.model;
+      useEscalationForRedraft = true;
+      escalated = {
+        reason: triggerReason,
+        model_id: escalation.model,
+        family: escalation.family,
+        latency_ms: Math.round(attempt.latencyMs),
+      };
+    } else {
+      escalationSkipped = { reason: attempt.skipped };
+      // Fresh gate for the fast-model fallback.
+      gate = new OutputGate(found.rules, gateCtx);
+      gates[0] = gate;
+      end = await runDraft(gate, fromModel(messages));
+    }
   } else {
     end = await runDraft(gate, fromModel(messages));
   }
@@ -217,7 +427,27 @@ export async function runRecall(
         },
         ...messages.slice(1),
       ];
-      end = await runDraft(gate, fromModel(strict));
+      if (useEscalationForRedraft && escalation) {
+        const retry = await tryEscalationDraft(gate, strict);
+        if (retry.ok) {
+          end = retry.end;
+          if (escalated) {
+            escalated = {
+              ...escalated,
+              latency_ms: escalated.latency_ms + Math.round(retry.latencyMs),
+            };
+          }
+        } else {
+          gate = new OutputGate(found.rules, gateCtx);
+          gates[gates.length - 1] = gate;
+          activeModel = chat.model;
+          escalated = null;
+          escalationSkipped = { reason: retry.skipped };
+          end = await runDraft(gate, fromModel(strict));
+        }
+      } else {
+        end = await runDraft(gate, fromModel(strict));
+      }
       redrafted = end !== "blocked";
     }
     if (end === "blocked") {
@@ -277,7 +507,7 @@ export async function runRecall(
           rule: v.rule,
           action: v.action,
           recall_id: recallId,
-          query_context: body.query.slice(0, 500),
+          query_context: queryText.slice(0, 500),
         },
       });
     }
@@ -297,6 +527,27 @@ export async function runRecall(
   const touchId = touch ? await touch : null;
   const citedEdges = ctxEdges.filter((n) => cited.has(n.id)).map((n) => n.edge_id as string);
   const uncitedEdges = ctxEdges.filter((n) => !cited.has(n.id)).map((n) => n.edge_id as string);
+  const events: RecallSystemEvent[] = [];
+  if (escalated) {
+    events.push({
+      event_type: "recall_escalated",
+      severity: "info",
+      payload: { recall_id: recallId, ...escalated },
+    });
+  } else if (escalationSkipped && escalation) {
+    events.push({
+      event_type: "recall_escalation_skipped",
+      severity: "warn",
+      payload: {
+        recall_id: recallId,
+        trigger: triggerReason,
+        model_id: escalation.model,
+        family: escalation.family,
+        ...escalationSkipped,
+      },
+    });
+  }
+
   let auditId: string | null = null;
   let auditFailed = false;
   if (!readOnly)
@@ -318,12 +569,13 @@ export async function runRecall(
             }
           : undefined,
         friction,
+        events,
         audit: violations.length
           ? {
               recall_id: recallId,
               outcome,
               violations,
-              model: chat.model,
+              model: activeModel,
               context_note_ids: contextIds,
             }
           : undefined,
@@ -363,10 +615,12 @@ export async function runRecall(
     citation_ids: citationIds,
     context_note_ids: contextIds,
     finish_reason: finish,
-    model: chat.model,
+    model: activeModel,
     ttft_ms: ttftMs === null ? null : Math.round(ttftMs),
     model_ttft_ms: modelTtftMs === null ? null : Math.round(modelTtftMs),
     total_ms: Math.round(performance.now() - t0),
     queue_touch_id: touchId,
+    ...(escalated ? { escalated } : {}),
+    ...(escalationSkipped ? { escalation_skipped: escalationSkipped } : {}),
   });
 }

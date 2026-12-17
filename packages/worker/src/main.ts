@@ -17,7 +17,13 @@ import {
   pollClickUpDocs,
   runSmeCompaction,
 } from "@zgres/sme";
-import { applyPendingTouches, poolTx, retryDueIngestJobs, runSleepPass } from "@zgres/store";
+import {
+  applyPendingTouches,
+  expireRouteSessions,
+  poolTx,
+  retryDueIngestJobs,
+  runSleepPass,
+} from "@zgres/store";
 import pg from "pg";
 
 const url = process.env.DATABASE_URL;
@@ -75,9 +81,18 @@ do {
   } catch (err) {
     console.error(JSON.stringify({ job: "touches", error: (err as Error).message }));
   }
+  try {
+    const rs = await expireRouteSessions(deps);
+    if (rs.expired || rs.deleted) console.log(JSON.stringify({ job: "route_sessions", ...rs }));
+  } catch (err) {
+    console.error(JSON.stringify({ job: "route_sessions", error: (err as Error).message }));
+  }
   if (sleepInterval > 0) {
     try {
-      const sp = await runSleepPass({ tx: deps.tx, teachers }, { intervalMinutes: sleepInterval });
+      const sp = await runSleepPass(
+        { tx: deps.tx, teachers, embedder: deps.embedder },
+        { intervalMinutes: sleepInterval },
+      );
       for (const r of sp.runs) {
         console.log(JSON.stringify({ job: "sleep_run", ...r }));
         if (smeEnabled && r.status === "completed") {

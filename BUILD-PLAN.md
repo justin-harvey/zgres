@@ -123,10 +123,11 @@ Each milestone ships as one or more PRs to `main`, with CI green and an exit gat
 ### M7. V2 topology
 - Job 6 ring migration (exterior -> connective -> core promotion, stale core demotion, 20% core cap and 60% exterior alerts).
 - Interactive decision-tree routing: `branch_ambiguity_margin`, `route_sessions` (15 min TTL, HTTP 410 on expiry), `qualifying_question` SSE event, `selected_branch_id` resume, `interactive=false` auto-pick.
-- Two-tier online cascade: escalate when contradictions > 0, hops == 3, or ambiguity high; escalation model must be a different family from the teacher.
+- Two-tier online cascade: escalate when contradictions > 0, hops == 3, or ambiguity high; escalation model must be a different family from the teacher. Per Justin (2026-12-16) the escalation model is a per-tenant setting, not a fixed model: M7 needs only ESC-1 (plumbing, stub, env default); ESC-2 to ESC-5 (tenant policy, test and shadow, admin API, configuration page) are specced in ADR-0004.
 - Job 3 tag hygiene (synonym canonicalisation at cos >= 0.88, hub tags over 15% flagged for split).
-- 15% human ground-truth floor enforced per cluster (pauses pruning, logs escalation).
-- **Exit:** ring telemetry stable over a 10-cycle run; route-session tests incl. TTL expiry; floor breach pauses pruning in a test cluster.
+- 15% human ground-truth floor enforced per cluster (pauses inward promotion and contradiction verdicts, logs escalation; pruning continues, ADR-0001 D22).
+- **Exit:** ring telemetry stable over a 10-cycle run; route-session tests incl. TTL expiry; floor breach pauses ring promotion and pending contradiction verdicts in a test cluster while pruning continues (amended by ADR-0001 D22, Justin, 2026-12-16).
+- **Done (2026-12-16, on `m7-v2-topology`, awaiting merge to `main`):** all M7 items and exit gates verified (`docs/bench/M7.md`, `HANDOFF-2026-12-16-m7.md`): ground-truth floor (0015, D20; `zg note verify`, `zg floor status`), ring migration (0016, D21; 10-cycle stability exit check in `db/tests/rings.test.ts`), pruning under the floor (0017, D22; only promotion and pending contradiction verdicts pause, covered by `db/tests/floor.test.ts`), Job 3 tag hygiene (0018, D23; hubs flagged, split deferred), interactive route sessions + `qualifying_question` (0019, D24; REST + MCP pause/resume, 410 expiry, worker sweep in `db/tests/route_sessions.test.ts`), and two-tier online cascade plumbing (ESC-1, ADR-0004; `EscalationModel` seam with `openai_compatible` + `stub`, env config, all three triggers, timeout/error fallback, REST + MCP disclosure, `system_event_log` rows, covered by `db/tests/escalation.test.ts`). Gates on clean DB: 69/69 unit, 107/107 DB.
 
 ### M8. Evaluation, observability, hardening (Phase 5)
 - Multi-hop benchmark vs flat RAG on a public multi-hop set (MuSiQue or 2WikiMultiHopQA subset) plus the synthetic corpus; report F1 and latency.

@@ -1905,8 +1905,8 @@ describe("SME-6 Control Center end-to-end across all six Section 6 views", { ski
       });
 
       try {
-        // Verify SPA shell is served from the Control Center server.
-        const pageRes = await fetch(`${uiServer.url}/`);
+        // Verify SPA shell is served from the Control Center server at /app.
+        const pageRes = await fetch(`${uiServer.url}/app`);
         assert.equal(pageRes.status, 200);
         assert.match(await pageRes.text(), /Zettel-Gres SME Control Center/);
 

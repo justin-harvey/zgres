@@ -76,6 +76,16 @@ export async function inTx(fn: (s: Session) => Promise<void>): Promise<void> {
 }
 
 /** Inserts a Tier 2 note for `tenant` as zg_api and returns its id. */
+/**
+ * Sets the ground-truth floor (axiom:human_ground_truth_floor, M7) to 0 for
+ * this transaction, for tests of other sleep jobs in tenants that have no
+ * human-verified notes. Rolled back with the test.
+ */
+export async function floorOff(s: Session): Promise<void> {
+  await s.as("superuser");
+  await s.q("UPDATE system_config SET value_numeric = 0 WHERE key = 'human_ground_truth_floor'");
+}
+
 export async function newNote(
   s: Session,
   tenant: string,

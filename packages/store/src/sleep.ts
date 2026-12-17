@@ -6,7 +6,10 @@
  *
  * One run:
  *   1. begin      zg_sleep_begin_run under the tenant's policy
- *   2. determin.  zg_sleep_run_deterministic (decay, noise, lifecycle, triage)
+ *   1b. tags      tag_hygiene only: embed tag names the database has no
+ *                 embedding for yet (zg_tags_to_embed), when an embedder is set
+ *   2. determin.  zg_sleep_run_deterministic (tags, decay, noise, lifecycle,
+ *                 triage, rings)
  *   3. candidates zg_sleep_issue_candidates (masked), only when the policy's
  *                 teacher_mode has a teacher here and consent allows it
  *   4. judge      teacher.judge, outside any transaction
@@ -14,12 +17,32 @@
  *   6. apply      zg_sleep_apply_verdicts (all pending, agent ones included)
  *   7. finish     zg_sleep_finish_run
  */
-import type { SleepCandidate, SleepJob, Teacher } from "@zgres/llm";
+import {
+  type Embedder,
+  type SleepCandidate,
+  type SleepJob,
+  type Teacher,
+  toVectorLiteral,
+} from "@zgres/llm";
 import type { TxContext, TxRunner } from "./tx.ts";
 
-export const SLEEP_JOBS = ["dedupe", "prune", "decay", "contradictions", "tag_hygiene"] as const;
+export const SLEEP_JOBS = [
+  "dedupe",
+  "prune",
+  "decay",
+  "contradictions",
+  "tag_hygiene",
+  "rings",
+] as const;
 export type SleepJobName = (typeof SLEEP_JOBS)[number];
-export const DEFAULT_SLEEP_JOBS: SleepJobName[] = ["dedupe", "prune", "decay", "contradictions"];
+export const DEFAULT_SLEEP_JOBS: SleepJobName[] = [
+  "dedupe",
+  "prune",
+  "decay",
+  "contradictions",
+  "tag_hygiene",
+  "rings",
+];
 
 export interface SleepTeachers {
   api?: Teacher;
@@ -29,6 +52,8 @@ export interface SleepTeachers {
 export interface SleepDeps {
   tx: TxRunner;
   teachers: SleepTeachers;
+  /** Embeds tag names for tag_hygiene (doc 03 Job 3). Without it, unembedded tags are skipped. */
+  embedder?: Embedder;
 }
 
 export interface SleepPolicy {
@@ -142,6 +167,9 @@ export async function runSleepRun(
   const plan = policy.enabled
     ? semanticPlan(policy, jobs, deps.teachers)
     : { reason: "tenant sleep policy disabled" };
+
+  if (policy.enabled && deps.embedder && jobs.includes("tag_hygiene"))
+    await embedTags(deps.tx, ctx, deps.embedder);
 
   const run = await deps.tx(ctx, async (db) => {
     const { rows } = await db.query<SleepRunRow>(
@@ -421,4 +449,52 @@ export async function resolveAudit(
       throw new AuditResolveError(e.message.replace(/^ERR-RESOLVE: /, ""), "conflict");
     throw err;
   }
+}
+
+/**
+ * Embeds the tenant's Tier 2 tag names that have no embedding from this
+ * model yet, so tag hygiene can compare them (doc 03 Job 3, ADR-0001 D23).
+ * The name is embedded as words: separators become spaces. Returns the
+ * number embedded; an embedder failure leaves those tags for the next run.
+ */
+export async function embedTags(
+  tx: TxRunner,
+  ctx: TxContext,
+  embedder: Embedder,
+  limit = 500,
+): Promise<number> {
+  const tags = await tx(ctx, async (db) => {
+    const { rows } = await db.query<{ id: string; name: string }>(
+      "SELECT id, name FROM zg_tags_to_embed($1, $2)",
+      [embedder.model, limit],
+    );
+    return rows;
+  });
+  if (tags.length === 0) return 0;
+  let vectors: number[][];
+  try {
+    vectors = await embedder.embed(tags.map((t) => tagText(t.name)));
+  } catch {
+    return 0;
+  }
+  await tx(ctx, async (db) => {
+    for (const [i, t] of tags.entries()) {
+      const v = vectors[i];
+      if (!v) continue;
+      await db.query("SELECT zg_tag_set_embedding($1, $2, $3::vector)", [
+        t.id,
+        embedder.model,
+        toVectorLiteral(v),
+      ]);
+    }
+  });
+  return tags.length;
+}
+
+/** "topic:build_cache/ci-v2" -> "topic build cache ci v2". */
+export function tagText(name: string): string {
+  return name
+    .replace(/[:_/-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }

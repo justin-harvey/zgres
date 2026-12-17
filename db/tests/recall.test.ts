@@ -360,7 +360,7 @@ test(
 
       const none = await recallOnce({}, "xylophonequartz zzyzx");
       assert.equal((none.at(-1)?.data as { finish_reason: string }).finish_reason, "no_context");
-      assert.equal((none[0]?.data as { interactive: string }).interactive, "unavailable");
+      assert.equal((none[0]?.data as { interactive: string }).interactive, "clear");
 
       const broken: ChatModel = {
         model: "broken",

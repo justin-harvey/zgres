@@ -7,7 +7,7 @@
  * ZG_TWILIO_ACCOUNT_SID / ZG_TWILIO_AUTH_TOKEN / ZG_TWILIO_FROM_NUMBER,
  * HOST, PORT.
  */
-import { chatFromEnv, embedderFromEnv } from "@zgres/llm";
+import { chatFromEnv, embedderFromEnv, escalationFromEnv } from "@zgres/llm";
 import {
   type AdapterRegistry,
   ClickUpAdapter,
@@ -71,6 +71,7 @@ if (keys.size === 0)
 const pool = new pg.Pool({ connectionString: url, max: 10 });
 const embedder = embedderFromEnv();
 const chat = chatFromEnv();
+const escalation = escalationFromEnv();
 const maxAnswerTokens = process.env.ZG_CHAT_MAX_TOKENS
   ? Number(process.env.ZG_CHAT_MAX_TOKENS)
   : 512;
@@ -85,6 +86,7 @@ const app = buildServer(
     tx: poolTx(pool),
     embedder,
     chat,
+    escalation,
     maxAnswerTokens,
     authenticate: bearerAuth(keys),
     dbRole,

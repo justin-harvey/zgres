@@ -12,7 +12,7 @@ import {
   type SemanticVerifier,
   TOKEN_BUDGET,
 } from "@zgres/core";
-import { type ChatModel, type Embedder, StubChat } from "@zgres/llm";
+import { type ChatModel, type Embedder, type EscalationModel, StubChat } from "@zgres/llm";
 import {
   AuditResolveError,
   DEFAULT_SLEEP_JOBS,
@@ -22,6 +22,7 @@ import {
   NEIGHBORHOOD_MAX_DEPTH,
   NEIGHBORHOOD_MAX_NODES,
   neighborhood,
+  RouteSessionError,
   requestSleepRun,
   resolveAudit,
   SLEEP_JOBS,
@@ -63,23 +64,28 @@ export const MAX_QUERY_CHARS = 4000;
 const bounded = (b: { min: number; max: number; default: number }) =>
   z.number().int().min(b.min).max(b.max).default(b.default);
 
-export const RecallRequest = z.strictObject({
-  query: z
-    .string()
-    .min(1)
-    .max(MAX_QUERY_CHARS)
-    .refine((s) => s.trim().length > 0, "query must not be blank")
-    .refine((s) => !s.includes("\u0000"), "query must not contain NUL characters"),
-  max_hops: bounded(MAX_HOPS),
-  max_forks: bounded(MAX_FORKS),
-  token_budget: bounded(TOKEN_BUDGET),
-  // include_governance_trace adds rule details to governance_status (M4).
-  // Interactive routing is M7; until then recall runs non-interactively.
-  include_governance_trace: z.boolean().optional(),
-  interactive: z.boolean().optional(),
-  route_session_id: z.string().max(128).optional(),
-  selected_branch_id: z.string().max(128).optional(),
-});
+export const RecallRequest = z
+  .strictObject({
+    query: z
+      .string()
+      .min(1)
+      .max(MAX_QUERY_CHARS)
+      .refine((s) => s.trim().length > 0, "query must not be blank")
+      .refine((s) => !s.includes("\u0000"), "query must not contain NUL characters"),
+    max_hops: bounded(MAX_HOPS),
+    max_forks: bounded(MAX_FORKS),
+    token_budget: bounded(TOKEN_BUDGET),
+    // include_governance_trace adds rule details to governance_status (M4).
+    include_governance_trace: z.boolean().optional(),
+    // Interactive decision-tree routing (M7, ADR-0001 D24).
+    interactive: z.boolean().optional(),
+    route_session_id: z.string().regex(UUID_RE, "route_session_id must be a UUID").optional(),
+    selected_branch_id: z.string().regex(UUID_RE, "selected_branch_id must be a UUID").optional(),
+  })
+  .refine(
+    (r) => Boolean(r.route_session_id) === Boolean(r.selected_branch_id),
+    "route_session_id and selected_branch_id must be provided together",
+  );
 export type RecallRequest = z.infer<typeof RecallRequest>;
 
 export const NeighborhoodQuery = z.strictObject({
@@ -128,6 +134,10 @@ export interface ServerDeps {
   embedder: Embedder;
   /** Synthesis model for recall; defaults to the deterministic stub. */
   chat?: ChatModel;
+  /** Optional escalation model for the two-tier online cascade (ADR-0004 ESC-1). */
+  escalation?: EscalationModel | null;
+  /** Per-call timeout for escalation before falling back to `chat` (default 15 000 ms). */
+  escalationTimeoutMs?: number;
   /** Upper bound on generated answer tokens. */
   maxAnswerTokens?: number;
   /** Maps the Authorization header to a caller, or null for 401. */
@@ -252,6 +262,9 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
     try {
       await runRecall(deps, caller, parsed.data, sink, ctrl.signal, req.log);
     } catch (err) {
+      if (!out.res && err instanceof RouteSessionError) {
+        return reply.code(err.httpStatus).send({ error: err.code });
+      }
       if (!out.res && err instanceof RecallUnavailable) {
         req.log.error({ err: err.cause }, "recall failed before streaming");
         return reply.code(503).send({ error: "recall_unavailable" });

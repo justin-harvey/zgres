@@ -283,7 +283,7 @@ All endpoints take `authorization: Bearer <token>`. The key decides the tenant a
 
 Every endpoint is also an MCP tool (`tool_memory_ingest`, `tool_memory_recall`, `tool_graph_neighborhood`, `tool_sleep_cycle_trigger`, `tool_sleep_cycle_status`, `tool_governance_list_audit`, and `tool_governance_resolve_audit` for admin keys), with the same schemas and the same pipeline. See [docs/mcp.md](docs/mcp.md).
 
-`interactive`, `route_session_id` and `selected_branch_id` are accepted on recall but take effect only with interactive routing in M7. `tag_hygiene` is accepted as a sleep job name; the job itself arrives in M7.
+`interactive`, `route_session_id` and `selected_branch_id` are accepted on recall but take effect only with interactive routing in M7. Since M7 the sleep cycle also runs `tag_hygiene` (doc 03 Job 3: synonym tags aliased to a canonical tag, hub tags flagged, ADR-0001 D23) and `rings` (doc 03 Job 6, ring migration, D21) by default.
 
 ## Configuration
 

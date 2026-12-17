@@ -70,9 +70,16 @@ export interface RecallAudit {
   context_note_ids: string[];
 }
 
+export interface RecallSystemEvent {
+  event_type: string;
+  severity?: "debug" | "info" | "warn" | "error" | "critical";
+  payload: Record<string, unknown>;
+}
+
 /**
  * One transaction at the end of a recall: finalise the touch row, queue
- * friction flags, and write the audit row when the gate found anything.
+ * friction flags, record operational system events (e.g. cascade escalation),
+ * and write the audit row when the gate found anything.
  * Returns the audit id, or null when nothing needed auditing.
  */
 export async function finishRecall(
@@ -81,52 +88,63 @@ export async function finishRecall(
   w: {
     touch?: { id: string; payload: TouchPayload };
     friction: FrictionFlag[];
+    events?: RecallSystemEvent[];
     audit?: RecallAudit;
   },
 ): Promise<string | null> {
-  // Without an audit row this is touch telemetry only: commit asynchronously.
-  return tx({ ...ctx, asyncCommit: !w.audit && w.friction.length === 0 }, async (db) => {
-    if (w.touch)
-      await db.query(
-        "UPDATE reconsolidation_queue SET payload = $2 WHERE id = $1 AND NOT processed",
-        [w.touch.id, JSON.stringify(w.touch.payload)],
-      );
-    for (const f of w.friction)
-      await db.query(
-        `INSERT INTO reconsolidation_queue (event_type, note_id, related_note_id, payload)
-         VALUES ('friction_flag', $1, $2, $3)`,
-        [f.note_id, f.related_note_id ?? null, JSON.stringify(f.payload)],
-      );
-    if (!w.audit) return null;
-    const a = w.audit;
-    const veto = a.violations.some((v) => v.severity === "veto");
-    const { rows } = await db.query<{ id: string }>(
-      `INSERT INTO governance_audit_log (action, target_table, target_id, new_state, reason, requires_review)
+  const events = w.events ?? [];
+  // Without an audit row this is telemetry only: commit asynchronously.
+  return tx(
+    { ...ctx, asyncCommit: !w.audit && w.friction.length === 0 && events.length === 0 },
+    async (db) => {
+      if (w.touch)
+        await db.query(
+          "UPDATE reconsolidation_queue SET payload = $2 WHERE id = $1 AND NOT processed",
+          [w.touch.id, JSON.stringify(w.touch.payload)],
+        );
+      for (const f of w.friction)
+        await db.query(
+          `INSERT INTO reconsolidation_queue (event_type, note_id, related_note_id, payload)
+           VALUES ('friction_flag', $1, $2, $3)`,
+          [f.note_id, f.related_note_id ?? null, JSON.stringify(f.payload)],
+        );
+      for (const e of events)
+        await db.query(
+          `INSERT INTO system_event_log (event_type, severity, payload)
+           VALUES ($1, $2, $3)`,
+          [e.event_type, e.severity ?? "info", JSON.stringify(e.payload)],
+        );
+      if (!w.audit) return null;
+      const a = w.audit;
+      const veto = a.violations.some((v) => v.severity === "veto");
+      const { rows } = await db.query<{ id: string }>(
+        `INSERT INTO governance_audit_log (action, target_table, target_id, new_state, reason, requires_review)
        VALUES ($1, 'recall', $2, $3, $4, $5) RETURNING id`,
-      [
-        `post_check:${a.outcome}`,
-        a.recall_id,
-        JSON.stringify({
-          outcome: a.outcome,
-          model: a.model,
-          context_note_ids: a.context_note_ids,
-          violations: a.violations.map(({ rule, tier, check_type, severity, action, count }) => ({
-            rule,
-            tier,
-            check_type,
-            severity,
-            action,
-            count,
-          })),
-        }),
-        a.violations
-          .map((v) => `${v.rule} ${v.action}${v.count > 1 ? ` x${v.count}` : ""}: ${v.details}`)
-          .join("; "),
-        veto,
-      ],
-    );
-    return String(rows[0]?.id);
-  });
+        [
+          `post_check:${a.outcome}`,
+          a.recall_id,
+          JSON.stringify({
+            outcome: a.outcome,
+            model: a.model,
+            context_note_ids: a.context_note_ids,
+            violations: a.violations.map(({ rule, tier, check_type, severity, action, count }) => ({
+              rule,
+              tier,
+              check_type,
+              severity,
+              action,
+              count,
+            })),
+          }),
+          a.violations
+            .map((v) => `${v.rule} ${v.action}${v.count > 1 ? ` x${v.count}` : ""}: ${v.details}`)
+            .join("; "),
+          veto,
+        ],
+      );
+      return String(rows[0]?.id);
+    },
+  );
 }
 
 /** Open touch rows older than this are treated as abandoned (no citation data). */
@@ -212,6 +230,8 @@ interface TouchEvent {
   cited: string[];
   uncited: string[];
   notes: string[];
+  /** Context notes the answer cited, 0-hop entry hits included (node utility). */
+  citedNotes: string[];
 }
 
 /** Ids from a stored payload; anything that is not a uuid is dropped. */
@@ -226,6 +246,7 @@ function touchEvent(p: TouchPayload): Omit<TouchEvent, "id"> {
     cited: final ? ids(p.cited_edge_ids) : [],
     uncited: final ? ids(p.uncited_edge_ids) : [],
     notes: ids(p.retrieved_node_ids),
+    citedNotes: final ? ids(p.cited_node_ids) : [],
   };
 }
 
@@ -237,7 +258,10 @@ function touchEvent(p: TouchPayload): Omit<TouchEvent, "id"> {
  *   nudge^u: w -> max(0.05, w * 0.985^u)      (w - 0.015w floored, u times)
  * For a single event this is exactly Query C. An edge cited in one event and
  * ignored in another within the same pass is boosted before it is nudged.
- * Every retrieved note gets one touch per event (doc 03 §3). Rows are locked
+ * Every retrieved note gets one touch per event (doc 03 §3). A retrieved
+ * note the answer cited also gets one citation per event and its
+ * last_cited_at stamp (node utility, ADR-0001 D21): this is the only writer
+ * of either, so housekeeping cannot reset the stale-core clock. Rows are locked
  * in id order first, so concurrent workers cannot deadlock, with FOR NO KEY
  * UPDATE (what a plain UPDATE takes): FOR UPDATE would also block the
  * FOR KEY SHARE that a concurrent insert's foreign-key check takes on the
@@ -247,12 +271,15 @@ export async function applyTouchBatch(db: Db, events: readonly TouchEvent[]): Pr
   const cited = new Map<string, number>();
   const ignored = new Map<string, number>();
   const touches = new Map<string, number>();
+  const noteCites = new Map<string, number>();
   const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
   for (const e of events) {
     const c = new Set(e.cited);
     for (const id of c) bump(cited, id);
     for (const id of new Set(e.uncited)) if (!c.has(id)) bump(ignored, id);
-    for (const id of new Set(e.notes)) bump(touches, id);
+    const retrieved = new Set(e.notes);
+    for (const id of retrieved) bump(touches, id);
+    for (const id of new Set(e.citedNotes)) if (retrieved.has(id)) bump(noteCites, id);
   }
   const edgeIds = [...new Set([...cited.keys(), ...ignored.keys()])].sort();
   if (edgeIds.length) {
@@ -276,10 +303,16 @@ export async function applyTouchBatch(db: Db, events: readonly TouchEvent[]): Pr
       `WITH locked AS (
          SELECT id FROM atomic_notes WHERE id = ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE)
        UPDATE atomic_notes n
-       SET touch_count = n.touch_count + t.k, last_touched_at = clock_timestamp()
-       FROM unnest($1::uuid[], $2::int[]) AS t(id, k), locked l
+       SET touch_count = n.touch_count + t.k, last_touched_at = clock_timestamp(),
+           cited_count = n.cited_count + t.c,
+           last_cited_at = CASE WHEN t.c > 0 THEN clock_timestamp() ELSE n.last_cited_at END
+       FROM unnest($1::uuid[], $2::int[], $3::int[]) AS t(id, k, c), locked l
        WHERE n.id = t.id AND l.id = t.id`,
-      [noteIds, noteIds.map((id) => touches.get(id) ?? 0)],
+      [
+        noteIds,
+        noteIds.map((id) => touches.get(id) ?? 0),
+        noteIds.map((id) => noteCites.get(id) ?? 0),
+      ],
     );
   }
 }

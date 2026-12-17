@@ -1,19 +1,10 @@
 # BACKLOG
 
 ## ▶ NEXT SESSION PICKUP
-- **2026-12-16 (late), on `main`:** Control Center rebuilt in the utilitarian style of the ADR-0005 mockup, with the INman-style memory orb as its one strong visual (`packages/control-center/public`: `index.html`, `styles.css`, `app.js`, new `orb.js`). Views: Overview (stats, orb, needs-attention, models, last clean-up), **Ask** (streams `POST /v1/memories/recall`, shows each context note as yours or a shared governance rule), Memory (orb: radius = ring, sector = top tag, size = touches + mentions, white halo = locked, pulse = touched in 7 days; plus a filterable table and inspector), Review queue (inline answers, "Answer as" founder/admin picker that can create a reviewer identity), Wiki, Clean-up, Answer rate, Channels (simulator), a 5-step Setup wizard (connect, models, add knowledge by paste or .txt/.md drop into real ingest, review, go-live checks) and Connection. Not built yet and labelled so: Claude key entry and escalation model (CC-2), document extraction (CC-3), interview (CC-4), platform backfill (CC-5), sign-in (CC-1).
-  - Server changes: `GET /api/v1/memory/graph` nodes now carry `tags` and `last_touched_at`; the Netlify function and the Control Center proxy also route `/v1/memories/*` (ingest + recall) so Ask and the wizard work.
-  - **Public demo is read-only (2026-12-16):** visitors (no key, or the demo token) get a read-only app in the Netlify function: every transaction is `BEGIN READ ONLY`, only GETs and recall pass, recall skips touches/friction/audit, other methods get `403 read_only`, and GETs are CDN-cached (5 min, Netlify-Vary on Authorization). Only another key from `ZG_API_KEYS` reaches the writable app. The UI shows a read-only banner, guards every write button, and the Setup wizard's step 1 explains how to run your own server (`ZG_SME_ENABLED=true ZG_CORS_ORIGINS=<site> deploy/quickstart.sh`) and connect to it cross-origin. New API options: `readOnly`, `corsOrigins` (`ZG_CORS_ORIGINS`), `poolTx(..., { readOnly })`. Caveat: Safari blocks an https page calling `http://localhost`; Chrome/Firefox allow it. Before connecting a paid model to the demo, keep it read-only and consider a per-IP recall rate limit.
-  - New bench `pnpm bench:recall-live` (`bench/recall-live.ts`, `docs/bench/recall-live.md`). First real-model run: 6 of 10; **ingest made 1 edge for 26 notes** (Qwen3 cosines sit below `ingest_edge_min_similarity` 0.6) so the walk never runs, and the constitution took 9 of 24 context slots. Both are open below under "Recall quality".
-  - Verified: lint, typecheck, unit 96/96, db 89/89 (fresh `zgres_ui` DB on main's migrations), and a headless-Chromium pass over every view on real models (ask, approve-and-lock, wizard ingest), no console errors.
-- **Updated:** 2026-12-16 · **Worktree:** `/home/nah/zgres-sme` · **Branch:** `sme-6-control-center` (base `b3a96df`, clean working tree, pushed to `origin/sme-6-control-center`; `main` pushed at `bf923a3`; `m7-v2-topology` in `/home/nah/zgres` synced at `5dd4dc2`)
-- **Verified gates (2026-12-16):** `pnpm typecheck` (`tsc -b`), `pnpm lint` (`biome check .`), `pnpm test` (**96/96** passing), `DATABASE_URL=postgresql://postgres:localdev@127.0.0.1:55432/zettel_gres_sme_test pnpm test:db` (**89/89** passing, incl. SME-6 E2E across all 6 views).
-- **Landed this session:**
-  - `b3a96df` — **SME-6 Control Center & Frontend UI** (`packages/control-center`, `pnpm ui`, zero backend schema changes, zero external runtime deps): typed Section 6 `SmeApiClient`, concentric `computeRadarLayout`, XSS-safe `renderMarkdown` with `[node:UUID]` citation pills, static SPA + `/api/v1/*` proxy server (`packages/control-center/src/server.ts`), all 6 views (`packages/control-center/public/{index.html,styles.css,app.js}`), unit tests (`packages/control-center/test/control-center.test.ts`), and E2E DB test (`db/tests/sme.test.ts`).
-- **Next concrete steps:**
-  1. Reconcile & merge `sme-6-control-center` (migrations `0020`–`0023`) and/or `m7-v2-topology` (migrations `0015`–`0018`) into `main`.
-  2. In `/home/nah/zgres` (`m7-v2-topology`): start **M7 route sessions + `qualifying_question`** (`0019`, doc 04 lines 38–55, `packages/api/src/recall-run.ts`, `packages/store`), then M7 two-tier online cascade.
-- **Human-only / external items:** M6 Claude Code MCP exercise, `ANTHROPIC_API_KEY` for live shadow sleep teacher, hosted Supabase dry-run.
+- **Updated:** 2026-12-16 · **Worktree:** `/home/nah/zgres` · **Branch:** `main` (unified: `m7-v2-topology` `0015`–`0019` merged with `main` `0020`–`0023` + SME-0..6 + utilitarian Control Center rebuild)
+- **Next concrete step:** Start **CC-1** (`cc-1-auth-shell` branched off unified `main`): `0024_tenant_members.sql`, Supabase Auth JWT verification + role checks on `/api/v1/*`, tenant/member management routes, and sign-in + SME switcher in `packages/control-center`.
+- **2026-12-16 (late), on `main`:** Control Center rebuilt in the utilitarian style of the ADR-0005 mockup, with the INman-style memory orb as its one strong visual (`packages/control-center/public`: `index.html`, `app.html`, `styles.css`, `app.js`, `orb.js`). Public demo is read-only (`readOnly`, `corsOrigins`, `poolTx(..., { readOnly })`).
+- **Open / human-only items:** M6 Claude Code MCP exercise; `ANTHROPIC_API_KEY` for live teacher; Justin's mockup feedback before CC-2; live recall anchor-slot finding (constitution notes crowding out tenant facts in small tenants).
 
 Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file holds what is still open across milestones.
 
@@ -30,8 +21,19 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
   1. Exercise the MCP tools from Claude Code (the BUILD-PLAN gate): `deploy/quickstart.sh`, then `claude mcp add --transport http zettel-gres http://127.0.0.1:8788/mcp --header "Authorization: Bearer $ZG_TOKEN"` and ask it to ingest and recall. Not done by the agent because it edits Justin's own Claude Code config.
   2. Done: MIT LICENSE added (2026-12-14).
   3. Done: `v0.1.0` tagged 2026-12-14 (commit `9e843b0`). The release workflow passed (gates, then a multi-arch image): `ghcr.io/justin-harvey/zgres:0.1.0` (also `0.1` and `latest`), anonymously pullable, labelled MIT.
-- **M7 (after M6 closes):** V2 topology (BUILD-PLAN.md M7).
-- **Multi-Channel SME (SME-0 to SME-6 done on `sme-6-control-center`, 2026-12-16):** `SME-0` (`docs/adr/0003-multi-channel-sme.md` Accepted), `SME-1` (`0020_sme_foundation.sql`, `packages/sme`, `/api/v1/events/ingest` + `/api/v1/memory/graph`), `SME-2` (`0021_sme_router_escalation.sql`, Layer 3 router + confidence gate + multi-hop traversal, Layer 4 escalation state machine + `zg_sme_resolve_escalation`, `GET /api/v1/escalations`, `POST /api/v1/escalations/:id/resolve`, 1.5 s sync budget fallback), `SME-3` (`DiscordAdapter`, `SlackAdapter`, `TwilioAdapter`, `EmailAdapter`, `/api/v1/identities`, `/api/v1/webhooks/*`), `SME-4` (`0022_sme_compaction_wiki.sql`, Flow D compaction, versioned `wiki_documents` SOP compiler, `compaction_runs` diff summary, `sme_query_events` deflection telemetry, `/api/v1/wiki*`, `/api/v1/compaction/*`, `/api/v1/metrics/deflection`), `SME-5` (`0023_sme_clickup_artifacts.sql`, `ClickUpAdapter` with `X-Signature` HMAC-SHA256 + `taskCommentPosted`/`taskCreated`/`taskStatusUpdated` preflight, escalation & `Review -> Rework` friction logging, Scheduled Doc Diff Sync heading chunker + append-only in-place revisioning preserving `memory_edges`, Flow D overnight SOP drift detection + optional inline ClickUp Doc comments + friction bottleneck surfacing, `/api/v1/webhooks/clickup` & `/api/v1/artifacts/clickup/sync-docs`, worker poller), and `SME-6` (`packages/control-center`, zero-dependency headless Control Center SPA + `/api/v1/*` proxy server via `pnpm ui` covering all six Section 6 views with zero backend schema changes, 96 unit + 89 DB tests green) done in `/home/nah/zgres-sme`.
+- **M7 (done, merged to `main` 2026-12-16):** V2 topology (BUILD-PLAN.md M7). Exit evidence in `docs/bench/M7.md`; handoff in `HANDOFF-2026-12-16-m7.md`; decisions in ADR-0001 D20–D24 and ADR-0004. Order completed: ground-truth floor (0015), ring migration (0016), pruning under floor (0017), Job 3 tag hygiene (0018), route sessions + `qualifying_question` (0019), two-tier cascade plumbing (ESC-1).
+  - **Open from M7:** parallel-path compression (Job 6); `zg rings status` CLI; hub tag split (Job 3); recall/ingest alias resolution; M8 real-model ring stability and threshold calibration.
+- **Multi-Channel SME (SME-0 to SME-6 done and merged to `main`, 2026-12-16):** `SME-0` (`docs/adr/0003-multi-channel-sme.md` Accepted), `SME-1` (`0020_sme_foundation.sql`, `packages/sme`, `/api/v1/events/ingest` + `/api/v1/memory/graph`), `SME-2` (`0021_sme_router_escalation.sql`, Layer 3 router + confidence gate + multi-hop traversal, Layer 4 escalation state machine + `zg_sme_resolve_escalation`), `SME-3` (`DiscordAdapter`, `SlackAdapter`, `TwilioAdapter`, `EmailAdapter`, `/api/v1/identities`, `/api/v1/webhooks/*`), `SME-4` (`0022_sme_compaction_wiki.sql`, Flow D compaction, versioned `wiki_documents` SOP compiler, `compaction_runs` diff summary, `sme_query_events` deflection telemetry), `SME-5` (`0023_sme_clickup_artifacts.sql`, `ClickUpAdapter`, Scheduled Doc Diff Sync, Flow D overnight SOP drift detection), and `SME-6` (`packages/control-center`, zero-dependency utilitarian Control Center SPA + Memory Orb at `/app`, landing page at `/`, read-only public demo on Netlify).
+- **Escalation model configuration (ADR-0004, Proposed 2026-12-16):** option D. **ESC-1 done** (`f1a7dc3`). ESC-2 to ESC-5 live inside CC-2.
+- **Control Center, setup wizard and agent-assisted population (ADR-0005, Proposed 2026-12-16):**
+  - **CC-1 (next):** sign-in (Supabase Auth, `tenant_members` roles), SME switcher and member management extending `packages/control-center` at `/app`.
+  - **CC-2:** setup wizard + settings, encrypted `tenant_secrets`, escalation model step (ESC-2 to ESC-5).
+  - **CC-3:** document import, extraction agent, review queue.
+  - **CC-4:** interview mode, "lock as rule".
+  - **CC-5:** platform connections and backfill (shares adapters with SME-3/SME-5).
+  - **CC-6:** dashboards (Memory Radar, Escalation Inbox, Morning Diff, KPI, Simulator, audit history).
+  - **Decided (Justin, 2026-12-16):** extraction and interview agent = Claude with consent; visual direction = utilitarian; hosted by us with each SME bringing its own Claude key; CC-1 extends the existing zero-dependency `packages/control-center` at `/app`.
+- **Low-Fidelity Context & Progressive Hydration (ADR-0006, Proposed 2026-12-16):** `LFC-1` to `LFC-5` added below.
 
 ## Resuming in a new session
 - **Local stack:** `docker compose -f deploy/docker-compose.yml up -d` starts four services, all CPU:
@@ -45,7 +47,7 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
   Both models are already cached in the `models` volume.
 - **App profile:** `deploy/quickstart.sh` (or `docker compose -f deploy/docker-compose.yml --profile app up -d`) adds `zettel-migrate`, `zettel-api` (8787), `zettel-mcp` (8788) and `zettel-worker`, from the `zgres:local` image. The dev `deploy/.env` does not hold the app-profile values yet; the quick start writes them. Never `down -v`: it deletes the shared `zgres_models` volume.
 - **Databases:**
-  - The dev database is `zettel_gres`, migrated through 0014.
+  - The dev database is `zettel_gres`, migrated through 0019.
   - `zg_bench` (1.6 GB) holds the 100k-note bench corpus. Drop it when you don't need it; `pnpm bench:corpus` rebuilds it in about 2.5 minutes. The M4 touch bench changed its edge weights and touch counts and set `atomic_notes` fillfactor 85 there (experiment); rebuild it before comparing recall latency with M3.
 - **Environment for tests:** `DATABASE_URL=postgresql://postgres:<POSTGRES_PASSWORD from deploy/.env>@127.0.0.1:<ZG_DB_PORT>/zettel_gres`, then `pnpm test:db`.
 - **Real models:** set `ZG_EMBED_URL=http://127.0.0.1:8081` and `ZG_CHAT_URL=http://127.0.0.1:8082`. Without them the deterministic stubs are used.
@@ -97,6 +99,12 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 - **Done in M6:** the `sleep-agent` MCP profile (contract, candidates, verdicts over the agent login); Supabase hardening (migration 0014, revoke instead of moving the schema, D18) and `docs/runbooks/supabase.md`; `pnpm zg verdicts apply` for approved Tier 0/1 verdicts.
 - **Open:** Supabase Auth JWT to tenant mapping (`app_metadata.zg_tenant_id`, JWKS verification) for the API and MCP. Not built; API keys only.
 
+## Carried forward from M7 (so far)
+- **New tenants start paused.** No verified notes means every cluster is below the floor, so the sleep cycle consolidates nothing until an admin verifies about 15% (`zg note verify`) or approves the floor escalation. This is the axiom as written; decide whether onboarding should include a verification pass, or whether the default `ground_truth_min_cluster_size` (10) or the waiver window (7 days) should change.
+- **`bench/sleep-cycle.ts` not re-run under the floor.** Its tenants have no verified notes, so a re-run would measure a paused cycle. Seed a verified share (or set the floor to 0, and say so) before re-running for M8.
+- **Floor status over the API/MCP.** Run stats carry `ground_truth` (so `GET /v1/workers/sleep-cycle/{id}` and `tool_sleep_cycle_status` show it), but there is no route listing `ground_truth_clusters`; `zg floor status` is admin-only. Add a read route with the M8 audit dashboard.
+- **Floor evaluation cost.** The snapshot is a group-by over `note_tags` for the tenant, run twice a pass; not measured on the 100k bench corpus yet.
+
 ## Carried forward from M6
 - **Supabase profile never run on a live project.** `db/tests/hosted.test.ts` simulates Supabase's grants only. Dry-run `docs/runbooks/supabase.md` on a throwaway project; watch for `vector` living in the `extensions` schema, `postgres` not being a superuser, and Supavisor user naming.
 - **Claude Code exercise of the MCP tools** (BUILD-PLAN M6 gate) is Justin's step, see "To close M6".
@@ -115,7 +123,7 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 - **Decay and the uncited nudge compound.** Test Case 4 passes as doc 04 writes it (back to back, F1 delta 0%). Over 40 simulated days, decay alone cost 0 to 3.5% F1, and with touches 0 to 11.7%: the stub chat cites only its first three blocks, so walked-but-uncited edges are nudged down on top of decay (`docs/bench/M5.md`). Measure with SmolLM3 (which cites less still) before M7 ring migration leans on edge weights; options are a softer uncited nudge for edges a recall walked through, or excluding uncited-but-walked edges from the nudge.
 - **Ingest latency during consolidation** roughly triples (p95 38 to 113 ms at 10 ingests/s while a 10k backlog drains). The applier writes up to `max_verdicts_per_run` verdicts and audit rows in one transaction on the global chain. Consider applying in chunks, or lower the default cap, and fold into the M8 audit contention work.
 - **The SemanticVerifier is still unwired.** The teacher adapters are the natural backend for `anchor:api_contract_stability`, asynchronously (a model judge cannot meet the 250 ms anchor on CPU).
-- **15% ground-truth floor** (M7) does not exist yet, so nothing pauses pruning in a poorly verified cluster.
+- **Done at M7:** the 15% ground-truth floor (ADR-0001 D20); ring promotion no longer leans on edge weights (D21), so the decay/uncited-nudge compounding only affects traversal ranking now.
 - **One audit row per applied verdict** on the global hash chain; a big first supervised run (hundreds of supersedes) serialises on the audit advisory lock. Caps keep it bounded; measure with the M8 contention work.
 
 ## Future work: Multi-Channel SME (SME-0 to SME-6)
@@ -157,17 +165,39 @@ Source spec: `docs/spec/06 - Zettel-Gres_ Multi-Channel SME Backend Architecture
 - Done: Flow D overnight SOP drift detection (`ticket` vs `doc` cross-comparison creating `contradicts` edges, `diff_summary.stale_doc_sections`, optional inline ClickUp Doc proposed-change comments, and `diff_summary.workflow_friction_bottlenecks`) in `packages/sme/src/compaction.ts`, gateway friction routing in `packages/sme/src/gateway.ts`, `/api/v1/webhooks/clickup` & `/api/v1/artifacts/clickup/sync-docs` in `packages/api/src/sme-routes.ts`, env wiring in `packages/api/src/main.ts`, and scheduled ClickUp Doc sync poller in `packages/worker/src/main.ts`.
 - Done: verified with `pnpm typecheck`, `pnpm lint`, 92 unit tests (`packages/sme/test/clickup.test.ts`), and 88 DB integration tests (`db/tests/sme.test.ts` on isolated `zettel_gres_sme_test`), covering in-place Doc diff sync with preserved edges, <1.5 s Needs Founder preflight + Slack DM unblock synced back to ClickUp, and overnight SOP drift + Review->Rework friction surfacing.
 
-### SME-6. Control Center and frontend UI (Spec Section 11 / Priority 2, done 2026-12-16 on `sme-6-control-center`)
-- Done: workspace package `packages/control-center` (`@zgres/control-center`, `pnpm ui`) built strictly against the Section 6 REST API with zero backend schema changes and zero external runtime dependencies.
+### SME-6. Control Center and frontend UI (Spec Section 11 / Priority 2, done 2026-12-16; extended by ADR-0005 CC-1 to CC-6)
+- Done: workspace package `packages/control-center` (`@zgres/control-center`, `pnpm ui`) built strictly against the Section 6 REST API with zero backend schema changes and zero external runtime dependencies, later rebuilt in the utilitarian ADR-0005 style with the Memory Orb at `/app` and public landing page at `/`.
 - Done: typed `SmeApiClient`, concentric `computeRadarLayout` geometry engine, XSS-safe `renderMarkdown` with clickable `[node:UUID]` citation pills, and zero-CORS HTTP static + `/api/v1/*` proxy server (`startControlCenterServer`).
-- Done: interactive single-page Control Center (`packages/control-center/public/{index.html,styles.css,app.js}`) implementing all six views:
-  - Memory Radar visualizer (`GET /api/v1/memory/graph`).
-  - Escalation Triage Inbox and resolution modal (`GET /api/v1/escalations`, `POST /api/v1/escalations/:id/resolve`).
-  - Living Wiki navigation and markdown renderer (`GET /api/v1/wiki`, `GET /api/v1/wiki/:slug`).
-  - Morning Diff / Operations Feed (`GET /api/v1/compaction/latest`, `POST /api/v1/compaction/run`).
-  - Executive KPI deflection dashboard (`GET /api/v1/metrics/deflection`).
-  - Multi-Channel Simulator test console (`POST /api/v1/events/ingest`).
-- Done: verified with `pnpm typecheck`, `pnpm lint`, 96 unit tests (`packages/control-center/test/control-center.test.ts`), and 89 DB integration tests (`db/tests/sme.test.ts` on isolated `zettel_gres_sme_test`), including full end-to-end coverage of all six views through the Control Center proxy server.
+- Done: verified with `pnpm typecheck`, `pnpm lint`, 96 unit tests, and 89 DB integration tests, including full end-to-end coverage of all six views through the Control Center proxy server.
+
+## Future work: Low-Fidelity Context & Progressive Hydration (LFC-1 to LFC-5)
+Tracked from `docs/adr/0006-low-fidelity-context-layer.md` (Proposed 2026-12-16). Enables `zgres` to act as a low-fidelity, bounded-token front-end index and router in front of high-fidelity operational context graphs and large SOP repositories so agents only hydrate full notes or upstream workflow nodes when needed.
+
+### LFC-1. Summary-first recall and on-demand hydration (after M7)
+- Add `fidelity: "index" | "summary" | "full"` (default `"full"`) to `POST /v1/memories/recall` and `tool_memory_recall`: `index` skips chat synthesis and returns compact node stubs (`note_id`, `summary`/label fallback, `ring`, `effective_tier`, `external_ref_id`, `source_uri`, edges); `summary` packs summaries into `token_budget`.
+- Add `POST /v1/memories/hydrate` and `tool_memory_hydrate` (`note_ids[]`, `token_budget`) with RLS and Tier 0 masking.
+- Report `estimated_tokens` and `tokens_saved_vs_full` on recall/hydrate responses.
+- **Exit:** unit, DB, and MCP tests confirm `fidelity: "index"` makes 0 chat-model calls, enforces RLS and Tier 0 masking on hydrate, and respects `token_budget`.
+
+### LFC-2. Zero-token disambiguation and hydration hints (after LFC-1)
+- Allow `fidelity: "index"` to combine with M7 `interactive: true` route sessions (`qualifying_question`, `route_session_id`, `selected_branch_id`) so MCP clients disambiguate ambiguous hubs at 0 LLM tokens before hydrating payloads.
+- Add deterministic `hydration_hint` (`sufficient_at_index` | `hydrate_local_notes` | `hydrate_external_source`) derived from `ring`, `effective_tier`, `contradictions`, `max_hops`, `ambiguity`, and `external_ref_id`.
+- **Exit:** MCP test runs a 2-step disambiguation (`index` -> `awaiting_clarification` -> resume) using 0 chat tokens and asserts expected `hydration_hint` values across `core`, `contradicts`, and external-pointer fixtures.
+
+### LFC-3. External context-graph projection and sync adapter (after m7-v2-topology merge with main)
+- Build projection adapter + worker sync job ingesting high-fidelity external process graphs (MCP/JSON export) into compact `atomic_notes` + typed `memory_edges`, preserving `external_ref_id`, `source_uri`, and `content_hash` (ADR-0003 D1).
+- Idempotent re-sync: skip unchanged hashes; update changed nodes via append-only `superseded_by` revisions carrying forward active edges; enforce strict JSON schema validation on untrusted input (ADR-0005 D5).
+- **Exit:** fixture test projecting a 25-step process graph with exceptions yields compact summary cards + intact edges; unchanged re-sync is a no-op; mutating one step creates a single `superseded_by` revision with zero duplicate active nodes.
+
+### LFC-4. Targeted external hydration bridge and governance audit (after LFC-3)
+- Add `procedural_detail_required` trigger/flag alongside M7 escalation triggers (`contradictions`, `max_hops == 3`, `ambiguity`).
+- Default pointer handoff (`external_ref_ids`, `source_uris`, `conflict_note_ids`) plus optional MCP federation proxy enforcing Tier 0 `OutputGate` masking, host allow-list, egress consent (ADR-0004 D4–D5), and `lfc:external_hydration` audit log entries.
+- **Exit:** end-to-end test against a mock upstream high-fidelity MCP server verifies routine queries make 0 upstream calls, procedural/contradiction queries fetch only 1–2 targeted upstream nodes, and Tier 0 masking + audit chain entries are enforced.
+
+### LFC-5. Token-consumption benchmarks and compression telemetry (after LFC-4; feeds M8)
+- Add `bench/token-savings.ts` comparing baseline raw high-fidelity graph prompting against tiered `zgres` LFC (`index` -> optional disambiguation -> targeted `hydrate`/external fetch) across a mixed workload.
+- Report `p50`/`p95` input tokens per query, Tier 1 rule accuracy (F1), hydration rate, and `core`-ring compression ratio across sleep cycles; expose summary on `GET /v1/metrics/context-efficiency`.
+- **Exit:** `bench/token-savings.ts` runs reproducibly in CI (stub mode) and locally, with evidence in `docs/bench/LFC.md` targeting >= 60% input token reduction on mixed workloads and < 1% Tier 1 rule accuracy regression.
 
 ## Nice to have (not critical): KEYflower integrations
 Optional, never a required dependency. KEYflower (justin-harvey/KEYflower) is unaudited and not FIPS validated (its Gate 1 is open), so use it only behind a small signing/transport interface that can be swapped out. Not for note encryption at rest (breaks embeddings and search) or for auth/RLS, which stay in Postgres.

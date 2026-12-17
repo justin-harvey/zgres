@@ -162,6 +162,50 @@ curl -X POST http://127.0.0.1:8787/v1/governance/audit/<id>/resolve \
 
 The API answers 403 for a non-admin key, 404 for a row in another tenant or one that does not exist, and 409 if the row is already resolved.
 
+## Step 9: keep the ground-truth floor (M7)
+
+`axiom:human_ground_truth_floor` holds back automated *promotion and conflict resolution* wherever too little of the memory is human-verified. Every run checks each cluster's ratio of human-verified active notes against `human_ground_truth_floor` (0.15). A cluster is a Tier 2 tag with at least `ground_truth_min_cluster_size` (10) active notes; everything else is one residual cluster for the tenant.
+
+In a cluster below the floor (ADR-0001 D22):
+
+- notes are not promoted inward (exterior to connective, connective to core); a human-verified note still may, and a residual cluster under 10 notes does not hold promotion;
+- pending contradiction verdicts stay pending (`floor_paused` in the run's verdict stats). A verdict a human approved still applies.
+
+Pruning keeps running everywhere, so a paused cluster can still shed noise: noise quarantine, pruning of expired quarantine, cold archival, decay edge pruning, stale-core demotion and dedupe verdicts.
+
+**A new tenant starts below the floor.** It has no verified notes, so once it has 10 or more notes its clusters are paused for promotion and contradictions. Plan the first verification pass before promoting to supervised.
+
+See the clusters, paused first:
+
+```bash
+pnpm zg floor status <tenant>
+```
+
+Each paused cluster raises one escalation, `sleep:ground_truth_floor_breach`, targeting the tag (or, for the residual cluster, the tenant id). It is not raised again while it is open, or within `ground_truth_reescalate_days` (7). There are two ways out:
+
+1. **Verify notes** until the ratio is over the floor. The verify call re-evaluates the floor, so the pause lifts at once:
+
+   ```bash
+   pnpm zg note verify <tenant> <note_id> --reason "checked against the runbook" --actor <you> --yes
+   pnpm zg note verify <tenant> <note_id> --undo --reason "was wrong" --actor <you> --yes
+   ```
+
+2. **Approve the escalation** (`approve_mutation`, step 8). Promotion and contradiction verdicts then proceed in that cluster for `ground_truth_waiver_days` (7), and the next breach escalates again. `reject_mutation` or `acknowledge` keep the pause.
+
+## Step 10: watch tag hygiene (M7)
+
+Every run aliases synonym Tier 2 tags to the most-used one (tag-name cosine >= 0.88, needs the worker's embedder) and flags hub tags on more than 15% of active notes once the tenant has 50 (ADR-0001 D23). Review what it did:
+
+```bash
+pnpm zg tag list <tenant>
+```
+
+If an alias is wrong (two tags that only look alike), undo it. The tag is then never aliased again:
+
+```bash
+pnpm zg tag unalias <tenant> <tag_id> --reason "author is not auth" --actor <you> --yes
+```
+
 ## Reproducing this for a new deployment
 
 The same sequence, start to finish, for a new organization on a fresh database:

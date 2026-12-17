@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Control Center overview</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#111827;font-size:14px;line-height:1.45}
+a{color:#1d4ed8}a:hover{color:#1e3a8a}
+.btn{font:inherit;min-height:32px;padding:4px 12px;border:1px solid #9ca3af;border-radius:4px;background:#fff;color:#111827;cursor:pointer}
+.box{background:#fff;border:1px solid #d1d5db;border-radius:4px;padding:16px}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid #d1d5db;border-radius:4px;background:#fff}
+.t th,.t td{text-align:left;padding:7px 10px;border-bottom:1px solid #e5e7eb;vertical-align:top}
+.t thead th{background:#f3f4f6;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#374151}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+select{font:inherit;padding:6px 8px;border:1px solid #9ca3af;border-radius:4px;background:#fff;color:#111827}
+</style>
+</helmet>
+<div style="min-height: 1180px; background: #f9fafb">
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 10px 24px; background: #111827; color: #f9fafb">
+<div style="font-weight: 700">Zettel-Gres Control Center</div>
+<nav aria-label="Sections" style="display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px">
+<a href="#" aria-current="page" style="color: #fff; font-weight: 700; text-decoration: underline">Overview</a>
+<a href="#" style="color: #e5e7eb; text-decoration: none">Review queue (3)</a>
+<a href="#" style="color: #e5e7eb; text-decoration: none">Memory</a>
+<a href="#" style="color: #e5e7eb; text-decoration: none">Escalations</a>
+<a href="#" style="color: #e5e7eb; text-decoration: none">Sources</a>
+<a href="#" style="color: #e5e7eb; text-decoration: none">Models</a>
+<a href="#" style="color: #e5e7eb; text-decoration: none">Audit</a>
+<a href="#" style="color: #e5e7eb; text-decoration: none">Settings</a>
+</nav>
+<div style="margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 13px">
+<label for="sme" style="color: #d1d5db">Expert</label>
+<select id="sme"><option>Support handbook</option><option>Ops SOPs</option></select>
+<a href="Main.dc.html" style="color: #bfdbfe">Run setup</a>
+</div>
+</header>
+
+<div style="max-width: 1200px; margin: 0 auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px">
+<h1 style="margin: 0; font-size: 22px">Overview</h1>
+<span style="color: #4b5563; font-size: 13px">Sample data · last nightly run today 03:10, finished in 41 s</span>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+<div class="box"><div style="font-size: 12px; color: #4b5563; text-transform: uppercase; letter-spacing: .04em">Active notes</div><div style="font-size: 24px; font-weight: 700">60</div><div style="font-size: 13px; color: #4b5563">+9 this week</div></div>
+<div class="box"><div style="font-size: 12px; color: #4b5563; text-transform: uppercase; letter-spacing: .04em">Human-verified</div><div style="font-size: 24px; font-weight: 700">17%</div><div style="font-size: 13px; color: #166534">Floor met (15%)</div></div>
+<div class="box"><div style="font-size: 12px; color: #4b5563; text-transform: uppercase; letter-spacing: .04em">Answered without help</div><div style="font-size: 24px; font-weight: 700">[n]%</div><div style="font-size: 13px; color: #4b5563">Last 7 days</div></div>
+<div class="box"><div style="font-size: 12px; color: #4b5563; text-transform: uppercase; letter-spacing: .04em">Escalations this month</div><div style="font-size: 24px; font-weight: 700">14</div><div style="font-size: 13px; color: #4b5563">of 500 cap · shadow mode</div></div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+<section class="box" style="flex: 1 1 340px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+<h2 style="margin: 0; font-size: 16px">Memory rings</h2>
+<label for="cl" style="position: absolute; left: -9999px">Cluster</label>
+<select id="cl"><option>All clusters</option><option>refunds</option><option>shipping</option><option>billing</option></select>
+</div>
+<svg viewBox="0 0 280 280" width="100%" style="max-width: 300px; align-self: center" role="img" aria-label="Rings: 12 core, 13 connective, 35 exterior notes">
+<circle cx="140" cy="140" r="132" fill="#f3f4f6" stroke="#6b7280" stroke-width="1"></circle>
+<circle cx="140" cy="140" r="88" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="1"></circle>
+<circle cx="140" cy="140" r="44" fill="#1d4ed8"></circle>
+<text x="140" y="136" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="700">Core</text>
+<text x="140" y="153" text-anchor="middle" fill="#ffffff" font-size="13">12</text>
+<text x="140" y="74" text-anchor="middle" fill="#1e3a8a" font-size="13" font-weight="700">Connective 13</text>
+<text x="140" y="30" text-anchor="middle" fill="#111827" font-size="13" font-weight="700">Exterior 35</text>
+</svg>
+<table class="t" style="width: 100%">
+<thead><tr><th scope="col" style="width: 50%">Ring</th><th scope="col" style="width: 25%">Notes</th><th scope="col" style="width: 25%">Share</th></tr></thead>
+<tbody>
+<tr><th scope="row">Core</th><td>12</td><td>20% (cap 20%)</td></tr>
+<tr><th scope="row">Connective</th><td>13</td><td>22%</td></tr>
+<tr><th scope="row">Exterior</th><td>35</td><td>58%</td></tr>
+</tbody>
+</table>
+</section>
+
+<section style="flex: 2 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 16px">Needs attention</h2>
+<div style="overflow-x: auto">
+<table class="t" style="width: 100%; min-width: 560px">
+<thead><tr><th scope="col" style="width: 34%">Item</th><th scope="col" style="width: 46%">Why</th><th scope="col" style="width: 20%">Action</th></tr></thead>
+<tbody>
+<tr><td>Refund window</td><td>Two notes disagree: 14 days vs 30 days.</td><td><button class="btn">Resolve</button></td></tr>
+<tr><td>Tag "support"</td><td>On 22% of notes; too broad to route well.</td><td><button class="btn">Split</button></td></tr>
+<tr><td>Escalation shadow report</td><td>14 answers compared since Monday.</td><td><button class="btn">Review</button></td></tr>
+</tbody>
+</table>
+</div>
+<h2 style="margin: 8px 0 0; font-size: 16px">Last night's clean-up</h2>
+<div style="overflow-x: auto">
+<table class="t" style="width: 100%; min-width: 560px">
+<thead><tr><th scope="col" style="width: 34%">Change</th><th scope="col" style="width: 12%">Count</th><th scope="col" style="width: 54%">Example</th></tr></thead>
+<tbody>
+<tr><td>Duplicates merged</td><td>3</td><td>"Ships in 2 days" into "Orders ship within 2 business days"</td></tr>
+<tr><td>Promoted to core</td><td>2</td><td>Billing disputes over $500 go to the finance lead</td></tr>
+<tr><td>Demoted from core</td><td>1</td><td>Holiday hours 2025 (not cited in 45 days)</td></tr>
+<tr><td>Tags merged</td><td>1</td><td>"auth" now an alias of "authentication"</td></tr>
+<tr><td>Quarantined</td><td>4</td><td>Low-signal chat messages, deleted after 14 days</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+<section style="flex: 2 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 16px">Sources</h2>
+<div style="overflow-x: auto">
+<table class="t" style="width: 100%; min-width: 560px">
+<thead><tr><th scope="col" style="width: 30%">Source</th><th scope="col" style="width: 18%">Type</th><th scope="col" style="width: 22%">Last sync</th><th scope="col" style="width: 12%">Notes</th><th scope="col" style="width: 18%">Status</th></tr></thead>
+<tbody>
+<tr><td>handbook.pdf</td><td>Document</td><td>Dec 14</td><td>31</td><td>Up to date</td></tr>
+<tr><td>Founder interview</td><td>Interview</td><td>Dec 15</td><td>12</td><td>Up to date</td></tr>
+<tr><td>ClickUp · Billing, Ops, Support</td><td>Platform</td><td>12 min ago</td><td>17</td><td style="color: #166534">Live</td></tr>
+<tr><td>Slack</td><td>Platform</td><td>Not connected</td><td>0</td><td><button class="btn">Connect</button></td></tr>
+</tbody>
+</table>
+</div>
+</section>
+<section class="box" style="flex: 1 1 340px; display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 16px">Escalation model</h2>
+<div><strong>Qwen3-30B-A3B</strong> · local · family qwen</div>
+<div>Mode: <strong>Shadow</strong> (compared, not served)</div>
+<div>Triggers: contradictions, 3 hops, ambiguous routing</div>
+<div>Caps: 60 per hour, 500 per month</div>
+<div style="display: flex; gap: 8px; margin-top: 6px"><button class="btn">Go live</button><button class="btn">Settings</button></div>
+</section>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1180}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>
