@@ -1262,3 +1262,69 @@ a.btn {
 code.wrap {
   word-break: break-all;
 }
+
+/* Conflict cards (CC-4): two versions side by side */
+.conf-card {
+  border: 1px solid var(--rule);
+  padding: 10px 12px;
+  margin: 0 0 12px;
+}
+.conf-head {
+  margin-bottom: 6px;
+}
+.conf-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.conf-side {
+  border-left: 2px solid var(--rule);
+  padding-left: 10px;
+  min-width: 0;
+}
+.conf-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.conf-text {
+  white-space: pre-wrap;
+  margin: 6px 0;
+}
+.conf-meta {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 8px;
+  font-size: 12px;
+  margin: 0 0 4px;
+}
+.conf-meta dt {
+  color: var(--muted);
+}
+.conf-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.conf-actions {
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.conf-reason {
+  flex: 1 1 220px;
+  font-size: 12px;
+}
+.conf-editor {
+  margin-top: 8px;
+}
+.conf-editor textarea {
+  width: 100%;
+  display: block;
+  margin-top: 2px;
+}
+@media (max-width: 700px) {
+  .conf-pair {
+    grid-template-columns: 1fr;
+  }
+}

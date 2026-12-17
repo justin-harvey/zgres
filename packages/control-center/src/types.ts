@@ -667,6 +667,59 @@ export interface DecideProposalResponse {
   floor: GroundTruthLiveStatus;
 }
 
+export type ConflictAction = "keep_a" | "keep_b" | "reconcile" | "scope_both";
+
+export interface ConflictNoteCard {
+  id: string;
+  title: string;
+  summary: string;
+  content: string;
+  ring: "core" | "connective" | "exterior";
+  tier: number;
+  human_verified: boolean;
+  locked_rule: boolean;
+  tags: string[];
+  created_at: string;
+  source_kind: string;
+  source_name: string | null;
+  source_section: string | null;
+  author: string | null;
+}
+
+/** An open contradiction (CC-4): A is the older version, B the newer. */
+export interface ConflictCard {
+  conflict_id: string;
+  flagged_at: string;
+  flagged_by: string;
+  a: ConflictNoteCard;
+  b: ConflictNoteCard;
+}
+
+export interface ResolveConflictRequest {
+  action: ConflictAction;
+  /** reconcile: the reconciled text; scope_both: the scoped version of A. */
+  content_a?: string;
+  /** scope_both: the scoped version of B. */
+  content_b?: string;
+  title_a?: string;
+  title_b?: string;
+  /** Required when the action supersedes a locked rule. */
+  confirm_rule?: boolean;
+  reason?: string;
+}
+
+export interface ResolveConflictResponse {
+  resolution: {
+    conflict_id: string;
+    action: ConflictAction;
+    kept_note_ids: string[];
+    published_note_ids: string[];
+    superseded_note_ids: string[];
+    audit_id: number;
+  };
+  floor: GroundTruthLiveStatus;
+}
+
 export interface BulkDecideProposalsRequest {
   proposal_ids: string[];
   action: "approve" | "reject";

@@ -1,3 +1,4 @@
+export * from "./conflicts.ts";
 export * from "./escalation.ts";
 export * from "./governance.ts";
 export * from "./import-review.ts";
