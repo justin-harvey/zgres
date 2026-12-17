@@ -158,6 +158,8 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ZG_TEACHER_LOCAL_URL: ${ZG_TEACHER_LOCAL_URL:-}
       ZG_TEACHER_LOCAL_MODEL: ${ZG_TEACHER_LOCAL_MODEL:-}
+      # LFC-3: hosts the worker may fetch projection exports from (empty = off).
+      ZG_PROJECTION_ALLOWED_HOSTS: ${ZG_PROJECTION_ALLOWED_HOSTS:-}
     depends_on:
       zettel-migrate: { condition: service_completed_successfully }
       llm-embed: { condition: service_healthy }

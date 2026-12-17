@@ -8,7 +8,10 @@
  * ZG_WORKER_INTERVAL_MS (default 5000), ZG_SLEEP_INTERVAL_MIN (default 240,
  * 0 disables the sleep cycle), teachers per teachersFromEnv (ZG_TEACHER_API,
  * ZG_TEACHER_MODEL, ZG_TEACHER_EFFORT, ZG_TEACHER_LOCAL_URL,
- * ZG_TEACHER_LOCAL_MODEL). `--once` runs a single pass.
+ * ZG_TEACHER_LOCAL_MODEL). LFC-3: re-syncs due external graph projection
+ * sources whose fetch_url host is on ZG_PROJECTION_ALLOWED_HOSTS (comma list;
+ * empty disables scheduled fetches), checked every ZG_PROJECTION_CHECK_SEC
+ * (default 60). `--once` runs a single pass.
  */
 import { embedderFromEnv, teachersFromEnv } from "@zgres/llm";
 import {
@@ -22,6 +25,7 @@ import {
   expireRouteSessions,
   poolTx,
   retryDueIngestJobs,
+  runDueProjectionSyncs,
   runSleepPass,
 } from "@zgres/store";
 import pg from "pg";
@@ -49,6 +53,12 @@ const clickupAdapter =
       })
     : undefined;
 let lastClickupSyncAtMs = 0;
+const projectionAllowedHosts = (process.env.ZG_PROJECTION_ALLOWED_HOSTS ?? "")
+  .split(",")
+  .map((h) => h.trim().toLowerCase())
+  .filter(Boolean);
+const projectionCheckMs = Number(process.env.ZG_PROJECTION_CHECK_SEC ?? 60) * 1000;
+let lastProjectionCheckAtMs = 0;
 const idempotencyStore = new PostgresIdempotencyStore();
 const teachers = teachersFromEnv();
 console.log(
@@ -154,6 +164,21 @@ do {
       console.log(JSON.stringify({ job: "clickup_doc_sync", ...synced }));
     } catch (err) {
       console.error(JSON.stringify({ job: "clickup_doc_sync", error: (err as Error).message }));
+    }
+  }
+  if (
+    projectionAllowedHosts.length > 0 &&
+    Date.now() - lastProjectionCheckAtMs >= projectionCheckMs
+  ) {
+    lastProjectionCheckAtMs = Date.now();
+    try {
+      const p = await runDueProjectionSyncs(deps, {
+        allowedHosts: projectionAllowedHosts,
+        role: process.env.ZG_DB_ROLE || undefined,
+      });
+      if (p.synced || p.failed) console.log(JSON.stringify({ job: "projection_sync", ...p }));
+    } catch (err) {
+      console.error(JSON.stringify({ job: "projection_sync", error: (err as Error).message }));
     }
   }
   if (!once && !stopping) await new Promise((r) => setTimeout(r, interval));

@@ -7,6 +7,7 @@ export * from "./ingest.ts";
 export * from "./interview.ts";
 export * from "./members.ts";
 export * from "./platform-connections.ts";
+export * from "./projection.ts";
 export * from "./recall.ts";
 export * from "./scram.ts";
 export * from "./secrets.ts";
