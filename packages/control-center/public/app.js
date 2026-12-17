@@ -1142,7 +1142,7 @@ async function showReview(target = $("esc-table"), status = $("esc-status").valu
     $("esc-status").value = "pending";
     status = "pending";
     setReviewTab("escalations");
-  } else if (tabParam === "proposals" || tabParam === "escalations") {
+  } else if (REVIEW_TABS.includes(tabParam)) {
     setReviewTab(tabParam);
   }
   renderReviewer(main ? $("esc-reviewer") : $("wiz-reviewer"));
@@ -1159,6 +1159,7 @@ async function showReview(target = $("esc-table"), status = $("esc-status").valu
       }
       if (!isReadOnly()) {
         await loadReviewProposals($("prop-status")?.value || "pending");
+        await loadConflicts();
       }
     }
     if (item) highlightEscalation(target, item);
@@ -1167,15 +1168,17 @@ async function showReview(target = $("esc-table"), status = $("esc-status").valu
   }
 }
 
+const REVIEW_TABS = ["escalations", "proposals", "conflicts"];
+
 function setReviewTab(tab) {
+  if (!REVIEW_TABS.includes(tab)) tab = "escalations";
   state.reviewTab = tab;
-  const isProp = tab === "proposals";
-  $("tab-escalations")?.classList.toggle("on", !isProp);
-  $("tab-proposals")?.classList.toggle("on", isProp);
-  $("tab-escalations")?.setAttribute("aria-selected", String(!isProp));
-  $("tab-proposals")?.setAttribute("aria-selected", String(isProp));
-  $("panel-escalations")?.classList.toggle("hidden", isProp);
-  $("panel-proposals")?.classList.toggle("hidden", !isProp);
+  for (const t of REVIEW_TABS) {
+    const on = t === tab;
+    $(`tab-${t}`)?.classList.toggle("on", on);
+    $(`tab-${t}`)?.setAttribute("aria-selected", String(on));
+    $(`panel-${t}`)?.classList.toggle("hidden", !on);
+  }
 }
 
 function renderFloorMeter(el, floor) {
@@ -1352,6 +1355,148 @@ async function bulkDecideSelected(action) {
     const selAll = $("prop-select-all");
     if (selAll) selAll.checked = false;
     await loadReviewProposals($("prop-status")?.value || "pending");
+  } catch (err) {
+    toast(err.message, "err");
+  }
+}
+
+/* ---- Conflict cards (CC-4, ADR-0005): both versions side by side ---- */
+
+async function loadConflicts() {
+  const el = $("conf-list");
+  if (!el) return;
+  try {
+    const data = await api("GET", "/api/v1/review/conflicts");
+    state.conflicts = data.conflicts || [];
+  } catch {
+    // Older servers (before migration 0029) have no conflicts route.
+    state.conflicts = [];
+  }
+  const badge = $("tab-conf-count");
+  if (badge) {
+    badge.textContent = String(state.conflicts.length);
+    badge.classList.toggle("hidden", state.conflicts.length === 0);
+  }
+  renderConflicts();
+}
+
+function conflictSide(label, n) {
+  const src = [n.source_kind, n.source_name, n.source_section].filter(Boolean).join(" · ");
+  const badges = [
+    n.locked_rule ? '<span class="pill warn">locked rule</span>' : "",
+    n.tier === 0 ? '<span class="pill sys">Tier 0</span>' : "",
+    n.human_verified ? '<span class="pill ok">verified</span>' : "",
+    `<span class="pill">${esc(n.ring)}</span>`,
+  ].join(" ");
+  return `<div class="conf-side">
+    <div class="conf-label">${esc(label)}</div>
+    <div><strong>${esc(n.title)}</strong> ${badges}</div>
+    <p class="conf-text">${esc(n.content)}</p>
+    <dl class="conf-meta">
+      <dt>Source</dt><dd>${esc(src || "unknown")}</dd>
+      <dt>Date</dt><dd title="${esc(fmtDate(n.created_at))}">${esc(ago(n.created_at))}</dd>
+      <dt>Author</dt><dd>${esc(n.author || "unknown")}</dd>
+      ${n.tags?.length ? `<dt>Tags</dt><dd>${esc(n.tags.join(", "))}</dd>` : ""}
+    </dl>
+    <div class="muted small">${citeBtn(n.id, "view note")}</div>
+  </div>`;
+}
+
+function renderConflicts() {
+  const el = $("conf-list");
+  if (!el) return;
+  const list = state.conflicts || [];
+  if (!list.length) {
+    el.innerHTML =
+      '<p class="muted">No open conflicts. When two active notes disagree, they show up here.</p>';
+    return;
+  }
+  el.innerHTML = list
+    .map(
+      (c) => `<article class="conf-card" data-conf="${esc(c.conflict_id)}">
+      <div class="conf-head muted small">Flagged ${esc(ago(c.flagged_at))} by ${esc(c.flagged_by)}</div>
+      <div class="conf-pair">${conflictSide("A · older", c.a)}${conflictSide("B · newer", c.b)}</div>
+      <div class="toolbar conf-actions">
+        <button class="btn sm" type="button" data-conf-act="keep_a"${ro()}>Keep A</button>
+        <button class="btn sm" type="button" data-conf-act="keep_b"${ro()}>Keep B</button>
+        <button class="btn sm" type="button" data-conf-act="open" data-conf-mode="reconcile"${ro()}>Write reconciled version</button>
+        <button class="btn sm" type="button" data-conf-act="open" data-conf-mode="scope_both"${ro()}>Both true, in different cases</button>
+        <input class="conf-reason" type="text" maxlength="1000" placeholder="Why (kept in the audit trail)" aria-label="Reason" />
+      </div>
+      <div class="conf-editor hidden"></div>
+    </article>`,
+    )
+    .join("");
+}
+
+function openConflictEditor(card, mode) {
+  const c = (state.conflicts || []).find((x) => x.conflict_id === card?.dataset.conf);
+  const ed = card?.querySelector(".conf-editor");
+  if (!c || !ed) return;
+  ed.classList.remove("hidden");
+  ed.innerHTML =
+    mode === "reconcile"
+      ? `<label class="small">Reconciled version (replaces both)
+           <textarea class="conf-a" rows="3">${esc(c.b.content)}</textarea></label>
+         <div class="toolbar"><button class="btn pri sm" type="button" data-conf-act="reconcile"${ro()}>Save reconciled version</button></div>`
+      : `<p class="muted small">Say which case each version covers, for example "EMEA: 45 days" and "US: 30 days".</p>
+         <div class="conf-pair">
+           <label class="small">Version A, scoped<textarea class="conf-a" rows="3">${esc(c.a.content)}</textarea></label>
+           <label class="small">Version B, scoped<textarea class="conf-b" rows="3">${esc(c.b.content)}</textarea></label>
+         </div>
+         <div class="toolbar"><button class="btn pri sm" type="button" data-conf-act="scope_both"${ro()}>Save both scoped versions</button></div>`;
+  ed.querySelector("textarea")?.focus();
+}
+
+async function resolveConflictCard(card, action) {
+  if (!writable() || !card) return;
+  const c = (state.conflicts || []).find((x) => x.conflict_id === card.dataset.conf);
+  if (!c) return;
+  const superseded = action === "keep_a" ? [c.b] : action === "keep_b" ? [c.a] : [c.a, c.b];
+  if (superseded.some((n) => n.tier === 0)) {
+    toast("A Tier 0 note cannot be superseded here. Amend the axiom instead.", "err");
+    return;
+  }
+  const body = { action };
+  const reason = card.querySelector(".conf-reason")?.value.trim();
+  if (reason) body.reason = reason;
+  if (action === "reconcile" || action === "scope_both") {
+    body.content_a = card.querySelector(".conf-a")?.value.trim();
+    if (!body.content_a) return toast("Write the text first.", "err");
+  }
+  if (action === "scope_both") {
+    body.content_b = card.querySelector(".conf-b")?.value.trim();
+    if (!body.content_b) return toast("Write both scoped versions first.", "err");
+    if (body.content_a === body.content_b)
+      return toast("The two scoped versions are the same.", "err");
+  }
+  const locked = superseded.filter((n) => n.locked_rule || n.tier === 1);
+  if (locked.length) {
+    const ok = confirm(
+      `This supersedes a locked rule ("${locked.map((n) => n.title).join('", "')}"). Owners and admins only. Continue?`,
+    );
+    if (!ok) return;
+    body.confirm_rule = true;
+  }
+  try {
+    const res = await api(
+      "POST",
+      `/api/v1/review/conflicts/${encodeURIComponent(c.conflict_id)}/resolve`,
+      body,
+    );
+    state.floor = res.floor;
+    renderFloorMeter($("review-floor-box"), state.floor);
+    state.graph = null;
+    const r = res.resolution;
+    toast(
+      action === "scope_both"
+        ? "Saved two scoped, verified notes; both originals superseded"
+        : action === "reconcile"
+          ? "Saved the reconciled, verified note; both versions superseded"
+          : `Kept ${action === "keep_a" ? "A" : "B"} as verified; the other is superseded`,
+      "ok",
+    );
+    if (r) await loadConflicts();
   } catch (err) {
     toast(err.message, "err");
   }
@@ -2846,10 +2991,20 @@ document.addEventListener("click", async (ev) => {
     if (rtab.dataset.reviewTab === "proposals" && !isReadOnly()) {
       loadReviewProposals($("prop-status")?.value || "pending");
     }
+    if (rtab.dataset.reviewTab === "conflicts" && !isReadOnly()) loadConflicts();
   }
   const gotoStep = ev.target.closest?.("[data-goto-step]");
   if (gotoStep) {
     state.wizStep = Number(gotoStep.dataset.gotoStep) || 4;
+  }
+  const confBtn = ev.target.closest?.("[data-conf-act]");
+  if (confBtn) {
+    const card = confBtn.closest(".conf-card");
+    if (confBtn.dataset.confAct === "open") {
+      openConflictEditor(card, confBtn.dataset.confMode);
+    } else {
+      resolveConflictCard(card, confBtn.dataset.confAct);
+    }
   }
   const propBtn = ev.target.closest?.("[data-prop-act]");
   if (propBtn) {

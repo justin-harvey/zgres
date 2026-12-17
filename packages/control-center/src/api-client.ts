@@ -12,6 +12,7 @@ import type {
   CompactionRunRecord,
   CompactionRunRequest,
   CompactionRunResponse,
+  ConflictCard,
   ConnectPlatformRequest,
   CreatedTenantResponse,
   CreateTenantRequest,
@@ -42,6 +43,8 @@ import type {
   ProposalStatus,
   ReplyInterviewRequest,
   ReplyInterviewResponse,
+  ResolveConflictRequest,
+  ResolveConflictResponse,
   ResolveEscalationRequest,
   ResolveEscalationResponse,
   ReviewProposalsListResponse,
@@ -380,6 +383,22 @@ export class SmeApiClient {
     return this.request(
       "POST",
       `/api/v1/review/proposals/${encodeURIComponent(proposalId)}/decide`,
+      body,
+    );
+  }
+
+  async listConflicts(limit?: number): Promise<{ conflicts: ConflictCard[] }> {
+    const qs = limit !== undefined ? `?limit=${encodeURIComponent(String(limit))}` : "";
+    return this.request("GET", `/api/v1/review/conflicts${qs}`);
+  }
+
+  async resolveConflict(
+    conflictId: string,
+    body: ResolveConflictRequest,
+  ): Promise<ResolveConflictResponse> {
+    return this.request(
+      "POST",
+      `/api/v1/review/conflicts/${encodeURIComponent(conflictId)}/resolve`,
       body,
     );
   }

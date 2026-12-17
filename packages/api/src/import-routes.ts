@@ -9,6 +9,8 @@
  *   POST   /api/v1/review/proposals/:id/decide
  *   POST   /api/v1/review/proposals/bulk
  *   GET    /api/v1/review/floor
+ *   GET    /api/v1/review/conflicts
+ *   POST   /api/v1/review/conflicts/:id/resolve
  */
 import { DocumentParseError, MAX_IMPORT_FILE_BYTES } from "@zgres/core";
 import {
@@ -19,13 +21,16 @@ import {
 } from "@zgres/llm";
 import {
   bulkDecideProposals,
+  CONFLICT_ACTIONS,
   decideProposal,
   getGroundTruthLiveStatus,
   getTenantSleepPolicy,
   IMPORT_SOURCE_KINDS,
+  listConflicts,
   listImportJobs,
   listProposedNotes,
   PROPOSAL_STATUSES,
+  resolveConflict,
   resolveTenantSecret,
   runDocumentImport,
   UUID_RE,
@@ -114,6 +119,36 @@ const BulkDecideBody = z.strictObject({
   review_note: z.string().trim().max(1000).optional(),
 });
 
+const ConflictText = z
+  .string()
+  .trim()
+  .min(1)
+  .max(8_000)
+  .refine((s) => !s.includes("\u0000"), "content must not contain NUL");
+
+const ResolveConflictBody = z
+  .strictObject({
+    action: z.enum(CONFLICT_ACTIONS),
+    content_a: ConflictText.optional(),
+    content_b: ConflictText.optional(),
+    title_a: z.string().trim().min(1).max(200).optional(),
+    title_b: z.string().trim().min(1).max(200).optional(),
+    confirm_rule: z.boolean().default(false),
+    reason: z.string().trim().max(1000).optional(),
+  })
+  .refine(
+    (b) => (b.action !== "reconcile" && b.action !== "scope_both") || Boolean(b.content_a),
+    "content_a is required for reconcile and scope_both",
+  )
+  .refine(
+    (b) => b.action !== "scope_both" || Boolean(b.content_b),
+    "content_b is required for scope_both",
+  );
+
+const ListConflictsQuery = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
 export async function resolveExtractorForTenant(
   deps: ServerDeps,
   ctx: { tenant: string; actor: string; role?: string },
@@ -165,6 +200,9 @@ function sendSqlError(reply: FastifyReply, err: unknown) {
   }
   if (pgErr?.code === "22023") {
     return reply.code(400).send({ error: "invalid_request", message: pgErr.message });
+  }
+  if (pgErr?.code === "42501" && pgErr.message?.startsWith("ERR-RULE-CONFIRM")) {
+    return reply.code(409).send({ error: "rule_confirmation_required", message: pgErr.message });
   }
   if (pgErr?.code === "ZG000") {
     return reply.code(403).send({ error: "governance_denied", message: pgErr.message });
@@ -395,4 +433,77 @@ export function registerImportRoutes(app: FastifyInstance, deps: ServerDeps): vo
     );
     return reply.send({ floor });
   });
+  // GET /api/v1/review/conflicts: open contradictions as side-by-side cards (CC-4)
+  app.get("/api/v1/review/conflicts", async (req, reply) => {
+    const resolved = await resolveCaller(deps, req);
+    if (!resolved.ok) {
+      return reply.code(resolved.status).send({
+        error: resolved.error,
+        ...(resolved.message ? { message: resolved.message } : {}),
+      });
+    }
+    const parsed = ListConflictsQuery.safeParse(req.query);
+    if (!parsed.success) return reply.code(400).send(invalid(parsed.error));
+    const { caller } = resolved;
+    const conflicts = await deps.tx(
+      { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole },
+      (db) => listConflicts(db, parsed.data.limit),
+    );
+    return reply.send({ conflicts });
+  });
+
+  // POST /api/v1/review/conflicts/:id/resolve: keep A, keep B, reconcile, or scope both
+  app.post<{ Params: { id: string } }>(
+    "/api/v1/review/conflicts/:id/resolve",
+    async (req, reply) => {
+      const resolved = await resolveCaller(deps, req);
+      if (!resolved.ok) {
+        return reply.code(resolved.status).send({
+          error: resolved.error,
+          ...(resolved.message ? { message: resolved.message } : {}),
+        });
+      }
+      const { caller } = resolved;
+      if (!hasWorkspaceAdminRole(caller)) {
+        return reply.code(403).send({
+          error: "forbidden",
+          message: "Only workspace owners and admins can resolve conflicts.",
+        });
+      }
+      if (!UUID_RE.test(req.params.id)) {
+        return reply.code(400).send({ error: "invalid_request", message: "invalid conflict id" });
+      }
+      const parsed = ResolveConflictBody.safeParse(req.body);
+      if (!parsed.success) return reply.code(400).send(invalid(parsed.error));
+      // Superseding a locked rule is the same explicit owner/admin step as
+      // locking one (ADR-0003 D7); an API key needs the admin scope for it.
+      if (parsed.data.confirm_rule && !hasWorkspaceAdminRole(caller, true)) {
+        return reply.code(403).send({
+          error: "forbidden",
+          message: "Superseding a locked rule needs an owner, admin, or admin-scoped key.",
+        });
+      }
+
+      const ctx = { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole };
+      try {
+        const resolution = await resolveConflict({ tx: deps.tx, embedder: deps.embedder }, ctx, {
+          conflictId: req.params.id,
+          action: parsed.data.action,
+          contentA: parsed.data.content_a,
+          contentB: parsed.data.content_b,
+          titleA: parsed.data.title_a,
+          titleB: parsed.data.title_b,
+          confirmRule: parsed.data.confirm_rule,
+          reason: parsed.data.reason,
+        });
+        const floor = await deps.tx(ctx, (db) => getGroundTruthLiveStatus(db));
+        return reply.send({ resolution, floor });
+      } catch (err) {
+        const handled = sendSqlError(reply, err);
+        if (handled) return handled;
+        req.log.error({ err }, "conflict resolution failed");
+        return reply.code(503).send({ error: "review_unavailable" });
+      }
+    },
+  );
 }

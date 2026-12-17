@@ -192,6 +192,9 @@
             <button class="btn" type="button" role="tab" id="tab-proposals" data-review-tab="proposals" aria-selected="false">
               Proposals <span id="tab-prop-count" class="count hidden"></span>
             </button>
+            <button class="btn" type="button" role="tab" id="tab-conflicts" data-review-tab="conflicts" aria-selected="false">
+              Conflicts <span id="tab-conf-count" class="count hidden"></span>
+            </button>
           </div>
 
           <!-- Escalations panel -->
@@ -228,6 +231,12 @@
               <a class="btn sm ghost" href="#interview">Start interview</a>
             </div>
             <table class="t cards" id="prop-table"></table>
+          </div>
+
+          <!-- Conflict cards (CC-4): two versions side by side, a human picks -->
+          <div id="panel-conflicts" class="hidden">
+            <p class="muted small">Memory holds two active notes that disagree. Nothing is picked for you. Keep one, write a reconciled version, or split them when both are true in different cases. The other version is superseded, never deleted, and the choice is audited. Resolving does not lock a rule; do that from Proposals.</p>
+            <div id="conf-list"></div>
           </div>
         </section>
 
