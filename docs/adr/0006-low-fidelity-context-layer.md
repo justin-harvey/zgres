@@ -1,6 +1,6 @@
 # ADR-0006: Low-Fidelity Context Layer & Progressive Hydration (Token-Reduction Front-End)
 
-- Status: Accepted (2026-12-17). LFC-1 and LFC-2 merged to `main`; LFC-3 built on `lfc-3-projection` (see the implementation decisions at the end).
+- Status: Accepted (2026-12-17). LFC-1 and LFC-2 merged to `main`; LFC-3 merged to `main` too (see the implementation decisions at the end).
 - Date: 2026-12-16
 - Related: ADR-0001 D15 (recall & context builder), D21 (ring migration), D24 (interactive route sessions); ADR-0003 D1 (`external_ref_id`, `content_hash`, append-only `superseded_by`); ADR-0004 (two-tier escalation cascade); ADR-0005 D5 (untrusted input validation); BACKLOG `LFC-1` to `LFC-5`
 
@@ -83,7 +83,7 @@ Low-fidelity atomic notes are suited for routing, policy checks, disambiguation,
 1. **`atomic_notes.summary` population:** Remains caller-supplied (optional `summary` on ingest/projection, `NULL` when omitted so ingest adds zero latency) with deterministic fallback to first sentence / 80-char label in `fidelity: "index"` and `fidelity: "summary"`.
 2. **`LFC-4` external hydration scope:** Build both pointer handoff (default) and the optional governed MCP federation proxy (Tier 0 `OutputGate` masking, host allow-list, egress consent, and `lfc:external_hydration` audit rows) in `LFC-4`.
 
-## LFC-3 implementation decisions (2026-12-17, branch `lfc-3-projection`)
+## LFC-3 implementation decisions (2026-12-17, merged to `main`)
 
 Built: migration `0030_lfc3_external_projection.sql`, `packages/core/src/projection.ts` (pure validator + projector), `packages/store/src/projection.ts` (sync engine + scheduled fetch), `packages/api/src/projection-routes.ts`, worker job, exit test `db/tests/lfc3_projection.test.ts`.
 

@@ -1,6 +1,6 @@
 # Handoff: LFC-3 external context-graph projection (2026-12-17)
 
-Branch `lfc-3-projection` (from `main` @ `9b003a7`). Pushed but not merged; it is waiting for Justin's review.
+Branch `lfc-3-projection` (from `main` @ `9b003a7`). Merged to `main` 2026-12-17 (`bea51d2`, Justin OK'd).
 
 ## What landed
 - **Migration `0030_lfc3_external_projection.sql`:** a new `external_graph_sources` table (tenant RLS, one row per `(tenant, system, graph_id)`, holding the last graph hash, status, result and an optional `fetch_url`). `atomic_notes.artifact_type` now also allows `'process_card'`. Adds `zg_projection_due_sources(limit)`, which lets the worker find due sources.
