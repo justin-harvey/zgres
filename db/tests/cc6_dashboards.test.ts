@@ -66,7 +66,7 @@ test(
         assert.equal(empty.since_hours, 24);
         assert.equal(empty.totals.runs, 0);
         assert.deepEqual(empty.ring_changes, []);
-        assert.ok(typeof empty.floor.floor === "number");
+        assert.ok(typeof empty.floor?.floor === "number");
 
         // Seed what a night of sleep cycles leaves behind, as the worker would.
         const T = acme.tenant_id;

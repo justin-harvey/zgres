@@ -71,7 +71,8 @@ export interface MorningDiff {
   verdicts_by_status: Record<string, number>;
   alerts: { event_type: string; severity: string; payload: unknown; created_at: string }[];
   review_opened: number;
-  floor: GroundTruthLiveStatus;
+  /** null on databases before migration 0026 (no zg_ground_truth_live_status). */
+  floor: GroundTruthLiveStatus | null;
 }
 
 const TOTAL_KEYS: Record<string, [string | null, string]> = {
@@ -214,7 +215,12 @@ export async function getMorningDiff(db: Db, sinceHours = 24): Promise<MorningDi
     [since],
   );
 
-  const floor = await getGroundTruthLiveStatus(db);
+  // Older deployments (before 0026) lack the live floor function; checking
+  // first keeps the transaction usable instead of aborting it.
+  const hasFloor = await db.query<{ ok: boolean }>(
+    "SELECT to_regprocedure('zg_ground_truth_live_status()') IS NOT NULL AS ok",
+  );
+  const floor = hasFloor.rows[0]?.ok ? await getGroundTruthLiveStatus(db) : null;
 
   return {
     since_hours: hours,

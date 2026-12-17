@@ -315,7 +315,8 @@ export interface MorningDiffResponse {
   verdicts_by_status: Record<string, number>;
   alerts: { event_type: string; severity: string; payload: unknown; created_at: string }[];
   review_opened: number;
-  floor: GroundTruthLiveStatus;
+  /** null before migration 0026. */
+  floor: GroundTruthLiveStatus | null;
 }
 
 // CC-6 audit history (GET /v1/governance/audit)
