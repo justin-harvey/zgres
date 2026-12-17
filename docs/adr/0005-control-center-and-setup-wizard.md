@@ -90,7 +90,7 @@ A React + TypeScript + Vite app at `apps/control-center` in the pnpm workspace, 
 ### CC-6. Control Center dashboards (the doc 06 views)
 - Memory Radar, Escalation Triage Inbox (needs SME-2), Morning Diff (sleep runs, ring migrations, tag hygiene, floor, verdicts), KPI deflection dashboard, Multi-Channel Simulator, audit history.
 - **Exit:** all views run against the REST API with no backend schema changes (doc 06 SME-6 exit).
-- **Done (2026-12-17, branch `cc-6-dashboards`):**
+- **Done (2026-12-17, merged to `main`):**
   - **Memory Radar, Escalation Triage Inbox, Multi-Channel Simulator** were already built in SME-6 / UX work (Memory view with ring and tag filters, Review queue, Channels).
   - **Morning Diff** = new read-only `GET /api/v1/dashboards/morning-diff?since_hours=1..720` (default 24) over tables the API role already reads under RLS: sleep runs in the window (newest first, 50 max), totals summed from `sleep_runs.stats` (ring moves, promotions held by the floor, tags merged, hub tags, quarantined, pruned, links faded/cut, verdicts applied) counting **completed, non-dry runs only** (dry runs show "Would have: ..."), current ring counts, notes that changed ring in the window (`ring_changed_at > created_at`, so notes born in the window are not "moves"), tags aliased and hub-flagged, teacher verdicts and counts by status, warn/error `system_event_log` alerts, escalations opened, and the live ground-truth floor. Control Center view `#morning` with 24 h / 3 d / 7 d / 30 d windows.
   - **KPI:** `GET /api/v1/metrics/deflection` gained additive `by_platform` and `daily` (UTC) breakdowns over the same window; the Answer rate view shows both with per-row rate bars. Older servers without them show a plain note.

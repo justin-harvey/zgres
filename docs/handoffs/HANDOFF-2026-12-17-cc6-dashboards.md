@@ -1,6 +1,6 @@
 # Handoff: CC-6 Control Center dashboards (2026-12-17)
 
-Branch `cc-6-dashboards` (from `main` @ `21f8611`). Not merged.
+Branch `cc-6-dashboards` (from `main` @ `21f8611`), merged to `main` 2026-12-17.
 
 ## What landed
 - **Morning Diff:** `GET /api/v1/dashboards/morning-diff?since_hours=24` (1 to 720). Store function `getMorningDiff` in `packages/store/src/dashboards.ts`, route in `packages/api/src/dashboard-routes.ts`, view `#morning` in `packages/control-center/public`. It shows sleep runs, ring moves, floor holds, tag hygiene, quarantine and prune counts, link decay, teacher verdicts, alerts, new escalations and the live ground-truth floor.
