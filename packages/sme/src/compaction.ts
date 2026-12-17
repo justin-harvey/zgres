@@ -10,6 +10,14 @@ import { ringToSmeTier, type SmePlatform, type SmeRingTier } from "./contracts.t
 
 export const DEFAULT_DEDUPE_DISTANCE = 0.33;
 export const DEFAULT_DRIFT_DISTANCE = 0.45;
+/**
+ * Gate for comparing a perimeter note with an established (core/connective)
+ * note: folding it in, or flagging a conflict. Tighter than the perimeter
+ * clustering gate because it acts on settled memory. Calibrated on Qwen3-
+ * Embedding-0.6B (UX-27): restatements sit at <= 0.14, the nearest different
+ * note of the same company at >= 0.25.
+ */
+export const DEFAULT_ESTABLISHED_DISTANCE = 0.2;
 export const DEFAULT_LOOKBACK_HOURS = 24;
 export const DEFAULT_PREVALENCE_THRESHOLD = 3;
 export const DEFAULT_DECAY_DAYS = 30;
@@ -120,6 +128,46 @@ export function detectDeterministicContradiction(a: string, b: string): boolean 
   return NEGATION_RE.test(a) !== NEGATION_RE.test(b);
 }
 
+const NUMBER_RE = /\d+(?:[.,]\d+)?/g;
+
+/**
+ * True when both notes state numbers and the new note states one the
+ * established note does not ("30 day trial" against "14 day trial"). Used only
+ * for near-identical pairs, where a different number means a changed fact, not
+ * a different topic.
+ */
+export function detectNumericConflict(note: string, established: string): boolean {
+  const a = note.match(NUMBER_RE) ?? [];
+  const b = new Set(established.match(NUMBER_RE) ?? []);
+  return a.length > 0 && b.size > 0 && a.some((n) => !b.has(n));
+}
+
+/**
+ * Pairs each perimeter note with the nearest established (core/connective)
+ * note within `maxDistance`, the candidates for folding a redundant new note
+ * into the note it repeats. Clustering alone never sees these pairs: it runs
+ * over perimeter notes only, so a new note restating an established one was
+ * never merged.
+ */
+export function pairWithNearestEstablished<T extends { id: string; embedding: number[] }>(
+  perimeter: readonly T[],
+  established: readonly T[],
+  maxDistance = DEFAULT_DEDUPE_DISTANCE,
+): { note: T; target: T; distance: number }[] {
+  const out: { note: T; target: T; distance: number }[] = [];
+  for (const note of perimeter) {
+    let best: { target: T; distance: number } | null = null;
+    for (const target of established) {
+      if (target.id === note.id) continue;
+      const distance = cosineDistance(note.embedding, target.embedding);
+      if (distance <= maxDistance && (!best || distance < best.distance))
+        best = { target, distance };
+    }
+    if (best) out.push({ note, ...best });
+  }
+  return out;
+}
+
 export interface SopSourceNote {
   id: string;
   title: string;
@@ -220,6 +268,8 @@ export interface SmeCompactionOptions {
   lookbackHours?: number;
   dedupeDistance?: number;
   driftDistance?: number;
+  /** Perimeter-vs-established gate; see DEFAULT_ESTABLISHED_DISTANCE. */
+  establishedDistance?: number;
   prevalenceThreshold?: number;
   decayDays?: number;
   /** When true and `clickupAdapter` is provided, posts inline proposed-change comments on drifted ClickUp Docs. */
@@ -297,6 +347,7 @@ export async function runSmeCompaction(
 ): Promise<CompactionRunRecord> {
   const lookbackHours = opts.lookbackHours ?? DEFAULT_LOOKBACK_HOURS;
   const dedupeDistance = opts.dedupeDistance ?? DEFAULT_DEDUPE_DISTANCE;
+  const establishedDistance = opts.establishedDistance ?? DEFAULT_ESTABLISHED_DISTANCE;
   const driftDistance = opts.driftDistance ?? DEFAULT_DRIFT_DISTANCE;
   const prevalenceThreshold = opts.prevalenceThreshold ?? DEFAULT_PREVALENCE_THRESHOLD;
   const decayDays = opts.decayDays ?? DEFAULT_DECAY_DAYS;
@@ -549,10 +600,81 @@ export async function runSmeCompaction(
   for (const perim of activePerimeter) {
     for (const auth of authoritativeNotes) {
       const dist = cosineDistance(perim.embedding, auth.embedding);
-      if (dist <= dedupeDistance && detectDeterministicContradiction(perim.content, auth.content)) {
+      if (
+        dist <= establishedDistance &&
+        (detectDeterministicContradiction(perim.content, auth.content) ||
+          detectNumericConflict(perim.content, auth.content))
+      ) {
         addContradiction(perim.id, auth.id);
       }
     }
+  }
+
+  // Fold perimeter notes that repeat an established note into it. The
+  // established note is never edited (its ring, content and tier stay as they
+  // are); the perimeter note is superseded with a duplicate_of edge. A note in
+  // any contradiction is left alone so the conflict stays visible for review.
+  const absorbPlans = new Map<string, { survivor: ClusterableNote; losers: ClusterableNote[] }>();
+  {
+    const inConflict = new Set(contradictionPairs.flatMap((p) => [p.sourceId, p.targetId]));
+    const pairs = pairWithNearestEstablished(
+      activePerimeter.filter((n) => !inConflict.has(n.id)),
+      authoritativeNotes,
+      establishedDistance,
+    );
+    let verdicts: boolean[] = pairs.map(
+      (p) => !detectDeterministicContradiction(p.note.content, p.target.content),
+    );
+    if (deps.teacher && pairs.length > 0) {
+      const toTeacherNote = (n: ClusterableNote) => ({
+        id: n.id,
+        text: n.content,
+        created_at: n.created_at.toISOString(),
+        confidence: 0.7,
+        human_verified: n.human_verified,
+        ring: n.ring,
+        tags: n.tags,
+      });
+      const candidates: SleepCandidate[] = pairs.map((p, idx) => ({
+        candidate_id: idx + 1,
+        job: "dedupe",
+        source: "knn",
+        similarity: Math.max(0, 1 - p.distance),
+        note_a: toTeacherNote(p.target),
+        note_b: toTeacherNote(p.note),
+      }));
+      const [dedupeVerdicts, contradictionVerdicts] = await Promise.all([
+        deps.teacher.judge("dedupe", candidates),
+        deps.teacher.judge(
+          "contradictions",
+          candidates.map((c) => ({ ...c, job: "contradictions" })),
+        ),
+      ]);
+      const dedupeByCand = new Map(dedupeVerdicts.map((v) => [v.candidate_id, v]));
+      const contraByCand = new Map(contradictionVerdicts.map((v) => [v.candidate_id, v]));
+      verdicts = pairs.map((p, i) => {
+        const dv = dedupeByCand.get(i + 1);
+        const cv = contraByCand.get(i + 1);
+        if (cv && "relation" in cv && cv.relation === "contradiction") {
+          addContradiction(p.note.id, p.target.id);
+          return false;
+        }
+        return dv && "is_duplicate" in dv ? dv.is_duplicate : (verdicts[i] ?? false);
+      });
+    }
+    pairs.forEach((p, i) => {
+      if (!verdicts[i]) return;
+      const plan = absorbPlans.get(p.target.id) ?? { survivor: p.target, losers: [] };
+      plan.losers.push(p.note);
+      // A cluster survivor folded away takes its own losers along.
+      const own = mergePlans.findIndex((m) => m.survivor.id === p.note.id);
+      if (own >= 0) {
+        plan.losers.push(...(mergePlans[own]?.losers ?? []));
+        mergePlans.splice(own, 1);
+      }
+      absorbPlans.set(p.target.id, plan);
+    });
+    for (const plan of absorbPlans.values()) for (const l of plan.losers) mergedLoserIds.add(l.id);
   }
 
   // 2b. Overnight SOP Drift Detection (doc 06 §9.4): cross-compare ticket rulings
@@ -697,6 +819,49 @@ export async function runSmeCompaction(
         );
         mergedNoteIds.push(loser.id);
       }
+    }
+
+    // 3a'. Fold redundant perimeter notes into the established note they repeat.
+    // The established note is not updated; tags carry over only onto a plain
+    // Tier 2 connective note (never onto core, locked or Tier 0/1 notes).
+    for (const plan of absorbPlans.values()) {
+      const s = plan.survivor;
+      const carryTags = s.ring !== "core" && !s.human_verified && s.effective_tier === 2;
+      let folded = 0;
+      for (const loser of plan.losers) {
+        if (carryTags)
+          await db.query(
+            `INSERT INTO note_tags (note_id, tag_id)
+             SELECT $1::uuid, nt.tag_id FROM note_tags nt WHERE nt.note_id = $2::uuid
+             ON CONFLICT DO NOTHING`,
+            [s.id, loser.id],
+          );
+        const { rowCount } = await db.query(
+          `UPDATE atomic_notes
+              SET status = 'superseded',
+                  last_consolidated_at = clock_timestamp()
+            WHERE id = $1 AND status = 'active' AND effective_tier = 2 AND human_verified = false`,
+          [loser.id],
+        );
+        if (!rowCount) continue;
+        await db.query(
+          `INSERT INTO memory_edges (source_note_id, target_note_id, relation_type, hebbian_weight)
+           VALUES ($1::uuid, $2::uuid, 'duplicate_of', 0.85)
+           ON CONFLICT DO NOTHING`,
+          [loser.id, s.id],
+        );
+        mergedNoteIds.push(loser.id);
+        folded += Math.max(1, loser.mention_count);
+      }
+      // ADR-0003 D7: a restated subject is prevalence. Counted only on plain
+      // Tier 2 notes; ring and content never change here.
+      if (folded > 0)
+        await db.query(
+          `UPDATE atomic_notes
+              SET mention_count = mention_count + $2
+            WHERE id = $1 AND status = 'active' AND effective_tier = 2 AND human_verified = false`,
+          [s.id, folded],
+        );
     }
 
     // 3b. Create automatic `contradicts` edges

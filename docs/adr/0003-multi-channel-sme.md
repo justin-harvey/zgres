@@ -99,6 +99,15 @@ Rather than assigning static importance weights or treating every operational ru
   - High/urgent workflow items receive an immediate importance multiplier at ingest and during recall/escalation routing without waiting to accumulate chat mentions.
 - **Tier mapping:** reserve **Tier 0** for hard safety/compliance axioms (immutable, `zg_admin` only). Founder-approved operational rulings (`sme:founder_rule`) default to **Tier 1** (`human_verified = true`, human approval required to supersede, zero decay). Day-to-day **Tier 2** notes scale dynamically in relevance and ring promotion via chat prevalence and explicit workflow priority, and surface as Tier 1 promotion candidates once corroborated.
 
+### D8. Flow D folds perimeter notes into the established notes they repeat (2026-12-17, UX-27)
+
+Flow D clustered perimeter (`exterior`) notes only, and compared them with established (`core`/`connective`) notes for contradictions only, so a new note restating a settled one was never merged. With real embeddings that also exposed two calibration faults in the established-note comparison: at the 0.33 clustering gate, unrelated notes of the same company were folded or falsely flagged (a negation-asymmetry "conflict" between password resets and two-factor resets at 0.288), and a changed number (a 30-day against a 14-day trial, 0.011) read as a duplicate.
+
+- After clustering, each perimeter survivor is paired with its nearest established note within `establishedDistance` (default 0.20, calibrated on Qwen3-Embedding-0.6B: restatements <= 0.14, nearest different note >= 0.25). Clustering among perimeter notes keeps the spec's 0.33 gate.
+- A pair is a conflict, never a fold, when the deterministic negation check or the new numeric check (`detectNumericConflict`: the new note states a number the established note does not) fires, or the teacher says `contradiction`; a note in any conflict is not folded, so the conflict stays visible for review.
+- A fold supersedes the perimeter note with a `duplicate_of` edge (a folded cluster survivor takes its own losers along). The established note's ring, content and tier never change; Tier 2 unverified survivors gain the folded `mention_count` (D7 prevalence), and the folded note's tags carry over only onto non-core ones. Locked (human-verified) and Tier 0/1 notes are left untouched.
+- With a teacher configured, its dedupe and contradiction verdicts decide the fold, as for clusters.
+
 ## Consequences
 
 - **Positive:** One PostgreSQL database, one memory graph, one governance audit chain, and one sleep-cycle teacher ladder. Every M1 to M6 security guarantee (RLS, append-only content, Tier 0 immutability, cross-family teacher consent) automatically protects Multi-Channel SME.
