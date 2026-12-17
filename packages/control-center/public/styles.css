@@ -1091,3 +1091,66 @@ a.btn {
   display: inline-block;
   text-decoration: none;
 }
+
+/* CC-3: Live ground-truth floor meter & review queue proposals */
+.floor-box {
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  background: var(--bg-soft, #fafafa);
+}
+.floor-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.floor-bar {
+  position: relative;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--rule-soft, #e5e7eb);
+  overflow: hidden;
+  margin: 6px 0;
+}
+.floor-fill {
+  height: 100%;
+  background: var(--accent, #2563eb);
+  transition: width 180ms ease;
+}
+.floor-fill.ok {
+  background: var(--ok, #16a34a);
+}
+.floor-fill.warn {
+  background: var(--warn, #d97706);
+}
+.floor-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--text, #111827);
+  opacity: 0.7;
+}
+.review-tabs {
+  margin-bottom: 10px;
+}
+.prop-excerpt {
+  font-size: 12px;
+  white-space: pre-wrap;
+  max-height: 120px;
+  overflow: auto;
+  border-left: 2px solid var(--rule);
+  padding-left: 8px;
+  color: var(--muted);
+  margin: 4px 0 0;
+}
+.prop-edit {
+  width: 100%;
+  margin-top: 6px;
+  font-family: inherit;
+  font-size: 13px;
+}

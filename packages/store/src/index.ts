@@ -1,5 +1,6 @@
 export * from "./escalation.ts";
 export * from "./governance.ts";
+export * from "./import-review.ts";
 export * from "./ingest.ts";
 export * from "./members.ts";
 export * from "./recall.ts";

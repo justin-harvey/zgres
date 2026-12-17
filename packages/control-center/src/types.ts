@@ -520,3 +520,152 @@ export interface EscalationShadowReport {
   total_estimated_tokens: number;
   recent: EscalationShadowSample[];
 }
+
+// ---------------------------------------------------------------------------
+// CC-3: Document import, extraction agent, review queue, live floor meter
+// ---------------------------------------------------------------------------
+
+export type ImportSourceKind = "document" | "interview" | "platform";
+export type ProposalStatus = "pending" | "approved" | "edited_and_approved" | "merged" | "rejected";
+export type ProposalDedupeStatus = "new" | "update_existing" | "near_duplicate";
+
+export interface ImportJobRecord {
+  id: string;
+  tenant_id: string;
+  source_kind: ImportSourceKind;
+  source_name: string;
+  mime_type: string;
+  file_hash: string;
+  byte_size: number;
+  extractor_model: string;
+  status: "pending" | "extracting" | "ready" | "failed";
+  chunk_count: number;
+  proposal_count: number;
+  unchanged_count: number;
+  error_message: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SuggestedEdge {
+  target_ref: string;
+  relation_type: string;
+  reason?: string;
+}
+
+export interface ProposedNoteRecord {
+  id: string;
+  tenant_id: string;
+  import_job_id: string | null;
+  source_kind: ImportSourceKind;
+  source_name: string;
+  source_section: string | null;
+  source_excerpt: string;
+  external_ref_id: string | null;
+  content_hash: string;
+  title: string | null;
+  summary: string;
+  content: string;
+  proposed_tags: string[];
+  suggested_edges: SuggestedEdge[];
+  dedupe_status: ProposalDedupeStatus;
+  matched_note_id: string | null;
+  matched_similarity: number | null;
+  status: ProposalStatus;
+  lock_as_rule: boolean;
+  published_note_id: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_note: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GroundTruthClusterStatus {
+  cluster_key: string;
+  kind: "tag" | "residual";
+  label: string;
+  active_notes: number;
+  verified_notes: number;
+  ratio: number | null;
+  floor: number;
+  breached: boolean;
+  paused: boolean;
+  waived_until: string | null;
+  needed_to_clear: number;
+}
+
+export interface GroundTruthLiveStatus {
+  floor: number;
+  min_cluster_size: number;
+  active_notes: number;
+  verified_notes: number;
+  overall_ratio: number;
+  needed_overall: number;
+  any_breached: boolean;
+  any_paused: boolean;
+  clusters: GroundTruthClusterStatus[];
+}
+
+export interface ImportDocumentRequest {
+  filename: string;
+  mime_type?: string;
+  content_text?: string;
+  content_base64?: string;
+  tags?: string[];
+  use_claude?: boolean;
+  consent_confirmed?: boolean;
+  model?: string;
+}
+
+export interface ImportDocumentResponse {
+  job: ImportJobRecord;
+  proposals: ProposedNoteRecord[];
+  skipped_unchanged: number;
+  floor: GroundTruthLiveStatus;
+}
+
+export interface ReviewProposalsListResponse {
+  proposals: ProposedNoteRecord[];
+  counts: { pending: number; approved: number; rejected: number; total: number };
+  floor: GroundTruthLiveStatus;
+}
+
+export interface DecideProposalRequest {
+  action: "approve" | "edit" | "merge" | "reject";
+  title?: string;
+  summary?: string;
+  content?: string;
+  tags?: string[];
+  merge_target_note_id?: string;
+  lock_as_rule?: boolean;
+  review_note?: string;
+}
+
+export interface DecideProposalResult {
+  proposal_id: string;
+  status: ProposalStatus;
+  published_note_id: string | null;
+  superseded_note_id: string | null;
+  reviewed_at: string;
+}
+
+export interface DecideProposalResponse {
+  decision: DecideProposalResult;
+  floor: GroundTruthLiveStatus;
+}
+
+export interface BulkDecideProposalsRequest {
+  proposal_ids: string[];
+  action: "approve" | "reject";
+  lock_as_rule?: boolean;
+  review_note?: string;
+}
+
+export interface BulkDecideProposalsResponse {
+  succeeded: DecideProposalResult[];
+  failed: Array<{ proposal_id: string; error: string }>;
+  floor: GroundTruthLiveStatus;
+}

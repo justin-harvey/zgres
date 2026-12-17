@@ -1128,19 +1128,202 @@ function renderInspector() {
 async function showReview(target = $("esc-table"), status = $("esc-status").value) {
   const main = target === $("esc-table");
   // "#review?item=<id>" (from Ask, UX-18) opens Pending and points at that question.
-  const item = main ? hashParts()[1].get("item") : null;
+  const params = main ? hashParts()[1] : new URLSearchParams();
+  const item = main ? params.get("item") : null;
+  const tabParam = main ? params.get("tab") : null;
   if (item) {
     $("esc-status").value = "pending";
     status = "pending";
+    setReviewTab("escalations");
+  } else if (tabParam === "proposals" || tabParam === "escalations") {
+    setReviewTab(tabParam);
   }
   renderReviewer(main ? $("esc-reviewer") : $("wiz-reviewer"));
   try {
     state.escalations = await loadEscalations(status);
     renderEscalations(target);
-    if (main) renderSandboxStrip();
+    if (main) {
+      renderSandboxStrip();
+      const escBadge = $("tab-esc-count");
+      if (escBadge) {
+        const pendEsc = state.escalations.filter((e) => e.status === "pending").length;
+        escBadge.textContent = String(pendEsc);
+        escBadge.classList.toggle("hidden", pendEsc === 0);
+      }
+      if (!isReadOnly()) {
+        await loadReviewProposals($("prop-status")?.value || "pending");
+      }
+    }
     if (item) highlightEscalation(target, item);
   } catch (err) {
     toast(`Review queue: ${err.message}`, "err");
+  }
+}
+
+function setReviewTab(tab) {
+  state.reviewTab = tab;
+  const isProp = tab === "proposals";
+  $("tab-escalations")?.classList.toggle("on", !isProp);
+  $("tab-proposals")?.classList.toggle("on", isProp);
+  $("tab-escalations")?.setAttribute("aria-selected", String(!isProp));
+  $("tab-proposals")?.setAttribute("aria-selected", String(isProp));
+  $("panel-escalations")?.classList.toggle("hidden", isProp);
+  $("panel-proposals")?.classList.toggle("hidden", !isProp);
+}
+
+function renderFloorMeter(el, floor) {
+  if (!el || !floor) return;
+  el.classList.remove("hidden");
+  const ratioPct = Math.min(100, Math.round((floor.overall_ratio || 0) * 1000) / 10);
+  const floorPct = Math.round((floor.floor || 0.15) * 1000) / 10;
+  const clear =
+    !floor.any_paused && (floor.active_notes === 0 || floor.overall_ratio >= floor.floor);
+  const statusPill =
+    floor.active_notes === 0
+      ? `<span class="pill">No active notes yet</span>`
+      : clear
+        ? `<span class="pill ok">Floor met — sleep cycle active</span>`
+        : `<span class="pill warn">Paused — ${esc(floor.needed_overall)} more verified note(s) needed</span>`;
+  const clusterRows = (floor.clusters || [])
+    .map(
+      (c) =>
+        `<tr><td>${esc(c.label)} <span class="muted small">(${esc(c.kind)})</span></td><td class="num">${esc(c.verified_notes)} / ${esc(c.active_notes)}</td><td class="num">${pct(c.ratio)}</td><td>${c.paused ? `<span class="warn">paused (+${esc(c.needed_to_clear)} needed)</span>` : '<span class="ok">clear</span>'}</td></tr>`,
+    )
+    .join("");
+  el.innerHTML = `<div class="floor-head">
+      <div><strong>Ground-truth floor</strong> <span class="muted small">${esc(floor.verified_notes)} / ${esc(floor.active_notes)} human-verified (${ratioPct}% · target ${floorPct}%)</span></div>
+      <div>${statusPill}</div>
+    </div>
+    <div class="floor-bar" role="progressbar" aria-valuenow="${ratioPct}" aria-valuemin="0" aria-valuemax="100">
+      <div class="floor-fill ${clear ? "ok" : "warn"}" style="width:${ratioPct}%"></div>
+      <div class="floor-mark" style="left:${Math.min(99, floorPct)}%" title="${floorPct}% floor"></div>
+    </div>
+    ${clusterRows ? `<details><summary class="muted small">Cluster breakdown (${floor.clusters.length})</summary><table class="t" style="margin-top:6px"><thead><tr><th>Cluster</th><th class="num">Verified</th><th class="num">Ratio</th><th>State</th></tr></thead><tbody>${clusterRows}</tbody></table></details>` : ""}`;
+}
+
+async function loadReviewProposals(status = "pending") {
+  try {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+    const data = await api("GET", `/api/v1/review/proposals${qs}`);
+    state.proposals = data.proposals || [];
+    state.floor = data.floor || null;
+    renderFloorMeter($("review-floor-box"), state.floor);
+    const propBadge = $("tab-prop-count");
+    if (propBadge) {
+      const pend = data.counts?.pending ?? 0;
+      propBadge.textContent = String(pend);
+      propBadge.classList.toggle("hidden", pend === 0);
+    }
+    renderProposalsTable();
+  } catch {
+    // Non-fatal on demo or older servers
+  }
+}
+
+function renderProposalsTable() {
+  const el = $("prop-table");
+  if (!el) return;
+  const rows = (state.proposals || []).map((p) => {
+    const pending = p.status === "pending";
+    const dedupeBadge =
+      p.dedupe_status === "update_existing"
+        ? `<span class="pill warn">updates existing</span>`
+        : p.dedupe_status === "near_duplicate"
+          ? `<span class="pill warn">near duplicate (${pct(p.matched_similarity)})</span>`
+          : `<span class="pill">new</span>`;
+    const tagsStr = (p.proposed_tags || []).join(", ");
+    const actions = pending
+      ? `<div class="toolbar">
+           <button class="btn pri sm" type="button" data-prop-act="approve" data-prop-id="${esc(p.id)}"${ro()}>Approve</button>
+           <button class="btn sm" type="button" data-prop-act="edit" data-prop-id="${esc(p.id)}"${ro()}>Save edit &amp; approve</button>
+           ${p.matched_note_id ? `<button class="btn sm" type="button" data-prop-act="merge" data-prop-id="${esc(p.id)}" data-merge-target="${esc(p.matched_note_id)}"${ro()}>Merge</button>` : ""}
+           <button class="btn sm ghost" type="button" data-prop-act="reject" data-prop-id="${esc(p.id)}"${ro()}>Reject</button>
+         </div>
+         <label class="inline small muted" style="margin-top:4px"><input type="checkbox" class="prop-lock"${ro()} /> Lock as Tier 1 rule</label>`
+      : `<span class="pill">${esc(p.status.replace(/_/g, " "))}</span>${p.published_note_id ? ` ${citeBtn(p.published_note_id, "view note")}` : ""}`;
+    return `<tr data-prop="${esc(p.id)}">
+      <td>${pending ? `<input type="checkbox" class="prop-sel" value="${esc(p.id)}" aria-label="Select proposal" />` : ""}</td>
+      <td>
+        <div><strong>${esc(p.title || p.summary)}</strong> ${dedupeBadge}</div>
+        ${pending ? `<textarea class="prop-edit" rows="3">${esc(p.content)}</textarea><input class="prop-tags" type="text" value="${esc(tagsStr)}" placeholder="comma-separated tags" style="width:100%;margin-top:4px;font-size:12px" />` : `<p class="small">${esc(p.content)}</p><div class="muted small">${esc(tagsStr)}</div>`}
+      </td>
+      <td>
+        <div><strong>${esc(p.source_name)}</strong>${p.source_section ? ` · <span class="muted">${esc(p.source_section)}</span>` : ""}</div>
+        <pre class="prop-excerpt">${esc(p.source_excerpt)}</pre>
+      </td>
+      <td>${actions}</td>
+    </tr>`;
+  });
+  table(
+    el,
+    ["", "Proposed note", "Source & excerpt", "Decision"],
+    rows,
+    "No imported proposals matching this status. Upload a document in Setup step 4 to extract proposals.",
+  );
+}
+
+async function decideOneProposal(id, action, tr, mergeTarget) {
+  if (!writable()) return;
+  const contentEl = tr?.querySelector(".prop-edit");
+  const tagsEl = tr?.querySelector(".prop-tags");
+  const lockEl = tr?.querySelector(".prop-lock");
+  const tags = tagsEl
+    ? tagsEl.value
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean)
+    : undefined;
+  try {
+    const body = {
+      action,
+      ...(action === "edit" || action === "merge"
+        ? { content: contentEl?.value?.trim() || undefined, tags }
+        : {}),
+      ...(action === "merge" && mergeTarget ? { merge_target_note_id: mergeTarget } : {}),
+      lock_as_rule: Boolean(lockEl?.checked),
+    };
+    const res = await api(
+      "POST",
+      `/api/v1/review/proposals/${encodeURIComponent(id)}/decide`,
+      body,
+    );
+    state.floor = res.floor;
+    renderFloorMeter($("review-floor-box"), state.floor);
+    toast(
+      action === "reject"
+        ? "Proposal rejected"
+        : `Published human-verified note (${res.decision.status.replace(/_/g, " ")})`,
+      "ok",
+    );
+    await loadReviewProposals($("prop-status")?.value || "pending");
+  } catch (err) {
+    toast(err.message, "err");
+  }
+}
+
+async function bulkDecideSelected(action) {
+  if (!writable()) return;
+  const ids = [...document.querySelectorAll(".prop-sel:checked")].map((cb) => cb.value);
+  if (!ids.length) {
+    toast("Select at least one proposal first.", "err");
+    return;
+  }
+  try {
+    const res = await api("POST", "/api/v1/review/proposals/bulk", {
+      proposal_ids: ids,
+      action,
+    });
+    state.floor = res.floor;
+    renderFloorMeter($("review-floor-box"), state.floor);
+    toast(
+      `${action === "approve" ? "Approved" : "Rejected"} ${res.succeeded.length} of ${ids.length} proposals`,
+      res.failed.length ? "err" : "ok",
+    );
+    const selAll = $("prop-select-all");
+    if (selAll) selAll.checked = false;
+    await loadReviewProposals($("prop-status")?.value || "pending");
+  } catch (err) {
+    toast(err.message, "err");
   }
 }
 
@@ -1997,16 +2180,26 @@ cd zgres</code></pre></li>
         .catch(() => {});
     }
   } else if (s === 4) {
-    body.innerHTML = `<p>Paste text or drop .txt / .md files. Each paragraph becomes one note. Short, single-fact paragraphs work best.</p>
-      <div class="drop" id="wiz-drop">Drop files here, or <label style="display:inline"><u>choose files</u><input type="file" id="wiz-files" accept=".txt,.md,.markdown,text/plain,text/markdown" multiple class="sr"${ro()} /></label></div>
-      <textarea id="wiz-text" rows="10" style="width:100%"${ro()} placeholder="Refunds are accepted up to 30 days after delivery.&#10;&#10;Orders ship within 2 business days."></textarea>
+    body.innerHTML = `<p>Upload a handbook or SOP (<code>.md</code>, <code>.txt</code>, <code>.html</code>, <code>.docx</code>, <code>.pdf</code>) or paste text below. Sections are chunked by heading and extracted into the Review Queue. Approving proposals writes <code>human_verified</code> notes toward the 15% ground-truth floor.</p>
+      <div id="wiz-floor-box" class="floor-box hidden" aria-live="polite"></div>
+      <div class="drop" id="wiz-drop">Drop files here, or <label style="display:inline"><u>choose files</u><input type="file" id="wiz-files" accept=".txt,.md,.markdown,.html,.htm,.docx,.pdf,text/plain,text/markdown,text/html,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple class="sr"${ro()} /></label></div>
+      <div id="wiz-file-list" class="muted small" style="margin:6px 0"></div>
+      <textarea id="wiz-text" rows="8" style="width:100%"${ro()} placeholder="# Refunds&#10;Refunds are accepted up to 30 days after delivery.&#10;&#10;# Shipping&#10;Orders ship within 2 business days."></textarea>
       <div class="toolbar" style="margin-top:8px">
         <label class="inline grow">Tags <input id="wiz-tags" placeholder="comma separated, optional" /></label>
+        <label class="inline small"><input type="checkbox" id="wiz-use-claude"${ro()} /> Use Claude extractor (consent)</label>
         <span id="wiz-count" class="muted">0 notes</span>
-        <button class="btn pri" type="button" id="wiz-add"${ro()}>Add to memory</button>
+        <button class="btn pri" type="button" id="wiz-extract"${ro()}>Extract to review queue</button>
+        <button class="btn" type="button" id="wiz-add"${ro()}>Quick add directly</button>
       </div>${isReadOnly() ? `<p class="muted small">${RO_HINT}</p>` : ""}
+      <div id="wiz-import-summary" style="margin-top:10px"></div>
       <table class="t" id="wiz-results"></table>`;
     renderWizResults();
+    if (!isReadOnly()) {
+      api("GET", "/api/v1/review/floor")
+        .then((r) => renderFloorMeter($("wiz-floor-box"), r.floor))
+        .catch(() => {});
+    }
   } else {
     body.innerHTML = `<table class="t" id="wiz-check"></table><p style="margin-top:12px"><a href="#ask">Ask it a question</a> or open <a href="#settings">Settings &amp; keys</a> any time.</p>`;
     goLiveChecks();
@@ -2352,6 +2545,10 @@ document.addEventListener("input", (ev) => {
 document.addEventListener("change", (ev) => {
   if (ev.target.classList.contains("ring-f") || ev.target.id === "mem-limit") showMemory();
   if (ev.target.id === "esc-status") showReview();
+  if (ev.target.id === "prop-status") loadReviewProposals(ev.target.value);
+  if (ev.target.id === "prop-select-all") {
+    for (const cb of document.querySelectorAll(".prop-sel")) cb.checked = ev.target.checked;
+  }
   if (ev.target.id === "wiz-files") readFiles(ev.target.files);
   if (ev.target.id === "rev-pick") {
     state.reviewer = ev.target.value;
@@ -2362,10 +2559,100 @@ document.addEventListener("change", (ev) => {
 });
 
 async function readFiles(files) {
-  const texts = await Promise.all([...files].map((f) => f.text()));
-  const box = $("wiz-text");
-  box.value = [box.value, ...texts].filter(Boolean).join("\n\n");
-  $("wiz-count").textContent = `${splitNotes(box.value).length} notes`;
+  state.wizFiles = state.wizFiles || [];
+  const textParts = [];
+  for (const f of [...files]) {
+    const ext = f.name.toLowerCase().split(".").pop() || "";
+    if (ext === "pdf" || ext === "docx") {
+      const buf = await f.arrayBuffer();
+      let bin = "";
+      const bytes = new Uint8Array(buf);
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      state.wizFiles.push({
+        filename: f.name,
+        mime_type: f.type || undefined,
+        content_base64: btoa(bin),
+      });
+    } else {
+      const t = await f.text();
+      state.wizFiles.push({
+        filename: f.name,
+        mime_type: f.type || undefined,
+        content_text: t,
+      });
+      textParts.push(t);
+    }
+  }
+  if (textParts.length) {
+    const box = $("wiz-text");
+    if (box) {
+      box.value = [box.value, ...textParts].filter(Boolean).join("\n\n");
+      $("wiz-count").textContent = `${splitNotes(box.value).length} notes`;
+    }
+  }
+  const fl = $("wiz-file-list");
+  if (fl && state.wizFiles.length) {
+    fl.textContent = `Queued files: ${state.wizFiles.map((x) => x.filename).join(", ")}`;
+  }
+}
+
+async function wizExtract() {
+  if (!writable()) return;
+  const tags = ($("wiz-tags")?.value || "")
+    .split(",")
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean)
+    .slice(0, 16);
+  const useClaude = Boolean($("wiz-use-claude")?.checked);
+  const items = [];
+  if (state.wizFiles?.length) {
+    items.push(...state.wizFiles);
+  } else {
+    const raw = ($("wiz-text")?.value || "").trim();
+    if (!raw) {
+      toast("Paste text or select a document first.", "err");
+      return;
+    }
+    items.push({ filename: "pasted-notes.md", mime_type: "text/markdown", content_text: raw });
+  }
+
+  const btn = $("wiz-extract");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Extracting…";
+  }
+  let totalProposals = 0;
+  let totalUnchanged = 0;
+  let lastFloor = null;
+  const summaryEl = $("wiz-import-summary");
+  try {
+    for (const item of items) {
+      const res = await api("POST", "/api/v1/imports/documents", {
+        ...item,
+        ...(tags.length ? { tags } : {}),
+        ...(useClaude ? { use_claude: true, consent_confirmed: true } : {}),
+      });
+      totalProposals += (res.proposals || []).length;
+      totalUnchanged += res.skipped_unchanged || 0;
+      lastFloor = res.floor;
+    }
+    state.wizFiles = [];
+    if ($("wiz-file-list")) $("wiz-file-list").textContent = "";
+    if ($("wiz-text")) $("wiz-text").value = "";
+    if ($("wiz-count")) $("wiz-count").textContent = "0 notes";
+    if (lastFloor) renderFloorMeter($("wiz-floor-box"), lastFloor);
+    if (summaryEl) {
+      summaryEl.innerHTML = `<p class="banner info">Extracted <strong>${totalProposals}</strong> proposal(s) (${totalUnchanged} unchanged skipped). <a class="btn pri sm" href="#review?tab=proposals">Open review queue</a></p>`;
+    }
+    toast(`Extracted ${totalProposals} proposals to review queue`, "ok");
+  } catch (err) {
+    toast(`Import failed: ${err.message}`, "err");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Extract to review queue";
+    }
+  }
 }
 
 for (const type of ["dragover", "dragleave", "drop"]) {
@@ -2422,6 +2709,29 @@ document.addEventListener("click", async (ev) => {
     renderTour();
   }
   if (ev.target.id === "wiz-add") wizAdd();
+  if (ev.target.id === "wiz-extract") wizExtract();
+  const rtab = ev.target.closest?.("[data-review-tab]");
+  if (rtab) {
+    setReviewTab(rtab.dataset.reviewTab);
+    if (rtab.dataset.reviewTab === "proposals" && !isReadOnly()) {
+      loadReviewProposals($("prop-status")?.value || "pending");
+    }
+  }
+  const gotoStep = ev.target.closest?.("[data-goto-step]");
+  if (gotoStep) {
+    state.wizStep = Number(gotoStep.dataset.gotoStep) || 4;
+  }
+  const propBtn = ev.target.closest?.("[data-prop-act]");
+  if (propBtn) {
+    decideOneProposal(
+      propBtn.dataset.propId,
+      propBtn.dataset.propAct,
+      propBtn.closest("tr"),
+      propBtn.dataset.mergeTarget,
+    );
+  }
+  if (ev.target.id === "prop-bulk-approve") bulkDecideSelected("approve");
+  if (ev.target.id === "prop-bulk-reject") bulkDecideSelected("reject");
   if (ev.target.id === "rev-add") addReviewer(ev.target.parentElement);
   if (ev.target.id === "wiz-save-profile") {
     if (!writable()) return;
