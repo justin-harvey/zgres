@@ -1321,6 +1321,108 @@ describe(
 
         await app.close();
       }));
+
+    it("folds perimeter notes that repeat an established note into it, leaving core rules untouched", () =>
+      inTx(async (s) => {
+        const embedder = new StubEmbedder();
+        const [hoursVec, resetVec, otherVec] = await embedder.embed([
+          "Chat support is staffed 08:00 to 20:00 CET on weekdays.",
+          "Support never resets a password over chat.",
+          "Feature requests are logged on the product board.",
+        ]);
+        assert.ok(hoursVec && resetVec && otherVec);
+
+        await s.as("zg_admin", TENANT_A, true);
+        const lockedRule = await s.one<{ id: string }>(
+          `INSERT INTO atomic_notes (content, title, ring, embedding, human_verified, verified_by, verified_at, created_at)
+         VALUES ('Support never resets a password over chat.', 'Password resets', 'core', $1::vector, true, 'founder:f1', now(), now() - interval '10 days')
+         RETURNING id`,
+          [toVectorLiteral(resetVec)],
+        );
+        await s.as("zg_api", TENANT_A);
+        const established = await s.one<{ id: string }>(
+          `INSERT INTO atomic_notes (content, title, ring, embedding, created_at)
+         VALUES ('Chat support is staffed 08:00 to 20:00 CET on weekdays.', 'Support hours', 'connective', $1::vector, now() - interval '10 days')
+         RETURNING id`,
+          [toVectorLiteral(hoursVec)],
+        );
+        const tag = await s.one<{ id: string }>(
+          "INSERT INTO tags (name, criticality_tier) VALUES ('support-hours', 2) RETURNING id",
+        );
+        const hoursDup = await s.one<{ id: string }>(
+          `INSERT INTO atomic_notes (content, title, ring, embedding)
+         VALUES ('Chat support runs from 08:00 to 20:00 CET, Monday to Friday.', 'Chat hours', 'exterior', $1::vector)
+         RETURNING id`,
+          [toVectorLiteral(hoursVec)],
+        );
+        await s.q("INSERT INTO note_tags (note_id, tag_id) VALUES ($1, $2)", [hoursDup.id, tag.id]);
+        const resetDup = await s.one<{ id: string }>(
+          `INSERT INTO atomic_notes (content, title, ring, embedding)
+         VALUES ('Never reset passwords in chat; send the reset link.', 'Resetting passwords', 'exterior', $1::vector)
+         RETURNING id`,
+          [toVectorLiteral(resetVec)],
+        );
+        const unrelated = await s.one<{ id: string }>(
+          `INSERT INTO atomic_notes (content, title, ring, embedding)
+         VALUES ('Feature requests are logged on the product board.', 'Feature requests', 'exterior', $1::vector)
+         RETURNING id`,
+          [toVectorLiteral(otherVec)],
+        );
+
+        const app = buildServer({
+          tx: savepointTx(s.client),
+          embedder,
+          chat: new StubChat(),
+          dbRole: "zg_api",
+          authenticate: makeAuth({ tokA: { tenant: TENANT_A, actor: "founder_a" } }),
+          sme: { enabled: true },
+        });
+        const runRes = await app.inject({
+          method: "POST",
+          url: "/api/v1/compaction/run",
+          headers: { authorization: "Bearer tokA" },
+          payload: { force_full: false },
+        });
+        assert.equal(runRes.statusCode, 200);
+        const run = runRes.json().run;
+        assert.equal(run.nodes_merged, 2);
+        assert.deepEqual(
+          [...run.diff_summary.merged_note_ids].sort(),
+          [hoursDup.id, resetDup.id].sort(),
+        );
+
+        await s.as("zg_api", TENANT_A);
+        const status = async (id: string) =>
+          (await s.one<{ status: string }>("SELECT status FROM atomic_notes WHERE id = $1", [id]))
+            .status;
+        assert.equal(await status(hoursDup.id), "superseded");
+        assert.equal(await status(resetDup.id), "superseded");
+        assert.equal(await status(unrelated.id), "active");
+        const edges = await s.q<{ source_note_id: string; target_note_id: string }>(
+          "SELECT source_note_id, target_note_id FROM memory_edges WHERE relation_type = 'duplicate_of' AND source_note_id = ANY($1::uuid[])",
+          [[hoursDup.id, resetDup.id]],
+        );
+        assert.equal(edges.rows.length, 2);
+        // Tags carry onto the plain connective note, never onto the locked core rule.
+        const tagged = await s.q("SELECT 1 FROM note_tags WHERE note_id = $1 AND tag_id = $2", [
+          established.id,
+          tag.id,
+        ]);
+        assert.equal(tagged.rows.length, 1);
+        const est = await s.one<{ mention_count: number; ring: string }>(
+          "SELECT mention_count, ring FROM atomic_notes WHERE id = $1",
+          [established.id],
+        );
+        assert.deepEqual(est, { mention_count: 2, ring: "connective" });
+        const core = await s.one<{ ring: string; status: string; tags: number }>(
+          `SELECT ring, status, (SELECT count(*)::int FROM note_tags WHERE note_id = n.id) AS tags
+             FROM atomic_notes n WHERE id = $1`,
+          [lockedRule.id],
+        );
+        assert.deepEqual(core, { ring: "core", status: "active", tags: 0 });
+
+        await app.close();
+      }));
   },
 );
 

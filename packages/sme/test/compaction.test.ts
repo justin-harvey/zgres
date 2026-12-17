@@ -5,7 +5,9 @@ import {
   compileSopMarkdown,
   cosineDistance,
   detectDeterministicContradiction,
+  detectNumericConflict,
   normalizeTagName,
+  pairWithNearestEstablished,
   parseVectorLiteral,
   pickDomainSlug,
 } from "../src/index.ts";
@@ -47,6 +49,37 @@ describe("SME-4 Flow D compaction pure helpers", () => {
     assert.equal(clusters.length, 2);
     const sizes = clusters.map((c) => c.length).sort();
     assert.deepEqual(sizes, [1, 2]);
+  });
+
+  it("pairs a perimeter note with its nearest established note within the gate", () => {
+    const established = [
+      { id: "core", embedding: [1, 0, 0] },
+      { id: "near", embedding: [0.99, 0.14, 0] },
+      { id: "far", embedding: [0, 0, 1] },
+    ];
+    const perimeter = [
+      { id: "dup", embedding: [0.98, 0.2, 0] },
+      { id: "new", embedding: [0, 1, 0] },
+    ];
+    const pairs = pairWithNearestEstablished(perimeter, established, 0.33);
+    assert.equal(pairs.length, 1);
+    assert.equal(pairs[0]?.note.id, "dup");
+    assert.equal(pairs[0]?.target.id, "near");
+    assert.ok((pairs[0]?.distance ?? 1) <= 0.33);
+  });
+
+  it("flags a changed number between near-identical notes, not added detail", () => {
+    const established =
+      "New workspaces get a 14 day free trial of the Team plan, with no card required.";
+    assert.equal(
+      detectNumericConflict(
+        "New workspaces get a 30 day free trial of the Team plan.",
+        established,
+      ),
+      true,
+    );
+    assert.equal(detectNumericConflict("The free trial lasts 14 days.", established), false);
+    assert.equal(detectNumericConflict("Trials need no card.", established), false);
   });
 
   it("detects negation asymmetry deterministically", () => {

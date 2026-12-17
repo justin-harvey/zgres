@@ -1586,7 +1586,7 @@ async function showCleanup() {
     const d = run.diff_summary;
     const ids = (list) => list.map((id) => citeBtn(id, titleOf(id))).join(" ") || "–";
     const sim = run.sandbox
-      ? `<div class="sandbox"><p><strong>Simulated in this browser tab.</strong> This demo's notes include two near-duplicates and one contradiction on purpose; this is what a clean-up is built to do with them. The demo server's own clean-up runs with placeholder models, which cannot compare meanings, so its last real run changed nothing.</p>
+      ? `<div class="sandbox"><p><strong>Simulated in this browser tab.</strong> This demo's notes include two near-duplicates and one contradiction on purpose. A clean-up run with real models (Qwen3-Embedding-0.6B) folded the same two duplicates and flagged the same conflict. The demo server runs placeholder models, which cannot compare meanings, so its own last run changed nothing.</p>
          <p><button class="btn sm ghost" type="button" id="sandbox-reset">Reset the demo</button></p></div>`
       : "";
     el.innerHTML = `${sim}
