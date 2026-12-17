@@ -114,7 +114,7 @@ const BulkDecideBody = z.strictObject({
   review_note: z.string().trim().max(1000).optional(),
 });
 
-async function resolveExtractorForTenant(
+export async function resolveExtractorForTenant(
   deps: ServerDeps,
   ctx: { tenant: string; actor: string; role?: string },
   opts: { useClaude?: boolean; consentConfirmed?: boolean; model?: string },

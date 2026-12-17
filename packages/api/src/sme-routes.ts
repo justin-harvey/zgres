@@ -18,6 +18,7 @@ import {
   type DeflectionTimeframe,
   DISCORD_INTERACTION_TYPE,
   DISCORD_RESPONSE_TYPE,
+  DiscordAdapter,
   deleteIdentity,
   ESCALATION_STATUSES,
   EscalationConflictError,
@@ -41,6 +42,7 @@ import {
   resolveEscalation,
   runSmeCompaction,
   SimulatorAdapter,
+  SlackAdapter,
   SME_PLATFORMS,
   SME_RING_TIERS,
   SME_ROLES,
@@ -49,7 +51,7 @@ import {
   syncClickUpDocPage,
   upsertIdentity,
 } from "@zgres/sme";
-import { UUID_RE } from "@zgres/store";
+import { resolvePlatformSecrets, routePlatformConnection, UUID_RE } from "@zgres/store";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { hasWorkspaceAdminRole } from "./auth.ts";
@@ -658,13 +660,14 @@ export function registerSmeRoutes(
     req: FastifyRequest,
     adapter: IChannelAdapter,
     event: ChannelEvent,
+    adapterOverrides?: AdapterRegistry,
   ) =>
     ingestChannelEvent(
       {
         tx: deps.tx,
         embedder: deps.embedder,
         chat: deps.chat,
-        adapters,
+        adapters: adapterOverrides ? { ...adapters, ...adapterOverrides } : adapters,
         syncBudgetMs,
         confidenceThreshold: opts.confidenceThreshold,
         processPassiveInline: opts.processPassiveInline,
@@ -709,6 +712,131 @@ export function registerSmeRoutes(
         const obj: Record<string, string> = {};
         for (const [k, v] of params.entries()) obj[k] = v;
         done(null, { rawBody, body: obj } satisfies RawWebhookEnvelope);
+      },
+    );
+
+    // CC-5: per-connection webhook ingress. The URL names the connection, a
+    // SECURITY DEFINER lookup finds its tenant (no credentials), and the
+    // signature is verified with THAT tenant's own stored secret before any
+    // payload field is trusted. The event's tenant is always the connection's.
+    webhookApp.post<{ Params: { platform: string; connectionId: string } }>(
+      "/api/v1/webhooks/:platform/c/:connectionId",
+      async (req, reply) => {
+        const { platform, connectionId } = req.params;
+        if (!UUID_RE.test(connectionId) || !["slack", "discord", "clickup"].includes(platform)) {
+          return reply.code(404).send({ error: "unknown_connection" });
+        }
+        const route = await deps.tx(
+          { tenant: null, actor: `webhook:${platform}`, role: deps.dbRole },
+          (db) => routePlatformConnection(db, connectionId),
+        );
+        if (!route || route.platform !== platform) {
+          return reply.code(404).send({ error: "unknown_connection" });
+        }
+        const creds = await deps.tx(
+          { tenant: route.tenant_id, actor: `webhook:${platform}`, role: deps.dbRole },
+          (db) => resolvePlatformSecrets(db, connectionId, deps.secretsMasterKey ?? null),
+        );
+
+        let adapter: IChannelAdapter;
+        if (platform === "slack" && creds.signing_secret && creds.bot_token) {
+          adapter = new SlackAdapter({
+            signingSecret: creds.signing_secret,
+            botToken: creds.bot_token,
+            tenantId: route.tenant_id,
+          });
+        } else if (platform === "discord" && creds.public_key && creds.bot_token) {
+          adapter = new DiscordAdapter({
+            publicKey: creds.public_key,
+            botToken: creds.bot_token,
+            tenantId: route.tenant_id,
+          });
+        } else if (platform === "clickup" && creds.webhook_secret && creds.api_token) {
+          adapter = new ClickUpAdapter({
+            webhookSecret: creds.webhook_secret,
+            apiToken: creds.api_token,
+            workspaceId: route.external_workspace_id,
+            tenantId: route.tenant_id,
+          });
+        } else {
+          return reply.code(503).send({ error: "connection_credentials_unavailable" });
+        }
+
+        const adapterReq = toAdapterRequest(req);
+        if (!(await adapter.verifySignature(adapterReq))) {
+          return reply.code(401).send({ error: "invalid_signature" });
+        }
+
+        if (platform === "slack") {
+          const parsedSlack = parseSlackInboundBody(adapterReq);
+          const challenge = getSlackUrlVerificationChallenge(parsedSlack);
+          if (challenge) return reply.code(200).send(challenge);
+          const team =
+            (typeof parsedSlack.team_id === "string" && parsedSlack.team_id) ||
+            (typeof (parsedSlack.team as Record<string, unknown> | undefined)?.id === "string"
+              ? ((parsedSlack.team as Record<string, unknown>).id as string)
+              : "");
+          if (team && team !== route.external_workspace_id) {
+            return reply.code(403).send({ error: "workspace_mismatch" });
+          }
+        }
+        if (platform === "discord") {
+          if (isDiscordPing(adapterReq.body)) {
+            return reply.code(200).send({ type: DISCORD_RESPONSE_TYPE.PONG });
+          }
+          const guild = (adapterReq.body as Record<string, unknown> | null)?.guild_id;
+          if (typeof guild === "string" && guild !== route.external_workspace_id) {
+            return reply.code(403).send({ error: "workspace_mismatch" });
+          }
+        }
+
+        let event: ChannelEvent;
+        try {
+          event = { ...(await adapter.normalizeInbound(adapterReq)), tenant_id: route.tenant_id };
+        } catch (err) {
+          if (err instanceof z.ZodError) {
+            return reply.code(400).send({
+              error: "invalid_request",
+              issues: err.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+            });
+          }
+          return reply.code(400).send({ error: "invalid_request" });
+        }
+
+        if (event.event_type === "passive_message" && !route.live_capture) {
+          return reply
+            .code(200)
+            .send({ status: "dropped", event_id: event.event_id, reason: "live_capture_off" });
+        }
+
+        try {
+          const result = await runWebhookEvent(req, adapter, event, {
+            [adapter.platform]: adapter,
+          });
+          if (platform === "discord") {
+            const t = (adapterReq.body as Record<string, unknown> | null)?.type;
+            if (t === DISCORD_INTERACTION_TYPE.APPLICATION_COMMAND) {
+              return reply.code(200).send(
+                result.status === "accepted_async"
+                  ? { type: DISCORD_RESPONSE_TYPE.DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE }
+                  : {
+                      type: DISCORD_RESPONSE_TYPE.CHANNEL_MESSAGE_WITH_SOURCE,
+                      data: { content: result.response_action?.body_markdown ?? "Processed." },
+                    },
+              );
+            }
+          }
+          return reply.code(result.status === "accepted_async" ? 202 : 200).send(result);
+        } catch (err) {
+          if (err instanceof EscalationForbiddenError) {
+            return reply.code(403).send({ error: "forbidden", message: err.message });
+          }
+          req.log.error(
+            { err, connection_id: connectionId },
+            "connection webhook processing failed",
+          );
+          return reply.code(503).send({ error: "sme_webhook_unavailable" });
+        }
       },
     );
 

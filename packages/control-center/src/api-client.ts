@@ -5,18 +5,21 @@ import type {
   AddTenantMemberRequest,
   AuthConfigResponse,
   AuthMeResponse,
+  BackfillChannel,
   BulkDecideProposalsRequest,
   BulkDecideProposalsResponse,
   ChannelEventPayload,
   CompactionRunRecord,
   CompactionRunRequest,
   CompactionRunResponse,
+  ConnectPlatformRequest,
   CreatedTenantResponse,
   CreateTenantRequest,
   DecideProposalRequest,
   DecideProposalResponse,
   DeflectionMetricsResponse,
   DeflectionTimeframe,
+  DisconnectPlatformResponse,
   EscalationPolicy,
   EscalationSettingsResponse,
   EscalationShadowReport,
@@ -33,6 +36,8 @@ import type {
   InterviewSessionDetailResponse,
   InterviewSessionRecord,
   MemoryGraphResponse,
+  PlatformConnectionRecord,
+  PlatformConnectionsListResponse,
   ProfileSettingsResponse,
   ProposalStatus,
   ReplyInterviewRequest,
@@ -40,9 +45,11 @@ import type {
   ResolveEscalationRequest,
   ResolveEscalationResponse,
   ReviewProposalsListResponse,
+  SmeRingTier,
+  StartBackfillRequest,
+  StartBackfillResponse,
   StartInterviewRequest,
   StartInterviewResponse,
-  SmeRingTier,
   TeacherPolicy,
   TeacherSettingsResponse,
   TenantMemberItem,
@@ -427,5 +434,55 @@ export class SmeApiClient {
       `/api/v1/interviews/sessions/${encodeURIComponent(sessionId)}/complete`,
       {},
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // CC-5: Platform connections and backfill
+  // -------------------------------------------------------------------------
+
+  async listConnections(includeDisconnected = false): Promise<PlatformConnectionsListResponse> {
+    return this.request(
+      "GET",
+      `/api/v1/connections${includeDisconnected ? "?include_disconnected=true" : ""}`,
+    );
+  }
+
+  async connectPlatform(
+    body: ConnectPlatformRequest,
+  ): Promise<{ connection: PlatformConnectionRecord }> {
+    return this.request("POST", "/api/v1/connections", body);
+  }
+
+  async listConnectionChannels(
+    id: string,
+    includePrivate = false,
+  ): Promise<{ channels: BackfillChannel[] }> {
+    return this.request(
+      "GET",
+      `/api/v1/connections/${encodeURIComponent(id)}/channels?include_private=${includePrivate}`,
+    );
+  }
+
+  async startBackfill(id: string, body: StartBackfillRequest): Promise<StartBackfillResponse> {
+    return this.request("POST", `/api/v1/connections/${encodeURIComponent(id)}/backfill`, body);
+  }
+
+  async listConnectionJobs(id: string): Promise<{ jobs: ImportJobRecord[] }> {
+    return this.request("GET", `/api/v1/connections/${encodeURIComponent(id)}/jobs`);
+  }
+
+  async setConnectionLiveCapture(
+    id: string,
+    liveCapture: boolean,
+  ): Promise<{ connection: PlatformConnectionRecord }> {
+    return this.request("PATCH", `/api/v1/connections/${encodeURIComponent(id)}`, {
+      live_capture: liveCapture,
+    });
+  }
+
+  async disconnectPlatform(id: string, removeNotes: boolean): Promise<DisconnectPlatformResponse> {
+    return this.request("DELETE", `/api/v1/connections/${encodeURIComponent(id)}`, {
+      remove_notes: removeNotes,
+    });
   }
 }

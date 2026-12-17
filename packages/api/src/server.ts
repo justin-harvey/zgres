@@ -20,6 +20,7 @@ import {
   type KnowledgeExtractor,
   StubChat,
 } from "@zgres/llm";
+import type { BackfillSourceFactory } from "@zgres/sme";
 import {
   AuditResolveError,
   DEFAULT_SLEEP_JOBS,
@@ -45,6 +46,7 @@ import Fastify, {
 import { z } from "zod";
 import { type Caller, extractBearerToken, hasWorkspaceAdminRole } from "./auth.ts";
 import { registerAuthRoutes } from "./auth-routes.ts";
+import { registerConnectionRoutes } from "./connection-routes.ts";
 import { registerImportRoutes } from "./import-routes.ts";
 import { registerInterviewRoutes } from "./interview-routes.ts";
 import type { JwtUser, SupabaseJwtVerifier } from "./jwt.ts";
@@ -168,6 +170,10 @@ export interface ServerDeps {
   escalationFetch?: typeof fetch;
   /** Optional hook invoked with background shadow-escalation promises (deterministic tests). */
   shadowExecHook?: (promise: Promise<void>) => void;
+  /** Optional hook invoked with background platform backfill promises (deterministic tests). */
+  backfillHook?: (promise: Promise<unknown>) => void;
+  /** Optional backfill source factory override for CC-5 platform connections (tests). */
+  backfillSourceFactory?: BackfillSourceFactory;
   /** Upper bound on generated answer tokens. */
   maxAnswerTokens?: number;
   /** Maps the Authorization header to a caller, or null for 401. */
@@ -475,6 +481,7 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
   registerSettingsRoutes(app, deps);
   registerImportRoutes(app, deps);
   registerInterviewRoutes(app, deps);
+  registerConnectionRoutes(app, deps);
 
   const smeEnabled = deps.sme?.enabled ?? process.env.ZG_SME_ENABLED === "true";
   if (smeEnabled) {

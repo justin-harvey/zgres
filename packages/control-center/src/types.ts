@@ -546,6 +546,14 @@ export interface ImportJobRecord {
   created_by: string;
   created_at: string;
   updated_at: string;
+  /** CC-5 platform backfill fields. */
+  connection_id?: string | null;
+  scope?: Record<string, unknown>;
+  items_scanned?: number;
+  items_captured?: number;
+  items_dropped?: number;
+  drop_reasons?: Record<string, number>;
+  progress?: Record<string, unknown>;
 }
 
 export interface SuggestedEdge {
@@ -798,4 +806,100 @@ export interface ReplyInterviewResponse {
   proposals: ProposedNoteRecord[];
   gaps: InterviewGapReport;
   floor: GroundTruthLiveStatus;
+}
+
+// ---------------------------------------------------------------------------
+// CC-5: Platform connections and backfill
+// ---------------------------------------------------------------------------
+
+export type PlatformName = "slack" | "discord" | "clickup";
+
+export interface PlatformConnectionRecord {
+  id: string;
+  tenant_id: string;
+  platform: PlatformName;
+  display_name: string;
+  external_workspace_id: string;
+  external_workspace_name: string | null;
+  status: "active" | "disconnected";
+  live_capture: boolean;
+  privacy_notice_version: string;
+  privacy_confirmed_by: string;
+  privacy_confirmed_at: string;
+  last_backfill_at: string | null;
+  disconnected_by: string | null;
+  disconnected_at: string | null;
+  removed_notes: boolean | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  webhook_path: string;
+}
+
+export interface PlatformConnectionsListResponse {
+  connections: PlatformConnectionRecord[];
+  platforms: PlatformName[];
+  privacy_notice: { version: string; text: string };
+  secrets_configured: boolean;
+}
+
+export type ConnectPlatformRequest =
+  | {
+      platform: "slack";
+      display_name?: string;
+      bot_token: string;
+      signing_secret: string;
+      privacy_notice_confirmed: true;
+      live_capture?: boolean;
+    }
+  | {
+      platform: "discord";
+      display_name?: string;
+      guild_id: string;
+      bot_token: string;
+      public_key: string;
+      privacy_notice_confirmed: true;
+      live_capture?: boolean;
+    }
+  | {
+      platform: "clickup";
+      display_name?: string;
+      workspace_id: string;
+      api_token: string;
+      webhook_secret: string;
+      privacy_notice_confirmed: true;
+      live_capture?: boolean;
+    };
+
+export interface BackfillChannel {
+  id: string;
+  name: string;
+  kind: "public" | "private" | "list" | "doc";
+  parent?: string | null;
+}
+
+export interface StartBackfillRequest {
+  channel_ids: string[];
+  oldest: string;
+  latest?: string;
+  include_all_members?: boolean;
+  include_private?: boolean;
+  max_messages_per_channel?: number;
+  use_claude?: boolean;
+  consent_confirmed?: boolean;
+}
+
+export interface StartBackfillResponse {
+  job_id: string;
+  channels: BackfillChannel[];
+  status: "pending";
+}
+
+export interface DisconnectPlatformResponse {
+  connection_id: string;
+  secrets_deleted: number;
+  proposals_rejected: number;
+  notes_quarantined: number;
+  notes_kept_locked: number;
+  revocation: { revoked: boolean; detail: string };
 }
