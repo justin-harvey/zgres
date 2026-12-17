@@ -284,6 +284,12 @@ function orb(id) {
         if (id === "orb-overview") location.hash = "#memory";
         selectNode(nodeId);
       },
+      // Focus changed from the canvas (rim click, close button, Escape).
+      onFocus: () => {
+        if (id !== "orb-memory") return;
+        renderSectors(orbs[id]);
+        renderMemoryTable();
+      },
     });
   }
   return orbs[id];
