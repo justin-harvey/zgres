@@ -316,3 +316,207 @@ export interface AddTenantMemberRequest {
   display_name?: string;
   role?: TenantMemberRole;
 }
+
+// 8. CC-2 Setup Wizard, Encrypted Secrets, Teacher & Escalation Policy (ADR-0004, ADR-0005)
+export interface TenantProfile {
+  id: string;
+  name: string;
+  domain: string | null;
+  description: string | null;
+  founder_preferred_channel: SmePlatform;
+  setup_completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProfileSettingsResponse {
+  profile: TenantProfile;
+  role: TenantMemberRole;
+  secrets_encryption_configured: boolean;
+  allowed_escalation_hosts: string[];
+  read_only: boolean;
+}
+
+export interface UpdateProfileRequest {
+  name?: string;
+  domain?: string | null;
+  description?: string | null;
+  founder_preferred_channel?: SmePlatform;
+  mark_setup_complete?: boolean;
+  owner_display_name?: string;
+}
+
+export type SecretProvider =
+  | "anthropic"
+  | "openai"
+  | "mistral"
+  | "gemini"
+  | "openrouter"
+  | "local"
+  | "custom";
+
+export interface TenantSecretMeta {
+  id: string;
+  tenant_id: string;
+  name: string;
+  provider: SecretProvider;
+  storage_kind: "envelope" | "vault" | "env_ref";
+  env_var_name: string | null;
+  last4: string;
+  key_version: number;
+  created_by: string;
+  updated_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UpsertSecretRequest {
+  provider?: SecretProvider;
+  value?: string;
+  env_var_name?: string;
+}
+
+export interface TeacherPolicy {
+  tenant_id: string;
+  enabled: boolean;
+  teacher_mode: "none" | "api" | "agent" | "local";
+  teacher_family: string;
+  external_teacher_consent: boolean;
+  consent_recorded_by: string | null;
+  consent_recorded_at: string | null;
+  stage: "shadow" | "supervised";
+  max_verdicts_per_run: number;
+  max_supersedes_per_run: number;
+  updated_by: string | null;
+  updated_at: string | null;
+  is_default: boolean;
+}
+
+export interface TeacherSettingsResponse {
+  policy: TeacherPolicy;
+  key_status: "found" | "missing";
+}
+
+export type EscalationMode = "none" | "shadow" | "live";
+export type EscalationEndpointKind = "openai_compatible" | "anthropic" | "stub";
+
+export interface EscalationTriggers {
+  on_contradictions: boolean;
+  on_max_hops: boolean;
+  on_ambiguity: boolean;
+  ambiguity_margin: number;
+}
+
+export interface EscalationPolicy {
+  tenant_id: string;
+  mode: EscalationMode;
+  endpoint_kind: EscalationEndpointKind;
+  endpoint_url: string | null;
+  model_id: string | null;
+  model_family: string | null;
+  secret_name: string | null;
+  credential_ref: string | null;
+  triggers: EscalationTriggers;
+  timeout_ms: number;
+  max_output_tokens: number;
+  max_escalations_per_hour: number;
+  monthly_token_cap: number;
+  external_egress_consent: boolean;
+  consent_recorded_by: string | null;
+  consent_recorded_at: string | null;
+  last_test_at: string | null;
+  last_test_result: EscalationTestResult | null;
+  updated_by: string | null;
+  updated_at: string | null;
+  is_default: boolean;
+}
+
+export interface EscalationTestResult {
+  ok: boolean;
+  model_id: string;
+  family: string;
+  endpoint_kind: EscalationEndpointKind;
+  streaming: boolean;
+  ttft_ms: number | null;
+  total_ms: number;
+  approx_tokens: number;
+  tokens_per_sec: number | null;
+  output_preview: string;
+  error?: string;
+}
+
+export interface EscalationUsageSummary {
+  escalations_last_hour: number;
+  tokens_this_month: number;
+  escalations_this_month: number;
+}
+
+export interface EscalationAuditEntry {
+  id: string;
+  actor: string;
+  action: string;
+  target_table: string;
+  reason: string | null;
+  new_state: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface EscalationSettingsResponse {
+  policy: EscalationPolicy;
+  key_status: "found" | "missing" | "not_required";
+  is_local: boolean;
+  usage: EscalationUsageSummary;
+  allowed_hosts: string[];
+  audit_history: EscalationAuditEntry[];
+}
+
+export interface UpdateEscalationPolicyRequest {
+  mode?: EscalationMode;
+  endpoint_kind?: EscalationEndpointKind;
+  endpoint_url?: string | null;
+  model_id?: string | null;
+  model_family?: string | null;
+  secret_name?: string | null;
+  credential_ref?: string | null;
+  triggers?: Partial<EscalationTriggers>;
+  timeout_ms?: number;
+  max_output_tokens?: number;
+  max_escalations_per_hour?: number;
+  monthly_token_cap?: number;
+  external_egress_consent?: boolean;
+}
+
+export interface EscalationShadowSample {
+  id: string;
+  recall_id: string;
+  trigger_reason: "contradictions" | "max_hops" | "ambiguity";
+  fast_model: string;
+  fast_latency_ms: number;
+  fast_citation_count: number;
+  escalation_model: string;
+  escalation_family: string;
+  escalation_latency_ms: number | null;
+  escalation_citation_count: number;
+  estimated_tokens: number;
+  status: "ok" | "timeout" | "error" | "skipped";
+  error_message: string | null;
+  created_at: string;
+}
+
+export interface EscalationShadowReport {
+  window_days: number;
+  total_runs: number;
+  ok_runs: number;
+  failed_runs: number;
+  triggers: {
+    contradictions: number;
+    max_hops: number;
+    ambiguity: number;
+  };
+  avg_fast_latency_ms: number | null;
+  avg_escalation_latency_ms: number | null;
+  fast_citation_rate: number | null;
+  escalation_citation_rate: number | null;
+  total_estimated_tokens: number;
+  recent: EscalationShadowSample[];
+}

@@ -40,6 +40,7 @@ import { type Caller, extractBearerToken, hasWorkspaceAdminRole } from "./auth.t
 import { registerAuthRoutes } from "./auth-routes.ts";
 import type { JwtUser, SupabaseJwtVerifier } from "./jwt.ts";
 import { type RecallSink, RecallUnavailable, runRecall } from "./recall-run.ts";
+import { registerSettingsRoutes } from "./settings-routes.ts";
 import { registerSmeRoutes, type SmeRouteOptions } from "./sme-routes.ts";
 
 export * from "./auth.ts";
@@ -146,6 +147,14 @@ export interface ServerDeps {
   escalation?: EscalationModel | null;
   /** Per-call timeout for escalation before falling back to `chat` (default 15 000 ms). */
   escalationTimeoutMs?: number;
+  /** 32-byte master key for AES-256-GCM envelope encryption of tenant_secrets (ZG_SECRETS_KEY). */
+  secretsMasterKey?: Buffer | null;
+  /** Allowed hostnames for per-tenant escalation endpoints (ZG_ESCALATION_ALLOWED_HOSTS). */
+  escalationAllowedHosts?: readonly string[];
+  /** Optional fetch implementation for escalation connection tests and calls (tests). */
+  escalationFetch?: typeof fetch;
+  /** Optional hook invoked with background shadow-escalation promises (deterministic tests). */
+  shadowExecHook?: (promise: Promise<void>) => void;
   /** Upper bound on generated answer tokens. */
   maxAnswerTokens?: number;
   /** Maps the Authorization header to a caller, or null for 401. */
@@ -189,7 +198,7 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
       reply.header("access-control-allow-origin", origin);
       reply.header("vary", "Origin");
       if (req.method !== "OPTIONS" || !req.headers["access-control-request-method"]) return;
-      reply.header("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
+      reply.header("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
       reply.header(
         "access-control-allow-headers",
         "authorization, content-type, accept, x-tenant-id",
@@ -225,12 +234,10 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
   app.post("/v1/memories/ingest", async (req, reply) => {
     const resolved = await resolveCaller(deps, req);
     if (!resolved.ok)
-      return reply
-        .code(resolved.status)
-        .send({
-          error: resolved.error,
-          ...(resolved.message ? { message: resolved.message } : {}),
-        });
+      return reply.code(resolved.status).send({
+        error: resolved.error,
+        ...(resolved.message ? { message: resolved.message } : {}),
+      });
     const { caller } = resolved;
     const parsed = IngestRequest.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send(invalid(parsed.error));
@@ -250,12 +257,10 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
   app.post("/v1/memories/recall", async (req, reply) => {
     const resolved = await resolveCaller(deps, req);
     if (!resolved.ok)
-      return reply
-        .code(resolved.status)
-        .send({
-          error: resolved.error,
-          ...(resolved.message ? { message: resolved.message } : {}),
-        });
+      return reply.code(resolved.status).send({
+        error: resolved.error,
+        ...(resolved.message ? { message: resolved.message } : {}),
+      });
     const { caller } = resolved;
     const parsed = RecallRequest.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send(invalid(parsed.error));
@@ -336,12 +341,10 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
   app.post("/v1/workers/sleep-cycle/trigger", async (req, reply) => {
     const resolved = await resolveCaller(deps, req);
     if (!resolved.ok)
-      return reply
-        .code(resolved.status)
-        .send({
-          error: resolved.error,
-          ...(resolved.message ? { message: resolved.message } : {}),
-        });
+      return reply.code(resolved.status).send({
+        error: resolved.error,
+        ...(resolved.message ? { message: resolved.message } : {}),
+      });
     const { caller } = resolved;
     if (!hasWorkspaceAdminRole(caller)) return reply.code(403).send({ error: "insufficient_role" });
     const parsed = SleepTriggerRequest.safeParse(req.body ?? {});
@@ -370,12 +373,10 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
   app.get<{ Params: { id: string } }>("/v1/workers/sleep-cycle/:id", async (req, reply) => {
     const resolved = await resolveCaller(deps, req);
     if (!resolved.ok)
-      return reply
-        .code(resolved.status)
-        .send({
-          error: resolved.error,
-          ...(resolved.message ? { message: resolved.message } : {}),
-        });
+      return reply.code(resolved.status).send({
+        error: resolved.error,
+        ...(resolved.message ? { message: resolved.message } : {}),
+      });
     const { caller } = resolved;
     if (!UUID_RE.test(req.params.id)) return reply.code(400).send({ error: "invalid_job_id" });
     try {
@@ -396,12 +397,10 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
   app.get<{ Querystring: Record<string, string> }>("/v1/governance/audit", async (req, reply) => {
     const resolved = await resolveCaller(deps, req);
     if (!resolved.ok)
-      return reply
-        .code(resolved.status)
-        .send({
-          error: resolved.error,
-          ...(resolved.message ? { message: resolved.message } : {}),
-        });
+      return reply.code(resolved.status).send({
+        error: resolved.error,
+        ...(resolved.message ? { message: resolved.message } : {}),
+      });
     const { caller } = resolved;
     const q = AuditListQuery.safeParse(req.query);
     if (!q.success) return reply.code(400).send(invalid(q.error));
@@ -430,12 +429,10 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
   app.post<{ Params: { id: string } }>("/v1/governance/audit/:id/resolve", async (req, reply) => {
     const resolved = await resolveCaller(deps, req);
     if (!resolved.ok)
-      return reply
-        .code(resolved.status)
-        .send({
-          error: resolved.error,
-          ...(resolved.message ? { message: resolved.message } : {}),
-        });
+      return reply.code(resolved.status).send({
+        error: resolved.error,
+        ...(resolved.message ? { message: resolved.message } : {}),
+      });
     const { caller } = resolved;
     if (!caller.admin) return reply.code(403).send({ error: "admin_scope_required" });
     if (!/^[0-9]{1,18}$/.test(req.params.id))
@@ -462,6 +459,7 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
   });
 
   registerAuthRoutes(app, deps);
+  registerSettingsRoutes(app, deps);
 
   const smeEnabled = deps.sme?.enabled ?? process.env.ZG_SME_ENABLED === "true";
   if (smeEnabled) {

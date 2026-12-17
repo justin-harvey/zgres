@@ -7,7 +7,31 @@
  * and shapes the output.
  */
 import { compilePattern, type RuleExpression, STRUCTURAL_PREDICATES } from "@zgres/core";
-import { type Db, type TxRunner, UUID_RE } from "@zgres/store";
+import {
+  buildEscalationModel,
+  checkModelFamilyConsistency,
+  parseAllowedEscalationHosts,
+  testEscalationConnection,
+  validateEscalationEndpoint,
+} from "@zgres/llm";
+import {
+  checkCredentialStatus,
+  type Db,
+  ESCALATION_ENDPOINT_KINDS,
+  ESCALATION_MODES,
+  type EscalationMode,
+  type EscalationPolicyEndpointKind,
+  getEscalationShadowReport,
+  getEscalationUsageSummary,
+  getTenantEscalationPolicy,
+  parseSecretsMasterKey,
+  recordEscalationTestResult,
+  resolveTenantSecret,
+  type TxRunner,
+  type UpsertEscalationPolicyInput,
+  UUID_RE,
+  upsertTenantEscalationPolicy,
+} from "@zgres/store";
 
 export const SYSTEM_TENANT = "00000000-0000-0000-0000-000000000000";
 export const ACTOR_RE = /^[A-Za-z0-9._@-]{1,64}$/;
@@ -355,3 +379,121 @@ export async function ingestRequeue(a: AdminCtx, tenant: string, noteId?: string
     return { requeued: rows[0]?.n ?? 0 };
   });
 }
+
+// --- Escalation model configuration (ADR-0004 ESC-2, ESC-3) -----------------
+
+export async function escalationShow(a: AdminCtx, tenant: string) {
+  const tid = tenant.toLowerCase();
+  const masterKey = parseSecretsMasterKey(process.env.ZG_SECRETS_KEY);
+  return asAdmin(a, tid, async (db) => {
+    const policy = await getTenantEscalationPolicy(db, tid);
+    const usage = await getEscalationUsageSummary(db, tid);
+    const key_status =
+      policy.secret_name || policy.credential_ref
+        ? await checkCredentialStatus(db, {
+            secretName: policy.secret_name,
+            credentialRef: policy.credential_ref,
+            masterKey,
+          })
+        : "not_configured";
+    return { policy, key_status, usage };
+  });
+}
+
+export async function escalationSet(
+  a: AdminCtx,
+  tenant: string,
+  input: UpsertEscalationPolicyInput,
+) {
+  const tid = tenant.toLowerCase();
+  if (input.mode && !ESCALATION_MODES.includes(input.mode)) {
+    throw new CliError(`--mode must be one of ${ESCALATION_MODES.join(", ")}`);
+  }
+  if (input.endpoint_kind && !ESCALATION_ENDPOINT_KINDS.includes(input.endpoint_kind)) {
+    throw new CliError(`--kind must be one of ${ESCALATION_ENDPOINT_KINDS.join(", ")}`);
+  }
+  const allowedHosts = parseAllowedEscalationHosts(process.env.ZG_ESCALATION_ALLOWED_HOSTS);
+  if (input.endpoint_url && input.endpoint_kind !== "stub") {
+    const v = validateEscalationEndpoint(input.endpoint_url, allowedHosts);
+    if (!v.ok) throw new CliError(v.message);
+  }
+  if (input.model_id && input.model_family) {
+    const fc = checkModelFamilyConsistency(input.model_id, input.model_family);
+    if (!fc.ok) throw new CliError(fc.message);
+  }
+  return asAdmin(a, tid, (db) =>
+    upsertTenantEscalationPolicy(db, tid, { ...input, consent_actor: a.actor }),
+  );
+}
+
+export async function escalationConsent(a: AdminCtx, tenant: string, consent: boolean) {
+  const tid = tenant.toLowerCase();
+  return asAdmin(a, tid, (db) =>
+    upsertTenantEscalationPolicy(db, tid, {
+      external_egress_consent: consent,
+      consent_actor: a.actor,
+      ...(!consent ? { mode: "none" } : {}),
+    }),
+  );
+}
+
+export async function escalationEnable(
+  a: AdminCtx,
+  tenant: string,
+  mode: "live" | "shadow" = "live",
+) {
+  return escalationSet(a, tenant, { mode });
+}
+
+export async function escalationDisable(a: AdminCtx, tenant: string) {
+  return escalationSet(a, tenant, { mode: "none" });
+}
+
+export async function escalationTest(a: AdminCtx, tenant: string) {
+  const tid = tenant.toLowerCase();
+  const masterKey = parseSecretsMasterKey(process.env.ZG_SECRETS_KEY);
+  const allowedHosts = parseAllowedEscalationHosts(process.env.ZG_ESCALATION_ALLOWED_HOSTS);
+  const cfg = await asAdmin(a, tid, async (db) => {
+    const policy = await getTenantEscalationPolicy(db, tid);
+    const kind: EscalationPolicyEndpointKind = policy.endpoint_kind;
+    const url = policy.endpoint_url ?? (kind === "anthropic" ? "https://api.anthropic.com" : null);
+    const modelId = policy.model_id ?? (kind === "stub" ? "stub-escalation-v1" : "");
+    const modelFamily = policy.model_family ?? (kind === "stub" ? "stub" : "");
+    if (!modelId || !modelFamily) {
+      throw new CliError("configure --model and --family before running escalation test");
+    }
+    if (kind !== "stub") {
+      if (!url) throw new CliError("configure --url before running escalation test");
+      const v = validateEscalationEndpoint(url, allowedHosts);
+      if (!v.ok) throw new CliError(v.message);
+    }
+    let apiKey: string | undefined;
+    if (policy.secret_name) {
+      apiKey = (await resolveTenantSecret(db, policy.secret_name, masterKey)) ?? undefined;
+    }
+    if (!apiKey && policy.credential_ref) {
+      apiKey = process.env[policy.credential_ref]?.trim() || undefined;
+    }
+    return { kind, url, modelId, modelFamily, apiKey, timeoutMs: policy.timeout_ms };
+  });
+  const model = buildEscalationModel({
+    endpointKind: cfg.kind,
+    endpointUrl: cfg.url,
+    modelId: cfg.modelId,
+    modelFamily: cfg.modelFamily,
+    apiKey: cfg.apiKey,
+    timeoutMs: cfg.timeoutMs,
+  });
+  const result = await testEscalationConnection(model, { timeoutMs: cfg.timeoutMs });
+  await asAdmin(a, tid, (db) =>
+    recordEscalationTestResult(db, tid, result as unknown as Record<string, unknown>),
+  );
+  return result;
+}
+
+export async function escalationShadowReport(a: AdminCtx, tenant: string, days = 30) {
+  const tid = tenant.toLowerCase();
+  return asAdmin(a, tid, (db) => getEscalationShadowReport(db, tid, days, 20));
+}
+
+export type { EscalationMode, EscalationPolicyEndpointKind };

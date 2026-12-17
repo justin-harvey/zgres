@@ -13,15 +13,27 @@ import type {
   CreateTenantRequest,
   DeflectionMetricsResponse,
   DeflectionTimeframe,
+  EscalationPolicy,
+  EscalationSettingsResponse,
+  EscalationShadowReport,
   EscalationStatus,
   EscalationsListResponse,
+  EscalationTestResult,
   IngestEventResponse,
   MemoryGraphResponse,
+  ProfileSettingsResponse,
   ResolveEscalationRequest,
   ResolveEscalationResponse,
   SmeRingTier,
+  TeacherPolicy,
+  TeacherSettingsResponse,
   TenantMemberItem,
   TenantMemberRole,
+  TenantProfile,
+  TenantSecretMeta,
+  UpdateEscalationPolicyRequest,
+  UpdateProfileRequest,
+  UpsertSecretRequest,
   UserTenantMembership,
   WikiDocumentDetail,
   WikiListResponse,
@@ -215,5 +227,95 @@ export class SmeApiClient {
       "DELETE",
       `/api/v1/tenants/${encodeURIComponent(tenantId)}/members/${encodeURIComponent(memberId)}`,
     );
+  }
+
+  // CC-2: Workspace profile, secrets, teacher policy, and escalation settings
+  async getProfileSettings(): Promise<ProfileSettingsResponse> {
+    return this.request("GET", "/api/v1/settings/profile");
+  }
+
+  async updateProfileSettings(body: UpdateProfileRequest): Promise<{ profile: TenantProfile }> {
+    return this.request("PATCH", "/api/v1/settings/profile", body);
+  }
+
+  async listSecrets(): Promise<{ secrets: TenantSecretMeta[]; encryption_configured: boolean }> {
+    return this.request("GET", "/api/v1/secrets");
+  }
+
+  async upsertSecret(
+    name: string,
+    body: UpsertSecretRequest,
+  ): Promise<{ secret: TenantSecretMeta }> {
+    return this.request("PUT", `/api/v1/secrets/${encodeURIComponent(name)}`, body);
+  }
+
+  async deleteSecret(name: string): Promise<{ deleted: true; name: string }> {
+    return this.request("DELETE", `/api/v1/secrets/${encodeURIComponent(name)}`);
+  }
+
+  async getTeacherSettings(): Promise<TeacherSettingsResponse> {
+    return this.request("GET", "/api/v1/settings/teacher");
+  }
+
+  async updateTeacherSettings(
+    body: Partial<
+      Pick<
+        TeacherPolicy,
+        | "enabled"
+        | "teacher_mode"
+        | "teacher_family"
+        | "stage"
+        | "max_verdicts_per_run"
+        | "max_supersedes_per_run"
+        | "external_teacher_consent"
+      >
+    >,
+  ): Promise<{ policy: TeacherPolicy }> {
+    return this.request("PUT", "/api/v1/settings/teacher", body);
+  }
+
+  async setTeacherConsent(consent: boolean): Promise<{ policy: TeacherPolicy }> {
+    return this.request("POST", "/api/v1/settings/teacher/consent", { consent });
+  }
+
+  async getEscalationSettings(): Promise<EscalationSettingsResponse> {
+    return this.request("GET", "/api/v1/settings/escalation");
+  }
+
+  async updateEscalationSettings(
+    body: UpdateEscalationPolicyRequest,
+  ): Promise<{ policy: EscalationPolicy }> {
+    return this.request("PUT", "/api/v1/settings/escalation", body);
+  }
+
+  async setEscalationConsent(consent: boolean): Promise<{ policy: EscalationPolicy }> {
+    return this.request("POST", "/api/v1/settings/escalation/consent", { consent });
+  }
+
+  async testEscalationConnection(
+    body: Partial<
+      Pick<
+        UpdateEscalationPolicyRequest,
+        | "endpoint_kind"
+        | "endpoint_url"
+        | "model_id"
+        | "model_family"
+        | "secret_name"
+        | "credential_ref"
+        | "timeout_ms"
+      >
+    > = {},
+  ): Promise<{ test: EscalationTestResult; policy: EscalationPolicy | null }> {
+    return this.request("POST", "/api/v1/settings/escalation/test", body);
+  }
+
+  async getEscalationShadowReport(
+    opts: { days?: number; limit?: number } = {},
+  ): Promise<EscalationShadowReport> {
+    const params = new URLSearchParams();
+    if (opts.days !== undefined) params.set("days", String(opts.days));
+    if (opts.limit !== undefined) params.set("limit", String(opts.limit));
+    const qs = params.toString();
+    return this.request("GET", `/api/v1/settings/escalation/shadow-report${qs ? `?${qs}` : ""}`);
   }
 }
