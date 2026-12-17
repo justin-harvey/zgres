@@ -10,7 +10,7 @@
  * CDN. Only a request carrying another key from ZG_API_KEYS reaches the
  * writable app.
  */
-import { bearerAuth, buildServer, parseApiKeys } from "@zgres/api";
+import { bearerAuth, buildServer, jwtVerifierFromEnv, parseApiKeys } from "@zgres/api";
 import { chatFromEnv, embedderFromEnv } from "@zgres/llm";
 import { poolTx } from "@zgres/store";
 import type { FastifyInstance } from "fastify";
@@ -45,6 +45,12 @@ function getApp(mode: "demo" | "full"): FastifyInstance {
   });
 
   const readOnly = mode === "demo";
+  const supabaseUrl = (process.env.ZG_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(
+    /\/+$/,
+    "",
+  );
+  const supabaseAnonKey =
+    process.env.ZG_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || undefined;
   const app = buildServer(
     {
       tx: poolTx(pool, { readOnly }),
@@ -54,6 +60,11 @@ function getApp(mode: "demo" | "full"): FastifyInstance {
         ? Number(process.env.ZG_CHAT_MAX_TOKENS)
         : 512,
       authenticate: bearerAuth(keys),
+      jwtVerifier: jwtVerifierFromEnv(),
+      supabaseConfig:
+        supabaseUrl || supabaseAnonKey
+          ? { url: supabaseUrl || undefined, anonKey: supabaseAnonKey }
+          : undefined,
       dbRole: process.env.ZG_DB_ROLE || undefined,
       readOnly,
       sme: { enabled: true },

@@ -19,6 +19,7 @@ import {
   getSleepRun,
   ingestNote,
   listAudit,
+  listUserTenants,
   NEIGHBORHOOD_MAX_DEPTH,
   NEIGHBORHOOD_MAX_NODES,
   neighborhood,
@@ -29,13 +30,20 @@ import {
   type TxRunner,
   UUID_RE,
 } from "@zgres/store";
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
+import Fastify, {
+  type FastifyInstance,
+  type FastifyRequest,
+  type FastifyServerOptions,
+} from "fastify";
 import { z } from "zod";
-import type { Caller } from "./auth.ts";
+import { type Caller, extractBearerToken, hasWorkspaceAdminRole } from "./auth.ts";
+import { registerAuthRoutes } from "./auth-routes.ts";
+import type { JwtUser, SupabaseJwtVerifier } from "./jwt.ts";
 import { type RecallSink, RecallUnavailable, runRecall } from "./recall-run.ts";
 import { registerSmeRoutes, type SmeRouteOptions } from "./sme-routes.ts";
 
 export * from "./auth.ts";
+export * from "./jwt.ts";
 export * from "./recall-run.ts";
 
 export const MAX_CONTENT_CHARS = 100_000;
@@ -142,6 +150,10 @@ export interface ServerDeps {
   maxAnswerTokens?: number;
   /** Maps the Authorization header to a caller, or null for 401. */
   authenticate: (authorization: string | undefined) => Caller | null;
+  /** Optional Supabase Auth JWT verifier for human sign-in (CC-1, ADR-0005 D6). */
+  jwtVerifier?: SupabaseJwtVerifier | null;
+  /** Public Supabase client config exposed by GET /api/v1/auth/config (never secrets). */
+  supabaseConfig?: { url?: string; anonKey?: string };
   /** SET LOCAL ROLE for request transactions (e.g. zg_api when the login role is broader). */
   dbRole?: string | undefined;
   /** Judge for semantic_veto rules with no deterministic predicate (never the answering model). */
@@ -178,7 +190,10 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
       reply.header("vary", "Origin");
       if (req.method !== "OPTIONS" || !req.headers["access-control-request-method"]) return;
       reply.header("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
-      reply.header("access-control-allow-headers", "authorization, content-type, accept");
+      reply.header(
+        "access-control-allow-headers",
+        "authorization, content-type, accept, x-tenant-id",
+      );
       reply.header("access-control-max-age", "600");
       // Chrome Private Network Access: a public page calling localhost.
       if (req.headers["access-control-request-private-network"] === "true")
@@ -208,8 +223,15 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
   }));
 
   app.post("/v1/memories/ingest", async (req, reply) => {
-    const caller = deps.authenticate(req.headers.authorization);
-    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    const resolved = await resolveCaller(deps, req);
+    if (!resolved.ok)
+      return reply
+        .code(resolved.status)
+        .send({
+          error: resolved.error,
+          ...(resolved.message ? { message: resolved.message } : {}),
+        });
+    const { caller } = resolved;
     const parsed = IngestRequest.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send(invalid(parsed.error));
     try {
@@ -226,8 +248,15 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
   });
 
   app.post("/v1/memories/recall", async (req, reply) => {
-    const caller = deps.authenticate(req.headers.authorization);
-    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    const resolved = await resolveCaller(deps, req);
+    if (!resolved.ok)
+      return reply
+        .code(resolved.status)
+        .send({
+          error: resolved.error,
+          ...(resolved.message ? { message: resolved.message } : {}),
+        });
+    const { caller } = resolved;
     const parsed = RecallRequest.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send(invalid(parsed.error));
     const ctrl = new AbortController();
@@ -277,8 +306,13 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
   app.get<{ Params: { note_id: string }; Querystring: Record<string, string> }>(
     "/v1/graph/neighborhood/:note_id",
     async (req, reply) => {
-      const caller = deps.authenticate(req.headers.authorization);
-      if (!caller) return reply.code(401).send({ error: "unauthorized" });
+      const resolved = await resolveCaller(deps, req);
+      if (!resolved.ok)
+        return reply.code(resolved.status).send({
+          error: resolved.error,
+          ...(resolved.message ? { message: resolved.message } : {}),
+        });
+      const { caller } = resolved;
       const id = req.params.note_id;
       if (!UUID_RE.test(id)) return reply.code(400).send({ error: "invalid_note_id" });
       const q = NeighborhoodQuery.safeParse(req.query);
@@ -300,8 +334,16 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
   );
 
   app.post("/v1/workers/sleep-cycle/trigger", async (req, reply) => {
-    const caller = deps.authenticate(req.headers.authorization);
-    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    const resolved = await resolveCaller(deps, req);
+    if (!resolved.ok)
+      return reply
+        .code(resolved.status)
+        .send({
+          error: resolved.error,
+          ...(resolved.message ? { message: resolved.message } : {}),
+        });
+    const { caller } = resolved;
+    if (!hasWorkspaceAdminRole(caller)) return reply.code(403).send({ error: "insufficient_role" });
     const parsed = SleepTriggerRequest.safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send(invalid(parsed.error));
     try {
@@ -326,8 +368,15 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
   });
 
   app.get<{ Params: { id: string } }>("/v1/workers/sleep-cycle/:id", async (req, reply) => {
-    const caller = deps.authenticate(req.headers.authorization);
-    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    const resolved = await resolveCaller(deps, req);
+    if (!resolved.ok)
+      return reply
+        .code(resolved.status)
+        .send({
+          error: resolved.error,
+          ...(resolved.message ? { message: resolved.message } : {}),
+        });
+    const { caller } = resolved;
     if (!UUID_RE.test(req.params.id)) return reply.code(400).send({ error: "invalid_job_id" });
     try {
       const run = await getSleepRun(
@@ -345,8 +394,15 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
   });
 
   app.get<{ Querystring: Record<string, string> }>("/v1/governance/audit", async (req, reply) => {
-    const caller = deps.authenticate(req.headers.authorization);
-    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    const resolved = await resolveCaller(deps, req);
+    if (!resolved.ok)
+      return reply
+        .code(resolved.status)
+        .send({
+          error: resolved.error,
+          ...(resolved.message ? { message: resolved.message } : {}),
+        });
+    const { caller } = resolved;
     const q = AuditListQuery.safeParse(req.query);
     if (!q.success) return reply.code(400).send(invalid(q.error));
     try {
@@ -372,8 +428,15 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
   });
 
   app.post<{ Params: { id: string } }>("/v1/governance/audit/:id/resolve", async (req, reply) => {
-    const caller = deps.authenticate(req.headers.authorization);
-    if (!caller) return reply.code(401).send({ error: "unauthorized" });
+    const resolved = await resolveCaller(deps, req);
+    if (!resolved.ok)
+      return reply
+        .code(resolved.status)
+        .send({
+          error: resolved.error,
+          ...(resolved.message ? { message: resolved.message } : {}),
+        });
+    const { caller } = resolved;
     if (!caller.admin) return reply.code(403).send({ error: "admin_scope_required" });
     if (!/^[0-9]{1,18}$/.test(req.params.id))
       return reply.code(400).send({ error: "invalid_audit_id" });
@@ -398,12 +461,97 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
     }
   });
 
+  registerAuthRoutes(app, deps);
+
   const smeEnabled = deps.sme?.enabled ?? process.env.ZG_SME_ENABLED === "true";
   if (smeEnabled) {
     registerSmeRoutes(app, deps, deps.sme);
   }
 
   return app;
+}
+
+export type CallerResolution =
+  | { ok: true; caller: Caller }
+  | { ok: false; status: number; error: string; message?: string };
+
+/** Verifies a Supabase Auth JWT on the request without requiring an active tenant. */
+export async function resolveJwtUser(
+  deps: ServerDeps,
+  req: FastifyRequest,
+): Promise<JwtUser | null> {
+  if (!deps.jwtVerifier?.configured) return null;
+  const token = extractBearerToken(req.headers.authorization);
+  if (!token) return null;
+  return deps.jwtVerifier.verifyToken(token);
+}
+
+/**
+ * Authenticates a request via API key (sync) or Supabase Auth JWT (async + tenant_members lookup).
+ * For JWT callers, honors `X-Tenant-Id` only when the user is a member of that tenant.
+ */
+export async function resolveCaller(
+  deps: ServerDeps,
+  req: FastifyRequest,
+): Promise<CallerResolution> {
+  const apiCaller = deps.authenticate(req.headers.authorization);
+  if (apiCaller) return { ok: true, caller: { authKind: "api_key", ...apiCaller } };
+
+  const jwtUser = await resolveJwtUser(deps, req);
+  if (!jwtUser) return { ok: false, status: 401, error: "unauthorized" };
+
+  const rawTenantHeader = req.headers["x-tenant-id"];
+  const requestedTenant =
+    typeof rawTenantHeader === "string" ? rawTenantHeader.trim().toLowerCase() : "";
+  if (requestedTenant && !UUID_RE.test(requestedTenant)) {
+    return { ok: false, status: 400, error: "invalid_tenant_id" };
+  }
+
+  try {
+    const memberships = await deps.tx(
+      { tenant: null, actor: `user:${jwtUser.userId}`, role: deps.dbRole },
+      (db) => listUserTenants(db, jwtUser.userId),
+    );
+    const chosen = requestedTenant
+      ? memberships.find((m) => m.tenant_id.toLowerCase() === requestedTenant)
+      : ((jwtUser.appMetadataTenantId
+          ? memberships.find((m) => m.tenant_id.toLowerCase() === jwtUser.appMetadataTenantId)
+          : undefined) ?? memberships[0]);
+
+    if (!chosen) {
+      if (requestedTenant) {
+        return {
+          ok: false,
+          status: 403,
+          error: "tenant_forbidden",
+          message: "You are not a member of the requested SME.",
+        };
+      }
+      return {
+        ok: false,
+        status: 403,
+        error: "no_tenant_membership",
+        message: "Create or join an SME workspace first.",
+      };
+    }
+
+    return {
+      ok: true,
+      caller: {
+        tenant: chosen.tenant_id.toLowerCase(),
+        actor: `user:${jwtUser.userId}`,
+        admin: chosen.role === "owner" || chosen.role === "admin",
+        authKind: "jwt",
+        userId: jwtUser.userId,
+        email: jwtUser.email || chosen.email,
+        displayName: jwtUser.displayName ?? chosen.display_name,
+        memberRole: chosen.role,
+      },
+    };
+  } catch (err) {
+    req.log.error({ err }, "tenant membership lookup failed");
+    return { ok: false, status: 503, error: "auth_unavailable" };
+  }
 }
 
 function invalid(error: z.ZodError) {

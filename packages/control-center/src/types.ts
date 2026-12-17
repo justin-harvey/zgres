@@ -255,3 +255,64 @@ export interface IngestEventResponse {
   response_action?: ChannelOutboundAction;
   approval_card?: ChannelOutboundAction;
 }
+
+// 7. CC-1 Auth, SME Workspaces, and Tenant Members (ADR-0005 D1, D6)
+export type TenantMemberRole = "owner" | "admin" | "member";
+
+export interface AuthConfigResponse {
+  supabase_auth_enabled: boolean;
+  supabase_url: string | null;
+  supabase_anon_key: string | null;
+  read_only: boolean;
+}
+
+export interface UserTenantMembership {
+  tenant_id: string;
+  tenant_name: string;
+  role: TenantMemberRole;
+  email?: string;
+  display_name?: string | null;
+  founder_preferred_channel?: SmePlatform;
+  created_at?: string;
+}
+
+export interface AuthMeResponse {
+  auth_kind: "api_key" | "jwt";
+  user: {
+    id: string;
+    email: string | null;
+    display_name: string | null;
+  };
+  tenants: UserTenantMembership[];
+}
+
+export interface CreateTenantRequest {
+  name: string;
+  founder_preferred_channel?: SmePlatform;
+}
+
+export interface CreatedTenantResponse {
+  tenant_id: string;
+  tenant_name: string;
+  role: TenantMemberRole;
+  founder_preferred_channel: SmePlatform;
+  created_at: string;
+}
+
+export interface TenantMemberItem {
+  id: string;
+  tenant_id: string;
+  user_id: string;
+  email: string;
+  display_name: string | null;
+  role: TenantMemberRole;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AddTenantMemberRequest {
+  user_id: string;
+  email: string;
+  display_name?: string;
+  role?: TenantMemberRole;
+}

@@ -7,13 +7,37 @@
  * another tenant (axiom:tenant_isolation, ADR-0001 D13).
  */
 import { createHash, randomBytes } from "node:crypto";
-import { UUID_RE } from "@zgres/store";
+import { type TenantMemberRole, UUID_RE } from "@zgres/store";
 
 export interface Caller {
   tenant: string;
   actor: string;
-  /** Admin-scoped key: may resolve its tenant's governance escalations. */
+  /** Admin-scoped key or owner/admin human member: may resolve governance escalations and manage workspace. */
   admin?: boolean;
+  /** Authentication mechanism: machine API key or human Supabase Auth JWT. */
+  authKind?: "api_key" | "jwt";
+  /** Supabase Auth `sub` when authenticated via JWT. */
+  userId?: string;
+  /** Authenticated human email when authenticated via JWT. */
+  email?: string;
+  /** Authenticated human display name when authenticated via JWT. */
+  displayName?: string | null;
+  /** Tenant membership role when authenticated via JWT. */
+  memberRole?: TenantMemberRole;
+}
+
+/** Returns true if the caller has at least admin privileges (`owner` or `admin` for JWT, or any machine API key unless requireAdminScope is true). */
+export function hasWorkspaceAdminRole(caller: Caller, requireAdminScope = false): boolean {
+  if (caller.authKind === "jwt") {
+    return caller.memberRole === "owner" || caller.memberRole === "admin";
+  }
+  return requireAdminScope ? Boolean(caller.admin) : true;
+}
+
+/** Extracts a raw Bearer token from an Authorization header. */
+export function extractBearerToken(authorization: string | undefined): string | null {
+  const m = /^Bearer (\S+)$/.exec((authorization ?? "").trim());
+  return m?.[1] ?? null;
 }
 
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");

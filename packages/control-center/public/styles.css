@@ -908,3 +908,48 @@ select:disabled {
 .gap .cite {
   text-align: left;
 }
+
+/* CC-1 Workspace switcher & account view */
+.workspace-box {
+  padding: 6px 8px 10px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.workspace-box .ws-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.workspace-box select {
+  width: 100%;
+  font-size: 13px;
+  padding: 4px 6px;
+}
+.workspace-box .ws-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 5px;
+  overflow: hidden;
+}
+.workspace-box .ws-meta .small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--head);
+  margin-bottom: 16px;
+}

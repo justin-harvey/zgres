@@ -1,9 +1,12 @@
 # BACKLOG
 
 ## ▶ NEXT SESSION PICKUP
-- **Updated:** 2026-12-16 · **Worktree:** `/home/nah/zgres` · **Branch:** `main` (unified: `m7-v2-topology` `0015`–`0019` merged with `main` `0020`–`0023` + SME-0..6 + utilitarian Control Center rebuild)
-- **Next concrete step:** Start **CC-1** (`cc-1-auth-shell` branched off unified `main`): `0024_tenant_members.sql`, Supabase Auth JWT verification + role checks on `/api/v1/*`, tenant/member management routes, and sign-in + SME switcher in `packages/control-center`.
-- **2026-12-16 (late), on `main`:** Control Center rebuilt in the utilitarian style of the ADR-0005 mockup, with the INman-style memory orb as its one strong visual (`packages/control-center/public`: `index.html`, `app.html`, `styles.css`, `app.js`, `orb.js`). Public demo is read-only (`readOnly`, `corsOrigins`, `poolTx(..., { readOnly })`).
+- **Updated:** 2026-12-16 · **Worktree:** `/home/nah/zgres` · **Branch:** `cc-1-auth-shell` (branched off unified `main` at `9ff9be3`)
+- **Verified gates (2026-12-16):** `pnpm typecheck` clean; `pnpm exec biome check packages db` clean (112 files, 0 errors); `pnpm test` **112/112** passing; `pnpm test:db` **126/126** passing on a clean DB migrated from scratch (`0001`–`0024`, incl. `db/tests/cc1_auth.test.ts` and `execute_lockdown.test.ts`).
+- **Landed this session:**
+  - Unified `main` (`m7-v2-topology` `0015`–`0019` merged with `main` `0020`–`0023` + SME-0..6 + Control Center rebuild, pushed at `9ff9be3`).
+  - **CC-1 sign-in, tenant_members roles, and Control Center workspace shell** on `cc-1-auth-shell`: migration `0024_tenant_members.sql` (`tenant_members`, RLS, `ERR-LAST-OWNER` trigger, locked-down `zg_user_tenants` + `zg_create_tenant_with_owner`), zero-dependency Supabase Auth JWT verifier (`packages/api/src/jwt.ts`, HS256 + RS256/ES256 JWKS), role-checked `/api/v1/*` + `/v1/*` routes (`packages/api/src/auth-routes.ts`, `server.ts`, `sme-routes.ts`, `main.ts`, `netlify/src/api.ts`), and sign-in + SME switcher + team member management in `packages/control-center`.
+- **Next concrete step:** Merge `cc-1-auth-shell` into `main` (when Justin asks) and start **CC-2** (setup wizard + settings, encrypted `tenant_secrets`, escalation model policy/test/shadow per ADR-0004 ESC-2 to ESC-5).
 - **Open / human-only items:** M6 Claude Code MCP exercise; `ANTHROPIC_API_KEY` for live teacher; Justin's mockup feedback before CC-2; live recall anchor-slot finding (constitution notes crowding out tenant facts in small tenants).
 
 Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file holds what is still open across milestones.
@@ -26,7 +29,7 @@ Living list of open items. Milestone scope lives in BUILD-PLAN.md; this file hol
 - **Multi-Channel SME (SME-0 to SME-6 done and merged to `main`, 2026-12-16):** `SME-0` (`docs/adr/0003-multi-channel-sme.md` Accepted), `SME-1` (`0020_sme_foundation.sql`, `packages/sme`, `/api/v1/events/ingest` + `/api/v1/memory/graph`), `SME-2` (`0021_sme_router_escalation.sql`, Layer 3 router + confidence gate + multi-hop traversal, Layer 4 escalation state machine + `zg_sme_resolve_escalation`), `SME-3` (`DiscordAdapter`, `SlackAdapter`, `TwilioAdapter`, `EmailAdapter`, `/api/v1/identities`, `/api/v1/webhooks/*`), `SME-4` (`0022_sme_compaction_wiki.sql`, Flow D compaction, versioned `wiki_documents` SOP compiler, `compaction_runs` diff summary, `sme_query_events` deflection telemetry), `SME-5` (`0023_sme_clickup_artifacts.sql`, `ClickUpAdapter`, Scheduled Doc Diff Sync, Flow D overnight SOP drift detection), and `SME-6` (`packages/control-center`, zero-dependency utilitarian Control Center SPA + Memory Orb at `/app`, landing page at `/`, read-only public demo on Netlify).
 - **Escalation model configuration (ADR-0004, Proposed 2026-12-16):** option D. **ESC-1 done** (`f1a7dc3`). ESC-2 to ESC-5 live inside CC-2.
 - **Control Center, setup wizard and agent-assisted population (ADR-0005, Proposed 2026-12-16):**
-  - **CC-1 (next):** sign-in (Supabase Auth, `tenant_members` roles), SME switcher and member management extending `packages/control-center` at `/app`.
+  - **CC-1 (done on `cc-1-auth-shell`, 2026-12-16):** migration `0024_tenant_members.sql` (`owner`/`admin`/`member` roles, RLS, last-owner guard, `zg_user_tenants`, `zg_create_tenant_with_owner`), Supabase Auth JWT verification (HS256 + RS256/ES256 JWKS) in `packages/api`, role checks on `/api/v1/*` and `/v1/*`, `/api/v1/auth/*` + `/api/v1/tenants*` routes, and sign-in + SME switcher + team management in `packages/control-center` at `/app`. Gates: 112/112 unit, 126/126 DB (incl. cross-tenant isolation & role tests in `db/tests/cc1_auth.test.ts`).
   - **CC-2:** setup wizard + settings, encrypted `tenant_secrets`, escalation model step (ESC-2 to ESC-5).
   - **CC-3:** document import, extraction agent, review queue.
   - **CC-4:** interview mode, "lock as rule".
