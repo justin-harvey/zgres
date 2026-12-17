@@ -224,10 +224,28 @@ async function checkHealth() {
     el.textContent = "API unreachable";
   }
   $("demo-banner").classList.toggle("hidden", !isReadOnly());
+  applyReadOnly();
   return state.health;
 }
 
 const isReadOnly = () => !!state.health?.read_only;
+
+const RO_HINT = "Read-only demo. Build your own to try this.";
+/** Attributes for a write control: disabled with a hint on the read-only demo. */
+const ro = () => (isReadOnly() ? ` disabled title="${RO_HINT}"` : "");
+/** Hint shown next to disabled write controls on the read-only demo. */
+const roHint = () => (isReadOnly() ? `<span class="muted small">${RO_HINT}</span>` : "");
+
+/** Static write controls (marked data-write in app.html) follow the read-only flag. */
+function applyReadOnly() {
+  const on = isReadOnly();
+  for (const el of document.querySelectorAll("[data-write]")) {
+    el.disabled = on;
+    if (on) el.title = RO_HINT;
+    else el.removeAttribute("title");
+  }
+  for (const el of document.querySelectorAll(".ro-hint")) el.classList.toggle("hidden", !on);
+}
 
 /** False (and says why) when the connected server is the read-only demo. */
 function writable() {
@@ -315,17 +333,32 @@ async function showOverview() {
     ? `Last clean-up ${ago(comp.completed_at || comp.started_at)}`
     : "No clean-up has run yet";
 
-  const stat = (label, value, small = "") =>
-    `<div><dt>${esc(label)}</dt><dd>${esc(value)}${small ? `<small>${esc(small)}</small>` : ""}</dd></div>`;
+  // `small` sits on its own line; `srPrefix` is read before it by screen readers
+  // so "1" and "0.9%" never run together as "10.9%".
+  const stat = (label, value, small = "", srPrefix = "") =>
+    `<div><dt>${esc(label)}</dt><dd>${esc(value)}${small ? `<small>${srPrefix ? `<span class="sr">${esc(srPrefix)} </span>` : ""}${esc(small)}</small>` : ""}</dd></div>`;
+  const share = (n) => (total ? `${pct(n / total)}` : "");
+  const ringStats = [
+    ["Core", rings.core],
+    ["Connective", rings.active],
+    ["Exterior", rings.perimeter],
+  ]
+    .filter(([, n]) => n > 0)
+    .map(([label, n]) => stat(label, n, share(n), "of all notes,"));
+  const asked = metrics?.total_queries || 0;
+  const answeredStat = !metrics
+    ? stat("Answered from memory", "–")
+    : !metrics.automated_resolutions
+      ? `<div><dt>Answered from memory</dt><dd class="dd-text">${asked ? `None yet<small>${asked} asked in 7 days, all sent to a person</small>` : "No questions yet"}</dd></div>`
+      : stat("Answered from memory", pct(metrics.deflection_rate), "last 7 days");
   $("overview-stats").innerHTML = [
     stat("Active notes", total),
-    stat("Core", rings.core, total ? pct(rings.core / total) : ""),
-    stat("Connective", rings.active),
-    stat("Exterior", rings.perimeter),
+    ...ringStats,
     stat("Waiting for review", pending.length),
-    stat("Answered from memory", metrics ? pct(metrics.deflection_rate) : "–", "7 days"),
+    answeredStat,
     stat("Wiki pages", (wiki.documents || []).length),
   ].join("");
+  $("overview-rings-note").classList.toggle("hidden", total === 0);
 
   if (graph) orb("orb-overview").setData(graph.nodes, graph.edges);
 
@@ -383,7 +416,7 @@ function modelRows(h) {
       "Claude, set on the worker",
       '<span class="muted">Server setting</span>',
     ),
-    row("Escalation model", "Not set", '<span class="muted">Not built yet (ESC-1)</span>'),
+    row("Escalation model", "Not set", '<span class="muted">Coming soon</span>'),
   ];
 }
 
@@ -397,6 +430,8 @@ async function ask(question, hops) {
   out.textContent = "";
   out.classList.add("pending");
   $("ask-meta").textContent = "Searching memory…";
+  $("ask-detail").textContent = "";
+  $("ask-check").innerHTML = "";
   table($("ask-context"), ["#", "Note", "Whose"], []);
   $("ask-go").disabled = true;
   try {
@@ -412,6 +447,7 @@ async function ask(question, hops) {
     let trace = null;
     let done = null;
     let error = null;
+    let check = null;
     const reader = res.body.getReader();
     const dec = new TextDecoder();
     let buf = "";
@@ -427,8 +463,10 @@ async function ask(question, hops) {
         if (ev === "delta") out.textContent = (out.textContent + data.token).trimStart();
         else if (ev === "traversal_trace") {
           trace = data;
-          $("ask-meta").textContent =
-            `${data.anchors_identified} starting notes, ${data.traversed_nodes} reached by walking links. Writing…`;
+          $("ask-meta").textContent = `${foundLine(data)}. Writing…`;
+        } else if (ev === "governance_status") {
+          if (data.phase === "final") check = data;
+          else if (data.discard_streamed) out.textContent = "";
         } else if (ev === "complete") done = data;
         else if (ev === "error") error = data;
       }
@@ -438,16 +476,14 @@ async function ask(question, hops) {
     if (done?.finish_reason === "no_context" && !out.textContent)
       out.textContent = "The stored memory does not cover this question.";
     const bits = [];
-    if (trace)
-      bits.push(
-        `${trace.anchors_identified} starting notes, ${trace.traversed_nodes} reached by walking links`,
-      );
-    if (done) {
-      bits.push(`${done.citation_ids.length} cited`);
-      bits.push(`${(done.total_ms / 1000).toFixed(1)} s with ${done.model}`);
-    }
-    if (error) bits.push(`model error: ${error.error || "failed"}`);
-    $("ask-meta").textContent = bits.join(" · ");
+    if (trace) bits.push(foundLine(trace));
+    if (done) bits.push(`cited ${done.citation_ids.length}`);
+    $("ask-meta").textContent = bits.length ? `${bits.join(", ")}.` : "";
+    const detail = [];
+    if (done) detail.push(`${(done.total_ms / 1000).toFixed(1)} s`, `model ${done.model}`);
+    if (error) detail.push(`model error: ${error.error || "failed"}`);
+    $("ask-detail").textContent = detail.join(" · ");
+    $("ask-check").innerHTML = checkBadge(check);
     await renderAskContext(done);
   } catch (err) {
     out.classList.remove("pending");
@@ -456,6 +492,33 @@ async function ask(question, hops) {
   } finally {
     $("ask-go").disabled = false;
   }
+}
+
+/** "Found 3 notes, followed links to 2 more" from a traversal_trace event. */
+function foundLine(t) {
+  const n = t.anchors_identified;
+  return `Found ${n} ${n === 1 ? "note" : "notes"}, followed links to ${t.traversed_nodes} more`;
+}
+
+const CHECK_HELP =
+  "Before an answer is shown, it is checked against the locked rules. Answers that break a rule are redrafted or blocked.";
+
+/** Rules check badge from the final governance_status event (doc 03 post-check). */
+function checkBadge(c) {
+  if (!c) return "";
+  const n = (c.violations || []).reduce((a, v) => a + (v.count || 1), 0);
+  const label = {
+    passed: ["ok", "Rules check: passed"],
+    flagged: ["warn", `Rules check: flagged ${n}`],
+    remediated: ["warn", "Rules check: fixed before showing"],
+    redrafted: ["warn", "Rules check: redrafted to follow a rule"],
+    blocked: ["bad", "Rules check: blocked"],
+  }[c.post_check] || ["muted", `Rules check: ${c.post_check}`];
+  const list = (c.violations || [])
+    .map((v) => `<li>${esc(v.rule)} <span class="muted">(${esc(v.action)})</span></li>`)
+    .join("");
+  return `<span class="check ${label[0]}" title="${esc(CHECK_HELP)}">${esc(label[1])}</span>
+    <span class="muted small">${esc(CHECK_HELP)}</span>${list ? `<ul class="small">${list}</ul>` : ""}`;
 }
 
 async function renderAskContext(done) {
@@ -624,15 +687,23 @@ function renderEscalations(target) {
     state.escalations.map((e) => {
       const answer =
         e.status === "pending"
-          ? `<td class="answer-cell"><textarea rows="2" data-answer="${esc(e.id)}" placeholder="Your answer, saved as a locked rule"></textarea>
-             <button class="btn pri sm" type="button" data-resolve="${esc(e.id)}" data-action="approve">Approve and lock</button>
-             <button class="btn sm" type="button" data-resolve="${esc(e.id)}" data-action="reject">Reject</button></td>`
+          ? `<td class="answer-cell"><textarea rows="2" data-answer="${esc(e.id)}" placeholder="${isReadOnly() ? RO_HINT : "Your answer, saved as a locked rule"}"${ro()}></textarea>
+             <button class="btn pri sm" type="button" data-resolve="${esc(e.id)}" data-action="approve"${ro()}>Approve and lock</button>
+             <button class="btn sm" type="button" data-resolve="${esc(e.id)}" data-action="reject"${ro()}>Reject</button></td>`
           : `<td>${esc(e.founder_response || e.status.replace(/_/g, " "))}${e.locked_note_id ? ` ${citeBtn(e.locked_note_id, "locked note")}` : ""}</td>`;
       return `<tr><td>${esc(e.question || e.employee_question)}</td><td class="muted">${esc(e.detected_gap)}</td>
         <td>${esc(e.routed_platform)}</td><td>${esc(ago(e.created_at))}</td>${answer}</tr>`;
     }),
     "The queue is empty.",
   );
+}
+
+/** Picker label. The public demo shows role and platform only, never a person's name. */
+function reviewerLabel(i) {
+  const role = i.role.charAt(0).toUpperCase() + i.role.slice(1);
+  return isReadOnly()
+    ? `${role} (${i.platform})`
+    : `${i.internal_user_id} (${i.role}, ${i.platform})`;
 }
 
 /** "Answer as" picker: resolving needs a founder or admin identity (SME-2). */
@@ -649,15 +720,15 @@ async function renderReviewer(el) {
   if (!ids.some((i) => i.id === state.reviewer)) state.reviewer = ids[0]?.id || "";
   if (!ids.length) {
     el.innerHTML = `<span class="warn">Add a reviewer to answer questions:</span>
-      <input id="rev-name" placeholder="Name" size="14" />
-      <select id="rev-role"><option value="founder">Founder</option><option value="admin">Admin</option></select>
-      <button class="btn sm" type="button" id="rev-add">Add</button>`;
+      <input id="rev-name" placeholder="Name" size="14"${ro()} />
+      <select id="rev-role"${ro()}><option value="founder">Founder</option><option value="admin">Admin</option></select>
+      <button class="btn sm" type="button" id="rev-add"${ro()}>Add</button> ${roHint()}`;
     return;
   }
   el.innerHTML = `<label class="inline">Answer as <select id="rev-pick">${ids
     .map(
       (i) =>
-        `<option value="${esc(i.id)}"${i.id === state.reviewer ? " selected" : ""}>${esc(i.internal_user_id)} (${esc(i.role)}, ${esc(i.platform)})</option>`,
+        `<option value="${esc(i.id)}"${i.id === state.reviewer ? " selected" : ""}>${esc(reviewerLabel(i))}</option>`,
     )
     .join("")}</select></label>`;
 }
@@ -868,7 +939,7 @@ function renderWizard() {
         <label class="full">API token <input id="wiz-token" type="password" autocomplete="off" value="${esc(state.token)}" placeholder="blank = the demo token" /></label>
         <div class="full"><button class="btn" type="button" id="wiz-test">Test connection</button> <span id="wiz-test-out" class="muted"></span></div>
       </div>
-      <p class="note">The token decides which expert (tenant) you are working on. Create one on the server with <code>pnpm api:key &lt;tenant&gt; &lt;name&gt;</code>. Sign-in with team accounts comes in CC-1.</p>
+      <p class="note">The token decides which expert (tenant) you are working on. Create one on the server with <code>pnpm api:key &lt;tenant&gt; &lt;name&gt;</code>. Sign-in with team accounts is coming soon.</p>
       <details class="own"${isReadOnly() || !state.baseUrl ? " open" : ""}>
         <summary>Run your own server</summary>
         <p>This site is a read-only demo, so your expert needs a server of its own. On a machine with Docker:</p>
@@ -879,19 +950,19 @@ ZG_SME_ENABLED=true ZG_CORS_ORIGINS=${esc(location.origin)} deploy/quickstart.sh
       </details>`;
   } else if (s === 2) {
     body.innerHTML = `<table class="t" id="wiz-models"></table>
-      <p class="note">The Claude teacher runs the nightly clean-up on the worker (<code>ANTHROPIC_API_KEY</code> there). Entering keys here, and choosing an escalation model, come with the settings work in CC-2.</p>`;
+      <p class="note">The Claude teacher runs the nightly clean-up on the worker (<code>ANTHROPIC_API_KEY</code> there). Entering keys here, and choosing an escalation model, are coming soon.</p>`;
     checkHealth().then((h) => table($("wiz-models"), ["Role", "Model", "State"], modelRows(h)));
   } else if (s === 3) {
     body.innerHTML = `<p>Paste text or drop .txt / .md files. Each paragraph becomes one note. Short, single-fact paragraphs work best.</p>
-      <div class="drop" id="wiz-drop">Drop files here, or <label style="display:inline"><u>choose files</u><input type="file" id="wiz-files" accept=".txt,.md,.markdown,text/plain,text/markdown" multiple class="sr" /></label></div>
-      <textarea id="wiz-text" rows="10" style="width:100%" placeholder="Refunds are accepted up to 30 days after delivery.&#10;&#10;Orders ship within 2 business days."></textarea>
+      <div class="drop" id="wiz-drop">Drop files here, or <label style="display:inline"><u>choose files</u><input type="file" id="wiz-files" accept=".txt,.md,.markdown,text/plain,text/markdown" multiple class="sr"${ro()} /></label></div>
+      <textarea id="wiz-text" rows="10" style="width:100%"${ro()} placeholder="Refunds are accepted up to 30 days after delivery.&#10;&#10;Orders ship within 2 business days."></textarea>
       <div class="toolbar" style="margin-top:8px">
         <label class="inline grow">Tags <input id="wiz-tags" placeholder="comma separated, optional" /></label>
         <span id="wiz-count" class="muted">0 notes</span>
-        <button class="btn pri" type="button" id="wiz-add">Add to memory</button>
-      </div>
+        <button class="btn pri" type="button" id="wiz-add"${ro()}>Add to memory</button>
+      </div>${isReadOnly() ? `<p class="muted small">${RO_HINT}</p>` : ""}
       <table class="t" id="wiz-results"></table>
-      <p class="note">Interviews with an onboarding agent (CC-4) and Slack, Discord and ClickUp history import (CC-5) are not built yet. Live channel messages already arrive through Channels.</p>`;
+      <p class="note">Interviews with an onboarding agent, and importing Slack, Discord and ClickUp history, are coming soon. Live channel messages already arrive through Channels.</p>`;
     renderWizResults();
   } else if (s === 4) {
     body.innerHTML = `<h2>Questions waiting for an answer</h2><div class="toolbar" id="wiz-reviewer"></div><table class="t" id="wiz-esc"></table>
@@ -1135,6 +1206,22 @@ $("ask-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
   const q = $("ask-q").value.trim();
   if (q) ask(q, Number($("ask-hops").value));
+});
+// UX-10: one click asks a known question. Replace with the new demo corpus (UX-11).
+const SUGGESTED = [
+  "What is our production GPU budget limit?",
+  "How does dropout help regularization?",
+  "How do I run a deep learning model in the browser?",
+  "What is the refund window for EMEA customers?",
+];
+$("ask-suggest").innerHTML = SUGGESTED.map(
+  (q) => `<button class="chip" type="button" data-q="${esc(q)}">${esc(q)}</button>`,
+).join("");
+$("ask-suggest").addEventListener("click", (ev) => {
+  const q = ev.target.closest("[data-q]")?.dataset.q;
+  if (!q) return;
+  $("ask-q").value = q;
+  ask(q, Number($("ask-hops").value));
 });
 $("mem-refresh").onclick = showMemory;
 $("comp-form").addEventListener("submit", async (ev) => {

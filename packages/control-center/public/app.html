@@ -47,6 +47,10 @@
             <p id="overview-sub" class="muted"></p>
           </header>
           <dl class="stats" id="overview-stats"></dl>
+          <p class="muted small hidden" id="overview-rings-note">
+            Notes sit in three rings: <b>core</b> (used most, trusted most), <b>connective</b>
+            (linked and in use) and <b>exterior</b> (new or rarely used). Empty rings are not shown.
+          </p>
           <div class="split">
             <div class="orb-panel">
               <canvas id="orb-overview" class="orb" role="img" aria-label="Memory orb: notes by ring and tag"></canvas>
@@ -71,17 +75,24 @@
               <code>POST /v1/memories/recall</code> and the MCP tool.
             </p>
           </header>
+          <div class="chips" id="ask-suggest" aria-label="Try a question"></div>
           <form id="ask-form" class="ask-form">
             <label for="ask-q" class="sr">Question</label>
             <input id="ask-q" type="text" maxlength="4000" placeholder="Ask a question" required />
-            <label class="inline">Hops <select id="ask-hops">
-              <option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option>
-            </select></label>
             <button class="btn pri" type="submit" id="ask-go">Ask</button>
           </form>
+          <details class="advanced">
+            <summary>Advanced</summary>
+            <label class="inline">Link hops <select id="ask-hops">
+              <option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option>
+            </select></label>
+            <span class="muted small">How many links the search may follow away from the best-matching notes.</span>
+          </details>
           <div id="ask-out" class="hidden">
             <div class="answer" id="ask-answer" aria-live="polite"></div>
-            <p class="muted small" id="ask-meta"></p>
+            <div class="check-row" id="ask-check"></div>
+            <p id="ask-meta"></p>
+            <p class="muted small" id="ask-detail"></p>
             <h2>Context the answer used</h2>
             <table class="t" id="ask-context"></table>
           </div>
@@ -160,7 +171,8 @@
           <form class="toolbar" id="comp-form">
             <label class="inline">Look back <input id="comp-lookback" type="number" min="1" max="720" value="24" /> hours</label>
             <label class="inline"><input type="checkbox" id="comp-force-full" /> Full pass</label>
-            <button class="btn" type="submit">Run now</button>
+            <button class="btn" type="submit" data-write>Run now</button>
+            <span class="muted small ro-hint hidden">Read-only demo. Build your own to try this.</span>
           </form>
           <div id="compaction-body"></div>
         </section>
@@ -208,8 +220,9 @@
             <label>Channel <input id="sim-channel" value="sim-ops" /></label>
             <label>User <input id="sim-user" value="sim-user-1" /></label>
             <label>Thread <input id="sim-thread" placeholder="optional" /></label>
-            <label class="full">Message <textarea id="sim-text" rows="3" required></textarea></label>
-            <div class="full"><button class="btn pri" type="submit">Send</button></div>
+            <label class="full">Message <textarea id="sim-text" rows="3" required data-write></textarea></label>
+            <div class="full"><button class="btn pri" type="submit" data-write>Send</button>
+              <span class="muted small ro-hint hidden">Read-only demo. Build your own to try this.</span></div>
           </form>
           <h2>Sent this session</h2>
           <table class="t" id="sim-feed"></table>
