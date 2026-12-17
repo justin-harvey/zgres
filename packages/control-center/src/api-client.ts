@@ -29,12 +29,19 @@ import type {
   ImportJobRecord,
   ImportSourceKind,
   IngestEventResponse,
+  InterviewGapReport,
+  InterviewSessionDetailResponse,
+  InterviewSessionRecord,
   MemoryGraphResponse,
   ProfileSettingsResponse,
   ProposalStatus,
+  ReplyInterviewRequest,
+  ReplyInterviewResponse,
   ResolveEscalationRequest,
   ResolveEscalationResponse,
   ReviewProposalsListResponse,
+  StartInterviewRequest,
+  StartInterviewResponse,
   SmeRingTier,
   TeacherPolicy,
   TeacherSettingsResponse,
@@ -378,5 +385,47 @@ export class SmeApiClient {
 
   async getGroundTruthFloor(): Promise<{ floor: GroundTruthLiveStatus }> {
     return this.request("GET", "/api/v1/review/floor");
+  }
+
+  // -------------------------------------------------------------------------
+  // CC-4: Onboarding interview mode and gap scanner
+  // -------------------------------------------------------------------------
+
+  async getInterviewGaps(): Promise<{ gaps: InterviewGapReport; floor: GroundTruthLiveStatus }> {
+    return this.request("GET", "/api/v1/interviews/gaps");
+  }
+
+  async listInterviewSessions(limit = 50): Promise<{ sessions: InterviewSessionRecord[] }> {
+    return this.request(
+      "GET",
+      `/api/v1/interviews/sessions?limit=${encodeURIComponent(String(limit))}`,
+    );
+  }
+
+  async startInterviewSession(body: StartInterviewRequest = {}): Promise<StartInterviewResponse> {
+    return this.request("POST", "/api/v1/interviews/sessions", body);
+  }
+
+  async getInterviewSession(sessionId: string): Promise<InterviewSessionDetailResponse> {
+    return this.request("GET", `/api/v1/interviews/sessions/${encodeURIComponent(sessionId)}`);
+  }
+
+  async replyInterviewSession(
+    sessionId: string,
+    body: ReplyInterviewRequest,
+  ): Promise<ReplyInterviewResponse> {
+    return this.request(
+      "POST",
+      `/api/v1/interviews/sessions/${encodeURIComponent(sessionId)}/reply`,
+      body,
+    );
+  }
+
+  async completeInterviewSession(sessionId: string): Promise<{ session: InterviewSessionRecord }> {
+    return this.request(
+      "POST",
+      `/api/v1/interviews/sessions/${encodeURIComponent(sessionId)}/complete`,
+      {},
+    );
   }
 }

@@ -77,6 +77,7 @@ const ListJobsQuery = z.strictObject({
 const ListProposalsQuery = z.strictObject({
   status: z.enum([...PROPOSAL_STATUSES, "all"]).default("pending"),
   import_job_id: z.string().regex(UUID_RE, "import_job_id must be a UUID").optional(),
+  interview_session_id: z.string().regex(UUID_RE, "interview_session_id must be a UUID").optional(),
   source_kind: z.enum(IMPORT_SOURCE_KINDS).optional(),
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });
@@ -271,6 +272,7 @@ export function registerImportRoutes(app: FastifyInstance, deps: ServerDeps): vo
         const proposals = await listProposedNotes(db, {
           status: parsed.data.status,
           importJobId: parsed.data.import_job_id,
+          interviewSessionId: parsed.data.interview_session_id,
           sourceKind: parsed.data.source_kind,
           limit: parsed.data.limit,
         });

@@ -558,6 +558,7 @@ export interface ProposedNoteRecord {
   id: string;
   tenant_id: string;
   import_job_id: string | null;
+  interview_session_id: string | null;
   source_kind: ImportSourceKind;
   source_name: string;
   source_section: string | null;
@@ -573,6 +574,7 @@ export interface ProposedNoteRecord {
   matched_note_id: string | null;
   matched_similarity: number | null;
   status: ProposalStatus;
+  suggest_lock_as_rule: boolean;
   lock_as_rule: boolean;
   published_note_id: string | null;
   reviewed_by: string | null;
@@ -667,5 +669,133 @@ export interface BulkDecideProposalsRequest {
 export interface BulkDecideProposalsResponse {
   succeeded: DecideProposalResult[];
   failed: Array<{ proposal_id: string; error: string }>;
+  floor: GroundTruthLiveStatus;
+}
+
+// ---------------------------------------------------------------------------
+// CC-4: Onboarding interview mode, gap scanner, and "lock as rule"
+// ---------------------------------------------------------------------------
+
+export interface InterviewGapTarget {
+  kind:
+    | "contradiction"
+    | "escalation"
+    | "unverified_area"
+    | "thin_cluster"
+    | "empty_workspace"
+    | "general";
+  label: string;
+  detail: string;
+  note_ids: string[];
+}
+
+export interface InterviewGapReport {
+  floor: GroundTruthLiveStatus;
+  thin_clusters: Array<{
+    tag: string;
+    active_notes: number;
+    verified_notes: number;
+    sample_note_ids: string[];
+    sample_titles: string[];
+  }>;
+  unverified_areas: Array<{
+    tag: string;
+    active_notes: number;
+    verified_notes: number;
+    needed_to_clear: number;
+    sample_note_ids: string[];
+    sample_titles: string[];
+  }>;
+  open_contradictions: Array<{
+    edge_id: string;
+    source_note_id: string;
+    source_title: string;
+    source_summary: string;
+    target_note_id: string;
+    target_title: string;
+    target_summary: string;
+  }>;
+  pending_escalations: Array<{
+    id: string;
+    question: string;
+    detected_gap: string;
+    created_at: string;
+  }>;
+  summary_stats: {
+    active_notes: number;
+    verified_notes: number;
+    locked_rules: number;
+    open_contradictions: number;
+    thin_cluster_count: number;
+    unverified_area_count: number;
+    pending_escalations: number;
+  };
+}
+
+export interface InterviewSessionRecord {
+  id: string;
+  tenant_id: string;
+  title: string;
+  focus_topic: string | null;
+  status: "active" | "completed" | "archived";
+  agent_model: string;
+  gaps_snapshot: InterviewGapReport | Record<string, unknown>;
+  turn_count: number;
+  proposal_count: number;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
+export interface InterviewMessageRecord {
+  id: string;
+  tenant_id: string;
+  session_id: string;
+  turn_index: number;
+  role: "agent" | "user";
+  content: string;
+  gap_ref: InterviewGapTarget | null;
+  proposed_note_ids: string[];
+  created_by: string;
+  created_at: string;
+}
+
+export interface StartInterviewRequest {
+  title?: string;
+  focus_topic?: string;
+  use_claude?: boolean;
+  consent_confirmed?: boolean;
+  model?: string;
+}
+
+export interface StartInterviewResponse {
+  session: InterviewSessionRecord;
+  messages: InterviewMessageRecord[];
+  gaps: InterviewGapReport;
+  floor: GroundTruthLiveStatus;
+}
+
+export interface InterviewSessionDetailResponse {
+  session: InterviewSessionRecord;
+  messages: InterviewMessageRecord[];
+  proposals: ProposedNoteRecord[];
+  gaps: InterviewGapReport;
+  floor: GroundTruthLiveStatus;
+}
+
+export interface ReplyInterviewRequest {
+  answer: string;
+  use_claude?: boolean;
+  consent_confirmed?: boolean;
+  model?: string;
+}
+
+export interface ReplyInterviewResponse {
+  session: InterviewSessionRecord;
+  user_message: InterviewMessageRecord;
+  agent_message: InterviewMessageRecord | null;
+  proposals: ProposedNoteRecord[];
+  gaps: InterviewGapReport;
   floor: GroundTruthLiveStatus;
 }
