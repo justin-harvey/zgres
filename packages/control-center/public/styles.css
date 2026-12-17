@@ -1224,3 +1224,41 @@ a.btn {
   gap: 6px;
   font-size: 12.5px;
 }
+
+/* CC-5: Platforms tab */
+.pill.ok {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+.pill.bad {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+.plat-connect,
+#plat-backfill fieldset {
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+.plat-connect legend,
+#plat-backfill legend {
+  font-weight: 600;
+  padding: 0 4px;
+}
+.notice {
+  border-left: 3px solid var(--warn);
+  background: var(--head);
+  padding: 8px 10px;
+}
+.plat-channels {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 4px 12px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--rule-soft);
+  padding: 6px 8px;
+}
+code.wrap {
+  word-break: break-all;
+}

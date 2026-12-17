@@ -2212,12 +2212,16 @@ cd zgres</code></pre></li>
   } else if (s === 4) {
     const popTab = state.wizPopTab || "documents";
     const isInt = popTab === "interview";
+    const isPlat = popTab === "platforms";
+    const isDocs = !isInt && !isPlat;
     body.innerHTML = `<div class="toolbar review-tabs" role="tablist" aria-label="Populate methods">
-        <button class="btn${!isInt ? " on" : ""}" type="button" role="tab" data-wiz-pop-tab="documents" aria-selected="${String(!isInt)}">Documents</button>
+        <button class="btn${isDocs ? " on" : ""}" type="button" role="tab" data-wiz-pop-tab="documents" aria-selected="${String(isDocs)}">Documents</button>
         <button class="btn${isInt ? " on" : ""}" type="button" role="tab" data-wiz-pop-tab="interview" aria-selected="${String(isInt)}">Interview</button>
+        <button class="btn${isPlat ? " on" : ""}" type="button" role="tab" data-wiz-pop-tab="platforms" aria-selected="${String(isPlat)}">Platforms</button>
       </div>
       <div id="wiz-floor-box" class="floor-box hidden" aria-live="polite"></div>
-      <div id="wiz-pop-docs" class="${isInt ? "hidden" : ""}">
+      <div id="wiz-pop-platforms" class="${isPlat ? "" : "hidden"}"></div>
+      <div id="wiz-pop-docs" class="${isDocs ? "" : "hidden"}">
         <p>Upload a handbook or SOP (<code>.md</code>, <code>.txt</code>, <code>.html</code>, <code>.docx</code>, <code>.pdf</code>) or paste text below. Sections are chunked by heading and extracted into the Review Queue. Approving proposals writes <code>human_verified</code> notes toward the 15% ground-truth floor.</p>
         <div class="drop" id="wiz-drop">Drop files here, or <label style="display:inline"><u>choose files</u><input type="file" id="wiz-files" accept=".txt,.md,.markdown,.html,.htm,.docx,.pdf,text/plain,text/markdown,text/html,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple class="sr"${ro()} /></label></div>
         <div id="wiz-file-list" class="muted small" style="margin:6px 0"></div>
@@ -2258,6 +2262,9 @@ cd zgres</code></pre></li>
       if (isInt && state.interviewSession) {
         renderInterviewWidgets();
       }
+    }
+    if (isPlat) {
+      renderPlatforms();
     }
   } else {
     body.innerHTML = `<table class="t" id="wiz-check"></table><p style="margin-top:12px"><a href="#ask">Ask it a question</a> or open <a href="#settings">Settings &amp; keys</a> any time.</p>`;
@@ -2603,6 +2610,17 @@ document.addEventListener("input", (ev) => {
 });
 
 document.addEventListener("change", (ev) => {
+  if (ev.target.id === "plat-platform") {
+    state.platForm = ev.target.value;
+    const f = $("plat-fields");
+    if (f) f.innerHTML = platformFieldsHtml(ev.target.value);
+  }
+  if (ev.target.id === "plat-bf-private" && state.platBackfill) {
+    loadBackfillChannels(state.platBackfill.id, ev.target.checked);
+  }
+  if (ev.target.dataset?.platLive) {
+    togglePlatformLive(ev.target.dataset.platLive, ev.target.checked);
+  }
   if (ev.target.classList.contains("ring-f") || ev.target.id === "mem-limit") showMemory();
   if (ev.target.id === "esc-status") showReview();
   if (ev.target.id === "prop-status") loadReviewProposals(ev.target.value);
@@ -2770,6 +2788,23 @@ document.addEventListener("click", async (ev) => {
   }
   if (ev.target.id === "wiz-add") wizAdd();
   if (ev.target.id === "wiz-extract") wizExtract();
+  if (ev.target.id === "plat-connect") connectPlatformUi();
+  if (ev.target.id === "plat-bf-start") startBackfillUi();
+  if (ev.target.id === "plat-bf-close") {
+    state.platBackfill = null;
+    renderPlatforms();
+  }
+  const platBf = ev.target.closest?.("[data-plat-backfill]");
+  if (platBf) openBackfill(platBf.dataset.platBackfill);
+  const platDc = ev.target.closest?.("[data-plat-disconnect]");
+  if (platDc) disconnectPlatformUi(platDc.dataset.platDisconnect);
+  const platCopy = ev.target.closest?.("[data-plat-copy]");
+  if (platCopy) {
+    navigator.clipboard?.writeText(platCopy.dataset.platCopy).then(
+      () => toast("Webhook URL copied"),
+      () => toast("Copy failed; select the URL instead", "err"),
+    );
+  }
   const wizPopTab = ev.target.closest?.("[data-wiz-pop-tab]");
   if (wizPopTab) {
     state.wizPopTab = wizPopTab.dataset.wizPopTab;
@@ -3680,3 +3715,345 @@ window.addEventListener("hashchange", route);
 Promise.all([checkHealth(), loadAuthState()])
   .then(() => loadEscalations("pending").catch(() => {}))
   .finally(() => route());
+
+// ---------------------------------------------------------------------------
+// CC-5: Platform connections and backfill (Setup step 4, Platforms tab)
+// ---------------------------------------------------------------------------
+
+const PLATFORM_LABEL = { slack: "Slack", discord: "Discord", clickup: "ClickUp" };
+
+function platformFieldsHtml(platform) {
+  const f = (id, label, hint, type = "password") =>
+    `<label class="inline grow">${label} <input id="${id}" type="${type}" autocomplete="off" spellcheck="false" placeholder="${esc(hint)}"${ro()} /></label>`;
+  if (platform === "discord") {
+    return [
+      f("plat-guild", "Server (guild) ID", "e.g. 1234567890123456", "text"),
+      f("plat-bot", "Bot token", "from the Developer Portal, Bot tab"),
+      f("plat-pubkey", "Public key", "64 hex chars, General Information tab", "text"),
+    ].join("");
+  }
+  if (platform === "clickup") {
+    return [
+      f("plat-workspace", "Workspace ID", "numeric, from the ClickUp URL", "text"),
+      f("plat-apitoken", "API token", "pk_..."),
+      f("plat-whsecret", "Webhook secret", "returned when the webhook is created"),
+    ].join("");
+  }
+  return [
+    f("plat-bot", "Bot token", "xoxb-..."),
+    f("plat-signing", "Signing secret", "Basic Information, App Credentials"),
+  ].join("");
+}
+
+function jobProgressText(j) {
+  const p = j.progress || {};
+  if (j.status === "failed") return `Failed: ${j.error_message || "unknown error"}`;
+  if (j.status === "ready") {
+    return `${j.proposal_count} proposals from ${j.items_captured ?? 0} of ${j.items_scanned ?? 0} messages${j.unchanged_count ? `, ${j.unchanged_count} unchanged` : ""}`;
+  }
+  if (p.phase === "extracting")
+    return `Extracting ${p.chunks_done ?? 0} of ${p.chunks_total ?? "?"} conversations`;
+  if (p.phase === "fetching")
+    return `Reading channels ${p.channels_done ?? 0} of ${p.channels_total ?? "?"}`;
+  return "Queued";
+}
+
+function dropText(j) {
+  const r = j.drop_reasons || {};
+  const label = {
+    non_leadership_role: "from members (map identities or include all members)",
+    trivial_acknowledgment: "acknowledgements",
+    too_short_non_substantive: "too short",
+    empty_text: "empty",
+  };
+  const parts = Object.entries(r).map(([k, v]) => `${v} ${label[k] || k.replaceAll("_", " ")}`);
+  return parts.length ? `Skipped: ${parts.join(", ")}` : "";
+}
+
+async function renderPlatforms() {
+  const box = $("wiz-pop-platforms");
+  if (!box) return;
+  let data;
+  try {
+    data = await api("GET", "/api/v1/connections");
+  } catch (err) {
+    box.innerHTML = `<p class="muted">Platform connections are unavailable: ${esc(err.message)}</p>`;
+    return;
+  }
+  state.platNotice = data.privacy_notice;
+  const platform = state.platForm || "slack";
+  const rows = (data.connections || []).map((c) => {
+    const url = apiUrl(c.webhook_path);
+    return `<tr>
+      <td><strong>${esc(c.display_name)}</strong><br><span class="muted small">${esc(PLATFORM_LABEL[c.platform] || c.platform)} · ${esc(c.external_workspace_id)}</span></td>
+      <td><label class="inline small"><input type="checkbox" data-plat-live="${esc(c.id)}"${c.live_capture ? " checked" : ""}${ro()} /> Live capture</label></td>
+      <td class="small">${c.last_backfill_at ? `Backfilled ${esc(ago(c.last_backfill_at))}` : '<span class="muted">Not backfilled yet</span>'}</td>
+      <td class="small"><code class="wrap">${esc(url)}</code> <button class="btn sm ghost" type="button" data-plat-copy="${esc(url)}">Copy</button></td>
+      <td class="nowrap"><button class="btn sm pri" type="button" data-plat-backfill="${esc(c.id)}"${ro()}>Backfill</button>
+        <button class="btn sm" type="button" data-plat-disconnect="${esc(c.id)}"${ro()}>Disconnect</button></td>
+    </tr>`;
+  });
+
+  box.innerHTML = `
+    <p>Connect Slack, Discord or ClickUp, pick channels and a date range, and backfill history into the Review Queue. The same connection then captures new leadership messages live through its webhook URL.</p>
+    <table class="t cards" id="plat-table"></table>
+    <div id="plat-backfill" class="${state.platBackfill ? "" : "hidden"}"></div>
+    <fieldset class="plat-connect" style="margin-top:14px">
+      <legend>Connect a workspace</legend>
+      ${data.secrets_configured ? "" : '<p class="muted small">This server has no <code>ZG_SECRETS_KEY</code>, so tokens cannot be stored yet. Ask your operator to set it.</p>'}
+      <div class="toolbar">
+        <label class="inline">Platform <select id="plat-platform"${ro()}>
+          ${["slack", "discord", "clickup"].map((p) => `<option value="${p}"${p === platform ? " selected" : ""}>${PLATFORM_LABEL[p]}</option>`).join("")}
+        </select></label>
+        <label class="inline grow">Name <input id="plat-name" placeholder="optional, defaults to the workspace name"${ro()} /></label>
+      </div>
+      <div class="toolbar" id="plat-fields">${platformFieldsHtml(platform)}</div>
+      <div class="notice small" role="note" style="margin:8px 0">${esc(data.privacy_notice?.text || "")}</div>
+      <div class="toolbar">
+        <label class="inline small"><input type="checkbox" id="plat-privacy"${ro()} /> I confirm the notice above and that members have been told their messages will be read.</label>
+        <label class="inline small"><input type="checkbox" id="plat-live" checked${ro()} /> Turn on live capture</label>
+        <button class="btn pri" type="button" id="plat-connect"${ro()}>Test and connect</button>
+      </div>
+      ${isReadOnly() ? `<p class="muted small">${RO_HINT}</p>` : ""}
+    </fieldset>`;
+
+  table(
+    $("plat-table"),
+    ["Workspace", "Live", "History", "Webhook URL", ""],
+    rows,
+    "No platforms connected yet.",
+  );
+  if (state.platBackfill) renderBackfillPanel();
+}
+
+async function connectPlatformUi() {
+  if (!writable()) return;
+  const platform = $("plat-platform").value;
+  if (!$("plat-privacy").checked) {
+    toast("Confirm the privacy notice to connect", "err");
+    return;
+  }
+  const v = (id) => $(id)?.value?.trim() || "";
+  const body = {
+    platform,
+    privacy_notice_confirmed: true,
+    live_capture: $("plat-live").checked,
+    ...(v("plat-name") ? { display_name: v("plat-name") } : {}),
+  };
+  if (platform === "slack")
+    Object.assign(body, { bot_token: v("plat-bot"), signing_secret: v("plat-signing") });
+  if (platform === "discord")
+    Object.assign(body, {
+      guild_id: v("plat-guild"),
+      bot_token: v("plat-bot"),
+      public_key: v("plat-pubkey"),
+    });
+  if (platform === "clickup")
+    Object.assign(body, {
+      workspace_id: v("plat-workspace"),
+      api_token: v("plat-apitoken"),
+      webhook_secret: v("plat-whsecret"),
+    });
+  const btn = $("plat-connect");
+  btn.disabled = true;
+  btn.textContent = "Testing...";
+  try {
+    const { connection } = await api("POST", "/api/v1/connections", body);
+    toast(`Connected ${connection.display_name}`);
+    state.platBackfill = { id: connection.id, name: connection.display_name, channels: null };
+    await renderPlatforms();
+    loadBackfillChannels(connection.id, false);
+  } catch (err) {
+    toast(err.message, "err");
+    btn.disabled = false;
+    btn.textContent = "Test and connect";
+  }
+}
+
+function isoDay(d) {
+  return d.toISOString().slice(0, 10);
+}
+
+function openBackfill(id) {
+  const name = $("plat-table")
+    ?.querySelector(`[data-plat-backfill="${CSS.escape(id)}"]`)
+    ?.closest("tr")
+    ?.querySelector("strong")?.textContent;
+  state.platBackfill = { id, name: name || "workspace", channels: null };
+  renderBackfillPanel();
+  loadBackfillChannels(id, false);
+  loadBackfillJobs(id);
+}
+
+function renderBackfillPanel() {
+  const el = $("plat-backfill");
+  const bf = state.platBackfill;
+  if (!el || !bf) return;
+  el.classList.remove("hidden");
+  const today = new Date();
+  const monthAgo = new Date(today.getTime() - 30 * 86400000);
+  const channels = bf.channels;
+  const chHtml =
+    channels === null
+      ? '<p class="muted small">Loading channels...</p>'
+      : channels.length === 0
+        ? '<p class="muted small">No channels the bot can read. Invite the bot to a channel first.</p>'
+        : `<div class="plat-channels">${channels
+            .map(
+              (c) =>
+                `<label class="inline small"><input type="checkbox" name="plat-ch" value="${esc(c.id)}" /> ${c.kind === "private" ? "🔒 " : c.kind === "doc" ? "📄 " : c.kind === "list" ? "☰ " : "#"}${esc(c.name)}${c.parent ? ` <span class="muted">(${esc(c.parent)})</span>` : ""}</label>`,
+            )
+            .join("")}</div>`;
+  el.innerHTML = `<fieldset style="margin-top:12px">
+      <legend>Backfill ${esc(bf.name)}</legend>
+      <div class="toolbar">
+        <label class="inline small"><input type="checkbox" id="plat-bf-private"${bf.includePrivate ? " checked" : ""} /> Show private channels</label>
+        <span class="muted small">Direct messages are never read.</span>
+      </div>
+      ${chHtml}
+      <div class="toolbar" style="margin-top:8px">
+        <label class="inline">From <input type="date" id="plat-bf-from" value="${isoDay(monthAgo)}" /></label>
+        <label class="inline">To <input type="date" id="plat-bf-to" value="${isoDay(today)}" /></label>
+        <label class="inline small" title="Off: only messages from identities mapped as founder or admin pass, like live capture. On: member messages pass too; they still only reach the Review Queue."><input type="checkbox" id="plat-bf-all" /> Include all members</label>
+        <label class="inline small"><input type="checkbox" id="plat-bf-claude" /> Use Claude extractor (consent)</label>
+        <button class="btn pri" type="button" id="plat-bf-start"${ro()}>Start backfill</button>
+        <button class="btn ghost" type="button" id="plat-bf-close">Close</button>
+      </div>
+      <table class="t" id="plat-jobs" style="margin-top:8px" aria-live="polite"></table>
+    </fieldset>`;
+  renderBackfillJobs();
+}
+
+async function loadBackfillChannels(id, includePrivate) {
+  if (!state.platBackfill || state.platBackfill.id !== id)
+    state.platBackfill = { id, name: "workspace", channels: null };
+  state.platBackfill.includePrivate = includePrivate;
+  state.platBackfill.channels = null;
+  renderBackfillPanel();
+  try {
+    const r = await api(
+      "GET",
+      `/api/v1/connections/${encodeURIComponent(id)}/channels?include_private=${includePrivate}`,
+    );
+    if (state.platBackfill?.id !== id) return;
+    state.platBackfill.channels = r.channels || [];
+  } catch (err) {
+    if (state.platBackfill?.id !== id) return;
+    state.platBackfill.channels = [];
+    toast(err.message, "err");
+  }
+  renderBackfillPanel();
+}
+
+function renderBackfillJobs() {
+  const el = $("plat-jobs");
+  const jobs = state.platBackfill?.jobs || [];
+  if (!el) return;
+  table(
+    el,
+    ["Started", "Channels", "Progress", ""],
+    jobs.map((j) => {
+      const chans = (j.scope?.channels || []).map((c) => c.name).join(", ");
+      const done = j.status === "ready" && j.proposal_count > 0;
+      return `<tr><td class="small">${esc(ago(j.created_at))}</td><td class="small">${esc(chans)}</td>
+        <td class="small"><span class="pill${j.status === "failed" ? " bad" : j.status === "ready" ? " ok" : ""}">${esc(j.status)}</span> ${esc(jobProgressText(j))}<br><span class="muted">${esc(dropText(j))}</span></td>
+        <td>${done ? '<a class="btn sm" href="#review?tab=proposals">Review</a>' : ""}</td></tr>`;
+    }),
+    "No backfills yet.",
+  );
+}
+
+async function loadBackfillJobs(id) {
+  clearTimeout(state.platPoll);
+  try {
+    const r = await api("GET", `/api/v1/connections/${encodeURIComponent(id)}/jobs`);
+    if (state.platBackfill?.id !== id) return;
+    state.platBackfill.jobs = r.jobs || [];
+    renderBackfillJobs();
+    const running = state.platBackfill.jobs.some(
+      (j) => j.status === "pending" || j.status === "extracting",
+    );
+    const wasRunning = state.platBackfill.running;
+    state.platBackfill.running = running;
+    if (running) {
+      state.platPoll = setTimeout(() => loadBackfillJobs(id), 2000);
+    } else if (wasRunning) {
+      renderPlatforms(); // refresh "Backfilled ..." on the connection row
+    }
+    if (!running && state.platBackfill.jobs.length) {
+      api("GET", "/api/v1/review/floor")
+        .then((f) => renderFloorMeter($("wiz-floor-box"), f.floor))
+        .catch(() => {});
+    }
+  } catch {
+    /* polling is best effort */
+  }
+}
+
+async function startBackfillUi() {
+  if (!writable()) return;
+  const bf = state.platBackfill;
+  if (!bf) return;
+  const ids = [...document.querySelectorAll('input[name="plat-ch"]:checked')].map((i) => i.value);
+  if (ids.length === 0) {
+    toast("Pick at least one channel", "err");
+    return;
+  }
+  const from = $("plat-bf-from").value;
+  const to = $("plat-bf-to").value;
+  if (!from || !to || from > to) {
+    toast("Pick a valid date range", "err");
+    return;
+  }
+  const useClaude = $("plat-bf-claude").checked;
+  try {
+    await api("POST", `/api/v1/connections/${encodeURIComponent(bf.id)}/backfill`, {
+      channel_ids: ids,
+      oldest: `${from}T00:00:00Z`,
+      latest: new Date(Date.parse(`${to}T00:00:00Z`) + 86400000).toISOString(),
+      include_all_members: $("plat-bf-all").checked,
+      include_private: Boolean(bf.includePrivate),
+      ...(useClaude ? { use_claude: true, consent_confirmed: true } : {}),
+    });
+    toast("Backfill started");
+    loadBackfillJobs(bf.id);
+  } catch (err) {
+    toast(err.message, "err");
+  }
+}
+
+async function togglePlatformLive(id, on) {
+  if (!writable()) return;
+  try {
+    await api("PATCH", `/api/v1/connections/${encodeURIComponent(id)}`, { live_capture: on });
+    toast(on ? "Live capture on" : "Live capture off");
+  } catch (err) {
+    toast(err.message, "err");
+    renderPlatforms();
+  }
+}
+
+async function disconnectPlatformUi(id) {
+  if (!writable()) return;
+  if (
+    !confirm(
+      "Disconnect this workspace? Its stored tokens are deleted and pending proposals from it are rejected.",
+    )
+  )
+    return;
+  const remove = confirm(
+    "Also remove the notes its backfills added to memory?\n\nOK = remove them (quarantined, then pruned after the grace period; locked rules are always kept).\nCancel = keep them.",
+  );
+  try {
+    const r = await api("DELETE", `/api/v1/connections/${encodeURIComponent(id)}`, {
+      remove_notes: remove,
+    });
+    toast(
+      `Disconnected. ${r.proposals_rejected} pending rejected${remove ? `, ${r.notes_quarantined} notes removed` : ", notes kept"}${r.notes_kept_locked ? `, ${r.notes_kept_locked} locked rules kept` : ""}.`,
+    );
+    if (state.platBackfill?.id === id) state.platBackfill = null;
+    renderPlatforms();
+  } catch (err) {
+    toast(err.message, "err");
+  }
+}
