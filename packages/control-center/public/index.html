@@ -3,249 +3,269 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Zettel-Gres SME Control Center</title>
-    <link rel="stylesheet" href="/styles.css" />
+    <title>Zettel-Gres: a small AI with a very good memory</title>
+    <meta
+      name="description"
+      content="Zettel-Gres gives a lightweight local AI a long-term memory it can trust: facts live in Postgres like a smart box of index cards, core rules are locked into the database, and a teacher model tidies everything up while it sleeps."
+    />
+    <meta property="og:title" content="Zettel-Gres: a small AI with a very good memory" />
+    <meta
+      property="og:description"
+      content="A subject matter expert you can run on a laptop. Small brain, big memory, rules it cannot break."
+    />
+    <meta property="og:type" content="website" />
+    <link rel="stylesheet" href="/landing.css" />
   </head>
   <body>
-    <div class="shell">
-      <nav class="side" aria-label="Sections">
-        <div class="brand">Zettel-Gres <span>Control Center</span></div>
-        <ul class="nav" id="nav">
-          <li><a href="#overview" data-view="overview">Overview</a></li>
-          <li><a href="#ask" data-view="ask">Ask</a></li>
-          <li><a href="#memory" data-view="radar">Memory</a></li>
-          <li>
-            <a href="#review" data-view="escalations"
-              >Review queue <span id="nav-pending" class="count hidden"></span
-            ></a>
-          </li>
-          <li><a href="#wiki" data-view="wiki">Wiki</a></li>
-          <li><a href="#cleanup" data-view="compaction">Clean-up</a></li>
-          <li><a href="#kpis" data-view="metrics">Answer rate</a></li>
-          <li><a href="#channels" data-view="simulator">Channels</a></li>
-        </ul>
-        <ul class="nav nav-foot">
-          <li><a href="#setup" data-view="setup">Setup</a></li>
-          <li><a href="#settings" data-view="settings">Connection</a></li>
-        </ul>
-        <div class="conn" id="conn">Checking API…</div>
-      </nav>
+    <header class="top">
+      <div class="wrap top-in">
+        <a class="logo" href="/">Zettel-Gres</a>
+        <nav aria-label="Page">
+          <a href="#about">About</a>
+          <a href="#how">How it works</a>
+          <a href="#developers">For developers</a>
+          <a href="https://github.com/justin-harvey/zgres">GitHub</a>
+          <a class="btn btn-sm" href="/app">Live demo</a>
+        </nav>
+      </div>
+    </header>
 
-      <main id="main">
-        <div id="demo-banner" class="banner info hidden">
-          Public demo, read-only. Browse the memory and ask questions; nothing you do here is saved.
-          To build your own expert, <a href="#setup">run Setup</a> against your own server.
+    <main>
+      <!-- Hero -->
+      <section class="hero">
+        <div class="wrap hero-in">
+          <div>
+            <p class="eyebrow">Open source &middot; MIT licensed &middot; runs on a laptop</p>
+            <h1>A small AI with a very good memory.</h1>
+            <p class="lede">
+              Zettel-Gres is a new kind of subject matter expert. Instead of a giant model that tries to
+              remember everything, it pairs a small, lightweight AI with a fast, reliable memory that keeps
+              the facts, keeps the rules, and gets tidier every night.
+            </p>
+            <div class="cta">
+              <a class="btn" href="/app">Try the live demo</a>
+              <a class="btn btn-ghost" href="#about">What is it, in plain English?</a>
+            </div>
+          </div>
+          <figure class="cards" aria-hidden="true">
+            <div class="card c1"><span class="pin"></span><b>Refund policy</b><i></i><i></i><i class="s"></i></div>
+            <div class="card c2"><span class="pin"></span><b>EMEA customers</b><i></i><i class="s"></i></div>
+            <div class="card c3"><span class="pin lock"></span><b>Never share data across customers</b><i></i><i></i></div>
+            <svg class="threads" viewBox="0 0 400 320" preserveAspectRatio="none">
+              <path d="M110 90 C 190 60, 230 150, 290 130" />
+              <path d="M120 110 C 150 200, 210 230, 250 250" />
+              <path d="M300 150 C 310 200, 290 230, 270 245" />
+            </svg>
+          </figure>
         </div>
-        <div id="auth-banner" class="banner hidden">
-          The API refused the token. Set one under <a href="#settings">Connection</a>.
+      </section>
+
+      <!-- About: non-technical first -->
+      <section id="about" class="section">
+        <div class="wrap">
+          <p class="eyebrow">About</p>
+          <h2>What it is, without the jargon</h2>
+          <div class="prose">
+            <p>
+              Most AI assistants try to keep everything they know inside the model itself. That works, but it
+              takes a lot of expensive hardware, it is hard to tell where an answer came from, and fixing one
+              wrong fact can mean retraining the whole thing.
+            </p>
+            <p>
+              Zettel-Gres splits the job in two. A <strong>small AI</strong> does the thinking. A
+              <strong>separate memory</strong> holds the facts. The AI looks things up the way you would flip
+              through a well-organized box of index cards, and every answer points back to the cards it used.
+              If a card is wrong, you fix the card. Nothing needs retraining.
+            </p>
+            <p>
+              The result is an expert on <em>your</em> subject, whether that is your company's policies, a
+              body of research, or the way your team does things, that can run on an ordinary laptop
+              instead of a rack of graphics cards.
+            </p>
+          </div>
+
+          <div class="pillars">
+            <article class="pillar">
+              <div class="ico" aria-hidden="true">
+                <svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="13" /><path d="M18 22c2-4 10-4 12 0M18 28c2 3 10 3 12 0" /></svg>
+              </div>
+              <h3>A (smol) brain</h3>
+              <p>
+                A lightweight AI that runs locally handles the reasoning: understanding the question, deciding
+                what to look up, and writing the answer. No massive GPU required.
+              </p>
+            </article>
+            <article class="pillar">
+              <div class="ico" aria-hidden="true">
+                <svg viewBox="0 0 48 48"><rect x="8" y="14" width="32" height="24" rx="2" /><path d="M12 14v-4h24v4M14 22h20M14 28h14" /></svg>
+              </div>
+              <h3>A stupidly fast, reliable memory</h3>
+              <p>
+                Every fact lives outside the AI, connected like a smart box of index cards. Memories that keep
+                proving useful get stronger, and ones nobody uses quietly fade. Following a chain of linked
+                facts takes under 5 milliseconds, even across 100,000 notes on a laptop.
+              </p>
+            </article>
+            <article class="pillar">
+              <div class="ico" aria-hidden="true">
+                <svg viewBox="0 0 48 48"><rect x="12" y="22" width="24" height="18" rx="2" /><path d="M17 22v-5a7 7 0 0 1 14 0v5M24 29v4" /></svg>
+              </div>
+              <h3>Rules it cannot talk its way around</h3>
+              <p>
+                Rules come in tiers. The core safety and truth rules are not just "suggested" to the AI in a
+                prompt. They are locked into the database itself, so the system literally cannot overwrite or
+                bypass them. Changing one takes a human.
+              </p>
+            </article>
+            <article class="pillar">
+              <div class="ico" aria-hidden="true">
+                <svg viewBox="0 0 48 48"><path d="M30 10a14 14 0 1 0 8 24A12 12 0 0 1 30 10Z" /><path d="M34 12h5l-5 5h5" /></svg>
+              </div>
+              <h3>It needs its beauty sleep</h3>
+              <p>
+                Offline, a bigger "teacher" AI reviews the day's new notes. It merges duplicates, clears out
+                clutter, and flags contradictions, much like your brain sorting through the day while you
+                sleep. The teacher only gives verdicts; it never rewrites your facts.
+              </p>
+            </article>
+          </div>
         </div>
+      </section>
 
-        <!-- Overview -->
-        <section id="view-overview" class="view" aria-labelledby="h-overview">
-          <header class="vh">
-            <h1 id="h-overview">Overview</h1>
-            <p id="overview-sub" class="muted"></p>
-          </header>
-          <dl class="stats" id="overview-stats"></dl>
-          <div class="split">
-            <div class="orb-panel">
-              <canvas id="orb-overview" class="orb" role="img" aria-label="Memory orb: notes by ring and tag"></canvas>
+      <!-- Who it's for -->
+      <section class="section alt">
+        <div class="wrap two">
+          <div>
+            <p class="eyebrow">Why it matters</p>
+            <h2>Built for people who want an expert they can trust</h2>
+          </div>
+          <ul class="checks">
+            <li>
+              <strong>You can see why it said something.</strong> Every answer cites the notes it came from, so
+              you can check the source instead of taking the AI's word for it.
+            </li>
+            <li>
+              <strong>You can correct it like a document.</strong> Edit, link, or retire a fact and the change
+              takes effect on the next question.
+            </li>
+            <li>
+              <strong>Your data stays where you put it.</strong> Run everything on your own machine, or host it
+              with your own database. Each organization's memory is walled off from every other.
+            </li>
+            <li>
+              <strong>It gets better with use, not messier.</strong> Nightly clean-up keeps the memory sharp
+              instead of letting it fill with clutter and contradictions.
+            </li>
+            <li>
+              <strong>Humans keep the final say.</strong> Anything that touches the core rules goes to a person
+              for review. The AI never promotes itself.
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- How a question gets answered -->
+      <section id="how" class="section">
+        <div class="wrap">
+          <p class="eyebrow">How it works</p>
+          <h2>What happens when you ask it something</h2>
+          <ol class="steps">
+            <li>
+              <span class="n">1</span>
+              <h3>It finds the right cards</h3>
+              <p>Your question is matched against the memory by meaning and by keywords at the same time.</p>
+            </li>
+            <li>
+              <span class="n">2</span>
+              <h3>It follows the links</h3>
+              <p>
+                From those cards it follows the connections a few steps out, the same way one idea leads you to
+                a related one.
+              </p>
+            </li>
+            <li>
+              <span class="n">3</span>
+              <h3>The small brain answers</h3>
+              <p>The lightweight AI writes an answer using only those cards, and cites each one it used.</p>
+            </li>
+            <li>
+              <span class="n">4</span>
+              <h3>The rules check it</h3>
+              <p>
+                Before the answer leaves, a fixed set of checks makes sure it did not break a rule. Cards that
+                helped get a little stronger.
+              </p>
+            </li>
+          </ol>
+          <p class="name-note">
+            <strong>About the name.</strong> <em>Zettelkasten</em> is German for "slip box": the index card
+            method of writing one idea per card and linking cards together. <em>Gres</em> is for
+            Post<em>gres</em>, the good old-fashioned SQL database that holds the cards. One is a way of
+            thinking, the other is a way of keeping things safe. Zettel-Gres is both.
+          </p>
+        </div>
+      </section>
+
+      <!-- Technical -->
+      <section id="developers" class="section dark">
+        <div class="wrap">
+          <p class="eyebrow">For developers</p>
+          <h2>Under the hood</h2>
+          <p class="lede-sm">
+            A governed Zettelkasten of atomic notes and weighted links in PostgreSQL 16 + pgvector, a 1B to 4B
+            model on CPU via llama.cpp, and a deterministic governance layer enforced with triggers and
+            row-level security.
+          </p>
+          <dl class="stats">
+            <div><dt>4.8 ms</dt><dd>p95 three-hop recall, 100,000 notes, laptop CPU</dd></div>
+            <div><dt>3 rings</dt><dd>core, connective, exterior: the graph fills in, not out</dd></div>
+            <div><dt>Tier 0</dt><dd>constitution rules enforced by database triggers, hash-chained audit log</dd></div>
+            <div><dt>REST + MCP</dt><dd>SSE streaming API and an MCP server, stdio or Streamable HTTP</dd></div>
+          </dl>
+
+          <div class="code-grid">
+            <div>
+              <h3>One-command quickstart</h3>
+              <p class="muted">Docker with Compose v2. Starts the database, both models, the API, MCP server and worker.</p>
+              <pre><code>git clone https://github.com/justin-harvey/zgres
+cd zgres
+deploy/quickstart.sh</code></pre>
             </div>
-            <div class="stack">
-              <h2>Needs attention</h2>
-              <table class="t" id="overview-attention"></table>
-              <h2>Models</h2>
-              <table class="t" id="overview-models"></table>
+            <div>
+              <h3>Plug it into Claude Code</h3>
+              <p class="muted">The quickstart prints this line with your token filled in.</p>
+              <pre><code>claude mcp add --transport http zettel-gres \
+  http://127.0.0.1:8788/mcp \
+  --header "Authorization: Bearer $ZG_TOKEN"</code></pre>
             </div>
           </div>
-          <h2>Last clean-up</h2>
-          <table class="t" id="overview-cleanup"></table>
-        </section>
 
-        <!-- Ask (recall) -->
-        <section id="view-ask" class="view hidden" aria-labelledby="h-ask">
-          <header class="vh">
-            <h1 id="h-ask">Ask</h1>
-            <p class="muted">
-              Answers come only from stored memory, with citations. Same pipeline as
-              <code>POST /v1/memories/recall</code> and the MCP tool.
-            </p>
-          </header>
-          <form id="ask-form" class="ask-form">
-            <label for="ask-q" class="sr">Question</label>
-            <input id="ask-q" type="text" maxlength="4000" placeholder="Ask a question" required />
-            <label class="inline">Hops <select id="ask-hops">
-              <option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option>
-            </select></label>
-            <button class="btn pri" type="submit" id="ask-go">Ask</button>
-          </form>
-          <div id="ask-out" class="hidden">
-            <div class="answer" id="ask-answer" aria-live="polite"></div>
-            <p class="muted small" id="ask-meta"></p>
-            <h2>Context the answer used</h2>
-            <table class="t" id="ask-context"></table>
+          <ul class="facts">
+            <li><strong>Stack:</strong> TypeScript on Node 24, Fastify + zod, PostgreSQL 16 + pgvector, llama.cpp</li>
+            <li><strong>Default models:</strong> Qwen3-Embedding-0.6B and SmolLM3-3B, both on CPU</li>
+            <li>
+              <strong>Teacher:</strong> the Claude API today, with local open-weight models (llama.cpp) built
+              in, or an external agent, or none
+            </li>
+            <li><strong>Image:</strong> <code>ghcr.io/justin-harvey/zgres</code>, multi-arch, MIT licensed</li>
+          </ul>
+
+          <div class="cta">
+            <a class="btn" href="https://github.com/justin-harvey/zgres">Read the code on GitHub</a>
+            <a class="btn btn-ghost-dark" href="/app">Open the Control Center demo</a>
           </div>
-        </section>
+        </div>
+      </section>
+    </main>
 
-        <!-- Memory -->
-        <section id="view-radar" class="view hidden" aria-labelledby="h-memory">
-          <header class="vh">
-            <h1 id="h-memory">Memory</h1>
-            <p class="muted">
-              Each dot is a note. Distance from the centre is its ring (core, connective, exterior); each
-              sector is a tag. Larger dots are cited more; a white halo marks a locked rule; recently used
-              notes pulse.
-            </p>
-          </header>
-          <div class="toolbar">
-            <fieldset class="checks">
-              <legend class="sr">Rings</legend>
-              <label><input type="checkbox" class="ring-f" value="core" checked /> Core <span id="count-core"></span></label>
-              <label><input type="checkbox" class="ring-f" value="active" checked /> Connective <span id="count-active"></span></label>
-              <label><input type="checkbox" class="ring-f" value="perimeter" checked /> Exterior <span id="count-perimeter"></span></label>
-            </fieldset>
-            <label class="inline">Show <select id="mem-limit">
-              <option>50</option><option selected>200</option><option>500</option>
-            </select></label>
-            <label class="inline grow">Filter <input id="mem-search" type="search" placeholder="Text or tag" /></label>
-            <button class="btn" type="button" id="mem-refresh">Refresh</button>
-          </div>
-          <div class="split">
-            <div class="orb-panel">
-              <canvas id="orb-memory" class="orb" role="img" aria-label="Memory orb: notes by ring and tag"></canvas>
-              <div class="sectors" id="orb-sectors" role="group" aria-label="Tags: click to focus"></div>
-            </div>
-            <div id="mem-inspector" class="inspector muted">Select a dot or a row to see the note.</div>
-          </div>
-          <table class="t" id="mem-table"></table>
-        </section>
-
-        <!-- Review queue -->
-        <section id="view-escalations" class="view hidden" aria-labelledby="h-review">
-          <header class="vh">
-            <h1 id="h-review">Review queue</h1>
-            <p class="muted">Questions the expert could not answer. Approving locks your answer into core memory.</p>
-          </header>
-          <div class="toolbar">
-            <label class="inline">Status <select id="esc-status">
-              <option value="pending" selected>Pending</option>
-              <option value="approved">Approved</option>
-              <option value="edited_and_approved">Edited and approved</option>
-              <option value="rejected">Rejected</option>
-              <option value="">All</option>
-            </select></label>
-            <div class="reviewer inline" id="esc-reviewer"></div>
-          </div>
-          <table class="t" id="esc-table"></table>
-        </section>
-
-        <!-- Wiki -->
-        <section id="view-wiki" class="view hidden" aria-labelledby="h-wiki">
-          <header class="vh">
-            <h1 id="h-wiki">Wiki</h1>
-            <p class="muted">Procedures compiled from memory during the nightly clean-up.</p>
-          </header>
-          <div class="split wiki">
-            <table class="t" id="wiki-list"></table>
-            <article id="wiki-doc" class="doc muted">Pick a page.</article>
-          </div>
-        </section>
-
-        <!-- Clean-up -->
-        <section id="view-compaction" class="view hidden" aria-labelledby="h-cleanup">
-          <header class="vh">
-            <h1 id="h-cleanup">Clean-up</h1>
-            <p class="muted">What the last consolidation run changed.</p>
-          </header>
-          <form class="toolbar" id="comp-form">
-            <label class="inline">Look back <input id="comp-lookback" type="number" min="1" max="720" value="24" /> hours</label>
-            <label class="inline"><input type="checkbox" id="comp-force-full" /> Full pass</label>
-            <button class="btn" type="submit">Run now</button>
-          </form>
-          <div id="compaction-body"></div>
-        </section>
-
-        <!-- Answer rate -->
-        <section id="view-metrics" class="view hidden" aria-labelledby="h-kpi">
-          <header class="vh">
-            <h1 id="h-kpi">Answer rate</h1>
-            <p class="muted">Questions answered from memory versus questions escalated to a person.</p>
-          </header>
-          <div class="toolbar" id="tf-buttons">
-            <button class="btn" type="button" data-tf="24h">24 hours</button>
-            <button class="btn on" type="button" data-tf="7d">7 days</button>
-            <button class="btn" type="button" data-tf="30d">30 days</button>
-            <button class="btn" type="button" data-tf="90d">90 days</button>
-            <button class="btn" type="button" data-tf="all">All</button>
-          </div>
-          <div id="metrics-body"></div>
-        </section>
-
-        <!-- Channels -->
-        <section id="view-simulator" class="view hidden" aria-labelledby="h-channels">
-          <header class="vh">
-            <h1 id="h-channels">Channels</h1>
-            <p class="muted">
-              Send a test message as if it came from a channel (<code>POST /api/v1/events/ingest</code>). Live
-              Slack, Discord, SMS, email and ClickUp adapters are configured on the server.
-            </p>
-          </header>
-          <form id="sim-form" class="form-grid">
-            <label>Platform <select id="sim-platform">
-              <option value="simulator">Simulator</option><option value="slack">Slack</option>
-              <option value="discord">Discord</option><option value="sms">SMS</option>
-              <option value="email">Email</option><option value="clickup">ClickUp</option>
-            </select></label>
-            <label>Kind <select id="sim-event-type">
-              <option value="direct_query">Question</option>
-              <option value="passive_message">Statement (learn from it)</option>
-              <option value="approval_action">Approval</option>
-            </select></label>
-            <label>Role <select id="sim-role">
-              <option value="employee">Employee</option><option value="founder">Founder</option>
-              <option value="admin">Admin</option><option value="external">External</option>
-            </select></label>
-            <label>Channel <input id="sim-channel" value="sim-ops" /></label>
-            <label>User <input id="sim-user" value="sim-user-1" /></label>
-            <label>Thread <input id="sim-thread" placeholder="optional" /></label>
-            <label class="full">Message <textarea id="sim-text" rows="3" required></textarea></label>
-            <div class="full"><button class="btn pri" type="submit">Send</button></div>
-          </form>
-          <h2>Sent this session</h2>
-          <table class="t" id="sim-feed"></table>
-        </section>
-
-        <!-- Setup wizard -->
-        <section id="view-setup" class="view hidden" aria-labelledby="h-setup">
-          <header class="vh">
-            <h1 id="h-setup">Set up an expert</h1>
-            <p class="muted" id="wiz-step-label"></p>
-          </header>
-          <ol class="steps" id="wiz-steps"></ol>
-          <div id="wiz-body"></div>
-          <div class="wiz-nav">
-            <button class="btn" type="button" id="wiz-back">Back</button>
-            <button class="btn pri" type="button" id="wiz-next">Next</button>
-          </div>
-        </section>
-
-        <!-- Connection -->
-        <section id="view-settings" class="view hidden" aria-labelledby="h-settings">
-          <header class="vh">
-            <h1 id="h-settings">Connection</h1>
-            <p class="muted">Kept in this browser tab only (session storage).</p>
-          </header>
-          <form id="settings-form" class="form-grid narrow">
-            <label class="full">API base URL <input id="set-base" placeholder="blank = this site" /></label>
-            <label class="full">API token <input id="set-token" type="password" autocomplete="off" placeholder="blank = the demo token" /></label>
-            <div class="full"><button class="btn pri" type="submit">Save and test</button></div>
-          </form>
-        </section>
-      </main>
-    </div>
-    <div id="tip" class="tip hidden" role="tooltip"></div>
-    <div id="toast" class="toast hidden" role="status"></div>
-    <script src="/orb.js"></script>
-    <script type="module" src="/app.js"></script>
+    <footer class="foot">
+      <div class="wrap foot-in">
+        <span>Zettel-Gres &middot; MIT License</span>
+        <span>
+          <a href="https://github.com/justin-harvey/zgres">GitHub</a> &middot;
+          <a href="/app">Live demo</a>
+        </span>
+      </div>
+    </footer>
   </body>
 </html>

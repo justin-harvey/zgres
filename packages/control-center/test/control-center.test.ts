@@ -232,7 +232,11 @@ describe("SME-6 Control Center HTTP server and proxy", () => {
     });
 
     try {
-      const indexRes = await fetch(`${running.url}/`);
+      const landingRes = await fetch(`${running.url}/`);
+      assert.equal(landingRes.status, 200);
+      assert.match(await landingRes.text(), /href="\/app"/);
+
+      const indexRes = await fetch(`${running.url}/app`);
       assert.equal(indexRes.status, 200);
       assert.equal(indexRes.headers.get("x-content-type-options"), "nosniff");
       assert.equal(indexRes.headers.get("x-frame-options"), "DENY");

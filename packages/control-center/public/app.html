@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Zettel-Gres SME Control Center</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <nav class="side" aria-label="Sections">
+        <div class="brand"><a href="/" style="color:inherit;text-decoration:none">Zettel-Gres</a> <span>Control Center</span></div>
+        <ul class="nav" id="nav">
+          <li><a href="#overview" data-view="overview">Overview</a></li>
+          <li><a href="#ask" data-view="ask">Ask</a></li>
+          <li><a href="#memory" data-view="radar">Memory</a></li>
+          <li>
+            <a href="#review" data-view="escalations"
+              >Review queue <span id="nav-pending" class="count hidden"></span
+            ></a>
+          </li>
+          <li><a href="#wiki" data-view="wiki">Wiki</a></li>
+          <li><a href="#cleanup" data-view="compaction">Clean-up</a></li>
+          <li><a href="#kpis" data-view="metrics">Answer rate</a></li>
+          <li><a href="#channels" data-view="simulator">Channels</a></li>
+        </ul>
+        <ul class="nav nav-foot">
+          <li><a href="#setup" data-view="setup">Setup</a></li>
+          <li><a href="#settings" data-view="settings">Connection</a></li>
+        </ul>
+        <div class="conn" id="conn">Checking API…</div>
+      </nav>
+
+      <main id="main">
+        <div id="demo-banner" class="banner info hidden">
+          Public demo, read-only. Browse the memory and ask questions; nothing you do here is saved.
+          To build your own expert, <a href="#setup">run Setup</a> against your own server.
+        </div>
+        <div id="auth-banner" class="banner hidden">
+          The API refused the token. Set one under <a href="#settings">Connection</a>.
+        </div>
+
+        <!-- Overview -->
+        <section id="view-overview" class="view" aria-labelledby="h-overview">
+          <header class="vh">
+            <h1 id="h-overview">Overview</h1>
+            <p id="overview-sub" class="muted"></p>
+          </header>
+          <dl class="stats" id="overview-stats"></dl>
+          <div class="split">
+            <div class="orb-panel">
+              <canvas id="orb-overview" class="orb" role="img" aria-label="Memory orb: notes by ring and tag"></canvas>
+            </div>
+            <div class="stack">
+              <h2>Needs attention</h2>
+              <table class="t" id="overview-attention"></table>
+              <h2>Models</h2>
+              <table class="t" id="overview-models"></table>
+            </div>
+          </div>
+          <h2>Last clean-up</h2>
+          <table class="t" id="overview-cleanup"></table>
+        </section>
+
+        <!-- Ask (recall) -->
+        <section id="view-ask" class="view hidden" aria-labelledby="h-ask">
+          <header class="vh">
+            <h1 id="h-ask">Ask</h1>
+            <p class="muted">
+              Answers come only from stored memory, with citations. Same pipeline as
+              <code>POST /v1/memories/recall</code> and the MCP tool.
+            </p>
+          </header>
+          <form id="ask-form" class="ask-form">
+            <label for="ask-q" class="sr">Question</label>
+            <input id="ask-q" type="text" maxlength="4000" placeholder="Ask a question" required />
+            <label class="inline">Hops <select id="ask-hops">
+              <option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option>
+            </select></label>
+            <button class="btn pri" type="submit" id="ask-go">Ask</button>
+          </form>
+          <div id="ask-out" class="hidden">
+            <div class="answer" id="ask-answer" aria-live="polite"></div>
+            <p class="muted small" id="ask-meta"></p>
+            <h2>Context the answer used</h2>
+            <table class="t" id="ask-context"></table>
+          </div>
+        </section>
+
+        <!-- Memory -->
+        <section id="view-radar" class="view hidden" aria-labelledby="h-memory">
+          <header class="vh">
+            <h1 id="h-memory">Memory</h1>
+            <p class="muted">
+              Each dot is a note. Distance from the centre is its ring (core, connective, exterior); each
+              sector is a tag. Larger dots are cited more; a white halo marks a locked rule; recently used
+              notes pulse.
+            </p>
+          </header>
+          <div class="toolbar">
+            <fieldset class="checks">
+              <legend class="sr">Rings</legend>
+              <label><input type="checkbox" class="ring-f" value="core" checked /> Core <span id="count-core"></span></label>
+              <label><input type="checkbox" class="ring-f" value="active" checked /> Connective <span id="count-active"></span></label>
+              <label><input type="checkbox" class="ring-f" value="perimeter" checked /> Exterior <span id="count-perimeter"></span></label>
+            </fieldset>
+            <label class="inline">Show <select id="mem-limit">
+              <option>50</option><option selected>200</option><option>500</option>
+            </select></label>
+            <label class="inline grow">Filter <input id="mem-search" type="search" placeholder="Text or tag" /></label>
+            <button class="btn" type="button" id="mem-refresh">Refresh</button>
+          </div>
+          <div class="split">
+            <div class="orb-panel">
+              <canvas id="orb-memory" class="orb" role="img" aria-label="Memory orb: notes by ring and tag"></canvas>
+              <div class="sectors" id="orb-sectors" role="group" aria-label="Tags: click to focus"></div>
+            </div>
+            <div id="mem-inspector" class="inspector muted">Select a dot or a row to see the note.</div>
+          </div>
+          <table class="t" id="mem-table"></table>
+        </section>
+
+        <!-- Review queue -->
+        <section id="view-escalations" class="view hidden" aria-labelledby="h-review">
+          <header class="vh">
+            <h1 id="h-review">Review queue</h1>
+            <p class="muted">Questions the expert could not answer. Approving locks your answer into core memory.</p>
+          </header>
+          <div class="toolbar">
+            <label class="inline">Status <select id="esc-status">
+              <option value="pending" selected>Pending</option>
+              <option value="approved">Approved</option>
+              <option value="edited_and_approved">Edited and approved</option>
+              <option value="rejected">Rejected</option>
+              <option value="">All</option>
+            </select></label>
+            <div class="reviewer inline" id="esc-reviewer"></div>
+          </div>
+          <table class="t" id="esc-table"></table>
+        </section>
+
+        <!-- Wiki -->
+        <section id="view-wiki" class="view hidden" aria-labelledby="h-wiki">
+          <header class="vh">
+            <h1 id="h-wiki">Wiki</h1>
+            <p class="muted">Procedures compiled from memory during the nightly clean-up.</p>
+          </header>
+          <div class="split wiki">
+            <table class="t" id="wiki-list"></table>
+            <article id="wiki-doc" class="doc muted">Pick a page.</article>
+          </div>
+        </section>
+
+        <!-- Clean-up -->
+        <section id="view-compaction" class="view hidden" aria-labelledby="h-cleanup">
+          <header class="vh">
+            <h1 id="h-cleanup">Clean-up</h1>
+            <p class="muted">What the last consolidation run changed.</p>
+          </header>
+          <form class="toolbar" id="comp-form">
+            <label class="inline">Look back <input id="comp-lookback" type="number" min="1" max="720" value="24" /> hours</label>
+            <label class="inline"><input type="checkbox" id="comp-force-full" /> Full pass</label>
+            <button class="btn" type="submit">Run now</button>
+          </form>
+          <div id="compaction-body"></div>
+        </section>
+
+        <!-- Answer rate -->
+        <section id="view-metrics" class="view hidden" aria-labelledby="h-kpi">
+          <header class="vh">
+            <h1 id="h-kpi">Answer rate</h1>
+            <p class="muted">Questions answered from memory versus questions escalated to a person.</p>
+          </header>
+          <div class="toolbar" id="tf-buttons">
+            <button class="btn" type="button" data-tf="24h">24 hours</button>
+            <button class="btn on" type="button" data-tf="7d">7 days</button>
+            <button class="btn" type="button" data-tf="30d">30 days</button>
+            <button class="btn" type="button" data-tf="90d">90 days</button>
+            <button class="btn" type="button" data-tf="all">All</button>
+          </div>
+          <div id="metrics-body"></div>
+        </section>
+
+        <!-- Channels -->
+        <section id="view-simulator" class="view hidden" aria-labelledby="h-channels">
+          <header class="vh">
+            <h1 id="h-channels">Channels</h1>
+            <p class="muted">
+              Send a test message as if it came from a channel (<code>POST /api/v1/events/ingest</code>). Live
+              Slack, Discord, SMS, email and ClickUp adapters are configured on the server.
+            </p>
+          </header>
+          <form id="sim-form" class="form-grid">
+            <label>Platform <select id="sim-platform">
+              <option value="simulator">Simulator</option><option value="slack">Slack</option>
+              <option value="discord">Discord</option><option value="sms">SMS</option>
+              <option value="email">Email</option><option value="clickup">ClickUp</option>
+            </select></label>
+            <label>Kind <select id="sim-event-type">
+              <option value="direct_query">Question</option>
+              <option value="passive_message">Statement (learn from it)</option>
+              <option value="approval_action">Approval</option>
+            </select></label>
+            <label>Role <select id="sim-role">
+              <option value="employee">Employee</option><option value="founder">Founder</option>
+              <option value="admin">Admin</option><option value="external">External</option>
+            </select></label>
+            <label>Channel <input id="sim-channel" value="sim-ops" /></label>
+            <label>User <input id="sim-user" value="sim-user-1" /></label>
+            <label>Thread <input id="sim-thread" placeholder="optional" /></label>
+            <label class="full">Message <textarea id="sim-text" rows="3" required></textarea></label>
+            <div class="full"><button class="btn pri" type="submit">Send</button></div>
+          </form>
+          <h2>Sent this session</h2>
+          <table class="t" id="sim-feed"></table>
+        </section>
+
+        <!-- Setup wizard -->
+        <section id="view-setup" class="view hidden" aria-labelledby="h-setup">
+          <header class="vh">
+            <h1 id="h-setup">Set up an expert</h1>
+            <p class="muted" id="wiz-step-label"></p>
+          </header>
+          <ol class="steps" id="wiz-steps"></ol>
+          <div id="wiz-body"></div>
+          <div class="wiz-nav">
+            <button class="btn" type="button" id="wiz-back">Back</button>
+            <button class="btn pri" type="button" id="wiz-next">Next</button>
+          </div>
+        </section>
+
+        <!-- Connection -->
+        <section id="view-settings" class="view hidden" aria-labelledby="h-settings">
+          <header class="vh">
+            <h1 id="h-settings">Connection</h1>
+            <p class="muted">Kept in this browser tab only (session storage).</p>
+          </header>
+          <form id="settings-form" class="form-grid narrow">
+            <label class="full">API base URL <input id="set-base" placeholder="blank = this site" /></label>
+            <label class="full">API token <input id="set-token" type="password" autocomplete="off" placeholder="blank = the demo token" /></label>
+            <div class="full"><button class="btn pri" type="submit">Save and test</button></div>
+          </form>
+        </section>
+      </main>
+    </div>
+    <div id="tip" class="tip hidden" role="tooltip"></div>
+    <div id="toast" class="toast hidden" role="status"></div>
+    <script src="/orb.js"></script>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

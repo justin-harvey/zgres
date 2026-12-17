@@ -102,7 +102,13 @@ async function proxyToApi(
 
 async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const rawPath = (req.url ?? "/").split("?", 1)[0] ?? "/";
-  const rel = rawPath === "/" ? "index.html" : rawPath.replace(/^\/+/, "");
+  // "/" is the public landing page; the Control Center SPA lives at /app (hash-routed).
+  const rel =
+    rawPath === "/"
+      ? "index.html"
+      : rawPath === "/app" || rawPath === "/app/"
+        ? "app.html"
+        : rawPath.replace(/^\/+/, "");
   const candidate = resolve(PUBLIC_DIR, rel);
 
   // Prevent path traversal outside PUBLIC_DIR.
@@ -120,7 +126,7 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
     res.writeHead(200, { "content-type": mime, "cache-control": "no-cache" });
     res.end(data);
   } catch {
-    // Fallback to index.html for unknown non-file routes so SPA hashes/paths load cleanly.
+    // Fallback to the landing page for unknown non-file routes.
     if (!rel.includes(".")) {
       try {
         const indexHtml = await readFile(join(PUBLIC_DIR, "index.html"));

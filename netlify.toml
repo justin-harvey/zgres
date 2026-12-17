@@ -1,5 +1,5 @@
 # Netlify deployment configuration for the Zettel-Gres SME Control Center + Serverless API.
-# Static SPA is served from packages/control-center/public.
+# Static site is served from packages/control-center/public: landing page at /, Control Center at /app.
 # /api/v1/* and /healthz are handled by netlify/functions/api.mjs backed by Supabase Postgres.
 
 [build]
@@ -18,7 +18,18 @@
     X-Frame-Options = "DENY"
     Referrer-Policy = "no-referrer"
 
-# SPA fallback for client-side routes (only when a static asset or function route does not exist)
+# Landing page at /, Control Center SPA (hash-routed) at /app.
+[[redirects]]
+  from = "/app"
+  to = "/app.html"
+  status = 200
+
+[[redirects]]
+  from = "/app/*"
+  to = "/app.html"
+  status = 200
+
+# Fallback for client-side routes (only when a static asset or function route does not exist)
 [[redirects]]
   from = "/*"
   to = "/index.html"
