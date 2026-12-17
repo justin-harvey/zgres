@@ -169,3 +169,90 @@ test("healthz names the embedder and chat model", async () => {
   const r = await app.inject({ url: "/healthz" });
   assert.deepEqual(r.json(), { ok: true, embedder: "stub-hash-v1", chat: "stub-extractive-v1" });
 });
+
+test("read-only mode: writes are refused before the database, reads and recall pass the gate", async () => {
+  const { token, entry } = newApiKey(TENANT, "visitor");
+  const app = buildServer({
+    tx: neverTx,
+    embedder: new StubEmbedder(),
+    authenticate: bearerAuth(parseApiKeys(entry)),
+    readOnly: true,
+    sme: { enabled: true },
+  });
+  const headers = { authorization: `Bearer ${token}` };
+  const health = await app.inject({ method: "GET", url: "/healthz" });
+  assert.equal(health.json().read_only, true);
+  const writes = [
+    ["POST", "/v1/memories/ingest", { content: "x" }],
+    ["POST", "/api/v1/identities", { internal_user_id: "x" }],
+    ["POST", "/api/v1/escalations/abc/resolve", { action: "reject" }],
+    ["POST", "/api/v1/compaction/run", {}],
+    ["POST", "/api/v1/events/ingest", {}],
+    ["POST", "/v1/workers/sleep-cycle/trigger", {}],
+    ["DELETE", "/v1/memories/x", undefined],
+  ] as const;
+  for (const [method, url, payload] of writes) {
+    const r = await app.inject({ method, url, headers, payload });
+    assert.equal(r.statusCode, 403, `${method} ${url}`);
+    assert.equal(r.json().error, "read_only");
+  }
+  // Recall gets past the gate: the bad body is a 400 from the route itself.
+  const recall = await app.inject({
+    method: "POST",
+    url: "/v1/memories/recall?x=1",
+    headers,
+    payload: {},
+  });
+  assert.equal(recall.statusCode, 400);
+});
+
+test("writable mode: healthz does not claim read-only", async () => {
+  const { app } = appWith(neverTx);
+  const r = await app.inject({ method: "GET", url: "/healthz" });
+  assert.equal(r.json().read_only, undefined);
+});
+
+test("cors: only listed origins get headers; preflight answers 204 with private-network", async () => {
+  const { entry } = newApiKey(TENANT, "agent-1");
+  const app = buildServer({
+    tx: neverTx,
+    embedder: new StubEmbedder(),
+    authenticate: bearerAuth(parseApiKeys(entry)),
+    corsOrigins: ["https://cc.example"],
+  });
+  const ok = await app.inject({
+    method: "GET",
+    url: "/healthz",
+    headers: { origin: "https://cc.example" },
+  });
+  assert.equal(ok.headers["access-control-allow-origin"], "https://cc.example");
+  const other = await app.inject({
+    method: "GET",
+    url: "/healthz",
+    headers: { origin: "https://evil.example" },
+  });
+  assert.equal(other.headers["access-control-allow-origin"], undefined);
+  const pre = await app.inject({
+    method: "OPTIONS",
+    url: "/v1/memories/ingest",
+    headers: {
+      origin: "https://cc.example",
+      "access-control-request-method": "POST",
+      "access-control-request-private-network": "true",
+    },
+  });
+  assert.equal(pre.statusCode, 204);
+  assert.match(String(pre.headers["access-control-allow-headers"]), /authorization/);
+  assert.equal(pre.headers["access-control-allow-private-network"], "true");
+  const none = buildServer({
+    tx: neverTx,
+    embedder: new StubEmbedder(),
+    authenticate: bearerAuth(parseApiKeys(entry)),
+  });
+  const r = await none.inject({
+    method: "GET",
+    url: "/healthz",
+    headers: { origin: "https://cc.example" },
+  });
+  assert.equal(r.headers["access-control-allow-origin"], undefined);
+});

@@ -212,14 +212,28 @@ async function checkHealth() {
     state.health = await api("GET", "/healthz");
     const stub = isStub(state.health);
     el.className = `conn up`;
-    el.textContent = stub ? "API online · placeholder models" : "API online";
+    el.textContent = state.health.read_only
+      ? "Public demo · read-only"
+      : stub
+        ? "API online · placeholder models"
+        : "API online";
     el.title = `embedder ${state.health.embedder}, chat ${state.health.chat}`;
   } catch {
     state.health = null;
     el.className = "conn down";
     el.textContent = "API unreachable";
   }
+  $("demo-banner").classList.toggle("hidden", !isReadOnly());
   return state.health;
+}
+
+const isReadOnly = () => !!state.health?.read_only;
+
+/** False (and says why) when the connected server is the read-only demo. */
+function writable() {
+  if (!isReadOnly()) return true;
+  toast("The public demo is read-only. Connect your own server under Setup to do this.", "err");
+  return false;
 }
 
 const isStub = (h) => !!h && (/^stub/.test(h.embedder) || /^stub/.test(h.chat));
@@ -643,6 +657,7 @@ async function renderReviewer(el) {
 }
 
 async function addReviewer(el) {
+  if (!writable()) return;
   const name = $("rev-name").value.trim();
   if (!name) {
     toast("Enter a name.", "err");
@@ -664,6 +679,7 @@ async function addReviewer(el) {
 }
 
 async function resolveEscalation(id, action, target) {
+  if (!writable()) return;
   const box = target.querySelector(`[data-answer="${CSS.escape(id)}"]`);
   const content = box?.value.trim() || "";
   if (action !== "reject" && !content) {
@@ -835,6 +851,10 @@ function renderWizard() {
   $("wiz-back").disabled = s === 1;
   $("wiz-next").textContent = s === WIZ.length ? "Open the overview" : "Next";
   const body = $("wiz-body");
+  const roNote =
+    s > 1 && isReadOnly()
+      ? `<p class="banner info">Connected to the read-only public demo: you can look, but adding and approving are off. <a href="#setup" data-step="1">Go back to step 1</a> to connect your own server.</p>`
+      : "";
   if (s === 1) {
     body.innerHTML = `<div class="form-grid narrow">
         <label class="full">Expert name <input id="wiz-name" value="${esc(localStorage.getItem("zg_expert_name") || "")}" placeholder="Support handbook" /></label>
@@ -842,7 +862,15 @@ function renderWizard() {
         <label class="full">API token <input id="wiz-token" type="password" autocomplete="off" value="${esc(state.token)}" placeholder="blank = the demo token" /></label>
         <div class="full"><button class="btn" type="button" id="wiz-test">Test connection</button> <span id="wiz-test-out" class="muted"></span></div>
       </div>
-      <p class="note">The token decides which expert (tenant) you are working on. Create one on the server with <code>pnpm api:key &lt;tenant&gt; &lt;name&gt;</code>. Sign-in with team accounts comes in CC-1.</p>`;
+      <p class="note">The token decides which expert (tenant) you are working on. Create one on the server with <code>pnpm api:key &lt;tenant&gt; &lt;name&gt;</code>. Sign-in with team accounts comes in CC-1.</p>
+      <details class="own"${isReadOnly() || !state.baseUrl ? " open" : ""}>
+        <summary>Run your own server</summary>
+        <p>This site is a read-only demo, so your expert needs a server of its own. On a machine with Docker:</p>
+        <pre><code>git clone https://github.com/justin-harvey/zgres
+cd zgres
+ZG_SME_ENABLED=true ZG_CORS_ORIGINS=${esc(location.origin)} deploy/quickstart.sh</code></pre>
+        <p>The first run downloads about 2.6 GB of models. When it finishes, enter <code>http://localhost:8787</code> above as the API base URL, and the <code>ZG_TOKEN</code> value from <code>deploy/.quickstart.env</code> as the token. Your notes stay on your machine; this page only talks to the server you enter.</p>
+      </details>`;
   } else if (s === 2) {
     body.innerHTML = `<table class="t" id="wiz-models"></table>
       <p class="note">The Claude teacher runs the nightly clean-up on the worker (<code>ANTHROPIC_API_KEY</code> there). Entering keys here, and choosing an escalation model, come with the settings work in CC-2.</p>`;
@@ -868,6 +896,7 @@ function renderWizard() {
     body.innerHTML = `<table class="t" id="wiz-check"></table><p style="margin-top:12px"><a href="#ask">Ask it a question</a> to check the answers.</p>`;
     goLiveChecks();
   }
+  if (roNote) body.insertAdjacentHTML("afterbegin", roNote);
 }
 
 function splitNotes(text) {
@@ -898,6 +927,7 @@ function renderWizResults() {
 }
 
 async function wizAdd() {
+  if (!writable()) return;
   const notes = splitNotes($("wiz-text").value);
   if (!notes.length) {
     toast("Nothing to add.", "err");
@@ -1069,10 +1099,10 @@ $("wiz-back").onclick = () => {
   state.wizStep = Math.max(1, state.wizStep - 1);
   renderWizard();
 };
-$("wiz-next").onclick = () => {
+$("wiz-next").onclick = async () => {
   if (state.wizStep === 1) {
     saveConnection($("wiz-base").value, $("wiz-token").value);
-    checkHealth();
+    await checkHealth();
   }
   if (state.wizStep === WIZ.length) {
     location.hash = "#overview";
@@ -1087,9 +1117,11 @@ document.addEventListener("click", async (ev) => {
   if (ev.target.id === "wiz-test") {
     saveConnection($("wiz-base").value, $("wiz-token").value);
     const h = await checkHealth();
-    $("wiz-test-out").textContent = h
-      ? `Connected: ${h.embedder}, ${h.chat}`
-      : "Could not reach the API.";
+    $("wiz-test-out").textContent = !h
+      ? "Could not reach the API. Check the URL, and that the server allows this site (ZG_CORS_ORIGINS)."
+      : h.read_only
+        ? "That is the read-only public demo. Enter your own server's URL and token."
+        : `Connected: ${h.embedder}, ${h.chat}`;
   }
 });
 
@@ -1101,6 +1133,7 @@ $("ask-form").addEventListener("submit", (ev) => {
 $("mem-refresh").onclick = showMemory;
 $("comp-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
+  if (!writable()) return;
   try {
     const r = await api("POST", "/api/v1/compaction/run", {
       force_full: $("comp-force-full").checked,
@@ -1114,6 +1147,7 @@ $("comp-form").addEventListener("submit", async (ev) => {
 });
 $("sim-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
+  if (!writable()) return;
   const req = {
     event_id: `sim-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     platform: $("sim-platform").value,

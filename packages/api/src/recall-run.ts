@@ -60,6 +60,7 @@ export type RecallDeps = Pick<
   | "verifier"
   | "semanticBudgetMs"
   | "publishTouches"
+  | "readOnly"
 >;
 
 /**
@@ -77,7 +78,10 @@ export async function runRecall(
 ): Promise<void> {
   const chat = deps.chat ?? new StubChat();
   const maxAnswerTokens = deps.maxAnswerTokens ?? 512;
-  const publishTouches = deps.publishTouches ?? true;
+  // Read-only (the public demo): no touch events, friction flags or audit
+  // rows; the answer is the same, nothing is recorded.
+  const readOnly = deps.readOnly ?? false;
+  const publishTouches = !readOnly && (deps.publishTouches ?? true);
   const t0 = performance.now();
 
   let found: Awaited<ReturnType<typeof recall>>;
@@ -295,38 +299,39 @@ export async function runRecall(
   const uncitedEdges = ctxEdges.filter((n) => !cited.has(n.id)).map((n) => n.edge_id as string);
   let auditId: string | null = null;
   let auditFailed = false;
-  try {
-    auditId = await finishRecall(deps.tx, txCtx, {
-      touch: touchId
-        ? {
-            id: touchId,
-            payload: {
-              state: "final",
+  if (!readOnly)
+    try {
+      auditId = await finishRecall(deps.tx, txCtx, {
+        touch: touchId
+          ? {
+              id: touchId,
+              payload: {
+                state: "final",
+                recall_id: recallId,
+                retrieved_node_ids: contextIds,
+                edge_ids: ctxEdges.map((n) => n.edge_id as string),
+                cited_node_ids: citationIds,
+                cited_edge_ids: citedEdges,
+                uncited_edge_ids: uncitedEdges,
+                contradiction_detected: contradictionSurfaced,
+              },
+            }
+          : undefined,
+        friction,
+        audit: violations.length
+          ? {
               recall_id: recallId,
-              retrieved_node_ids: contextIds,
-              edge_ids: ctxEdges.map((n) => n.edge_id as string),
-              cited_node_ids: citationIds,
-              cited_edge_ids: citedEdges,
-              uncited_edge_ids: uncitedEdges,
-              contradiction_detected: contradictionSurfaced,
-            },
-          }
-        : undefined,
-      friction,
-      audit: violations.length
-        ? {
-            recall_id: recallId,
-            outcome,
-            violations,
-            model: chat.model,
-            context_note_ids: contextIds,
-          }
-        : undefined,
-    });
-  } catch (err) {
-    auditFailed = true;
-    log.error({ err }, "post-check audit or touch finalisation failed");
-  }
+              outcome,
+              violations,
+              model: chat.model,
+              context_note_ids: contextIds,
+            }
+          : undefined,
+      });
+    } catch (err) {
+      auditFailed = true;
+      log.error({ err }, "post-check audit or touch finalisation failed");
+    }
 
   send("governance_status", {
     phase: "final",
@@ -344,6 +349,7 @@ export async function runRecall(
     })),
     audit_id: auditId,
     ...(auditFailed ? { audit: "failed" } : {}),
+    ...(readOnly ? { audit: "skipped_read_only" } : {}),
     ...(body.include_governance_trace
       ? {
           recall_id: recallId,

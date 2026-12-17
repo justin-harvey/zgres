@@ -123,6 +123,8 @@ services:
       ZG_API_KEYS: ${ZG_API_KEYS:-}
       ZG_EMBED_URL: http://llm-embed:8080
       ZG_CHAT_URL: http://llm-chat:8080
+      ZG_SME_ENABLED: ${ZG_SME_ENABLED:-false}
+      ZG_CORS_ORIGINS: ${ZG_CORS_ORIGINS:-}
       HOST: 0.0.0.0
       PORT: "8787"
     ports:

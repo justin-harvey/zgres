@@ -45,12 +45,20 @@ async function applyContext(db: Db, ctx: TxContext): Promise<void> {
   );
 }
 
-/** One pooled connection and one committed transaction per call. */
-export function poolTx(pool: pg.Pool, defaults: { role?: string } = {}): TxRunner {
+/**
+ * One pooled connection and one committed transaction per call. `readOnly`
+ * opens every transaction READ ONLY, so Postgres itself refuses any write
+ * (the public demo, where nothing a visitor does may change the database).
+ */
+export function poolTx(
+  pool: pg.Pool,
+  defaults: { role?: string; readOnly?: boolean } = {},
+): TxRunner {
+  const begin = defaults.readOnly ? "BEGIN READ ONLY" : "BEGIN";
   return async (ctx, fn) => {
     const db = await pool.connect();
     try {
-      await db.query("BEGIN");
+      await db.query(begin);
       await applyContext(db, { ...ctx, role: ctx.role ?? defaults.role });
       const out = await fn(db);
       await db.query("COMMIT");

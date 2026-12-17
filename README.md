@@ -296,6 +296,8 @@ Every endpoint is also an MCP tool (`tool_memory_ingest`, `tool_memory_recall`, 
 | `ZG_EMBED_URL`, `ZG_EMBED_TIMEOUT_MS` | api, worker | llama.cpp embedding server | stub embedder |
 | `ZG_CHAT_URL` | api | llama.cpp chat server | stub chat |
 | `ZG_CHAT_MAX_TOKENS` | api | Answer length cap | 512 |
+| `ZG_SME_ENABLED` | api, compose | `true` serves the SME routes (`/api/v1/*`) the Control Center uses | `false` |
+| `ZG_CORS_ORIGINS` | api, compose | Comma-separated browser origins allowed to call the API, e.g. `https://z-gres.netlify.app` so the hosted Control Center can set up your own server | unset (same-origin only) |
 | `ZG_CHAT_CONNECT_TIMEOUT_MS`, `ZG_CHAT_IDLE_TIMEOUT_MS` | api | Chat stream timeouts | built-in |
 | `ZG_WORKER_INTERVAL_MS` | worker | Main loop interval | 5000 |
 | `ZG_SLEEP_INTERVAL_MIN` | worker | Scheduled sleep run per tenant; `0` disables it | 240 |

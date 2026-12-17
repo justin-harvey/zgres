@@ -76,6 +76,10 @@ const maxAnswerTokens = process.env.ZG_CHAT_MAX_TOKENS
   : 512;
 const dbRole = process.env.ZG_DB_ROLE || undefined;
 const smeEnabled = process.env.ZG_SME_ENABLED === "true";
+const corsOrigins = (process.env.ZG_CORS_ORIGINS ?? "")
+  .split(",")
+  .map((o) => o.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
 const app = buildServer(
   {
     tx: poolTx(pool),
@@ -84,6 +88,7 @@ const app = buildServer(
     maxAnswerTokens,
     authenticate: bearerAuth(keys),
     dbRole,
+    corsOrigins,
     sme: smeEnabled ? { enabled: true, adapters: smeAdaptersFromEnv() } : undefined,
   },
   { logger: { level: process.env.LOG_LEVEL ?? "info" } },

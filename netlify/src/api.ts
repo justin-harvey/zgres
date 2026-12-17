@@ -3,6 +3,12 @@
  * Routes /api/v1/*, /v1/memories/* (ingest + recall, used by the Control Center
  * setup wizard and Ask page) and /healthz directly into the Fastify server via app.inject(),
  * backed by Supabase Postgres (Supavisor transaction pooler on port 6543).
+ *
+ * Public visitors (no Authorization header, or the demo token itself) get a
+ * read-only app: every transaction is BEGIN READ ONLY, only GETs and recall
+ * are served, recall records nothing, and GET responses are cached at the
+ * CDN. Only a request carrying another key from ZG_API_KEYS reaches the
+ * writable app.
  */
 import { bearerAuth, buildServer, parseApiKeys } from "@zgres/api";
 import { chatFromEnv, embedderFromEnv } from "@zgres/llm";
@@ -14,10 +20,12 @@ export const config = {
   path: ["/api/v1/*", "/v1/memories/*", "/healthz"],
 };
 
-let cachedApp: FastifyInstance | null = null;
+const apps: { demo?: FastifyInstance; full?: FastifyInstance } = {};
+let pool: pg.Pool | null = null;
 
-function getApp(): FastifyInstance {
-  if (cachedApp) return cachedApp;
+function getApp(mode: "demo" | "full"): FastifyInstance {
+  const cached = apps[mode];
+  if (cached) return cached;
 
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) {
@@ -29,16 +37,17 @@ function getApp(): FastifyInstance {
   }
 
   const isLocal = databaseUrl.includes("127.0.0.1") || databaseUrl.includes("localhost");
-  const pool = new pg.Pool({
+  pool ??= new pg.Pool({
     connectionString: databaseUrl,
     max: 3,
     idleTimeoutMillis: 10_000,
     ssl: isLocal ? undefined : { rejectUnauthorized: false },
   });
 
-  cachedApp = buildServer(
+  const readOnly = mode === "demo";
+  const app = buildServer(
     {
-      tx: poolTx(pool),
+      tx: poolTx(pool, { readOnly }),
       embedder: embedderFromEnv(),
       chat: chatFromEnv(),
       maxAnswerTokens: process.env.ZG_CHAT_MAX_TOKENS
@@ -46,17 +55,17 @@ function getApp(): FastifyInstance {
         : 512,
       authenticate: bearerAuth(keys),
       dbRole: process.env.ZG_DB_ROLE || undefined,
+      readOnly,
       sme: { enabled: true },
     },
     { logger: false },
   );
-
-  return cachedApp;
+  apps[mode] = app;
+  return app;
 }
 
 export default async function handler(req: Request): Promise<Response> {
   try {
-    const app = getApp();
     const url = new URL(req.url);
     const targetUrl = `${url.pathname}${url.search}`;
 
@@ -68,9 +77,12 @@ export default async function handler(req: Request): Promise<Response> {
       }
     });
 
-    if (!headers.authorization && process.env.ZG_DEFAULT_TOKEN) {
-      headers.authorization = `Bearer ${process.env.ZG_DEFAULT_TOKEN}`;
-    }
+    const demoAuth = process.env.ZG_DEFAULT_TOKEN
+      ? `Bearer ${process.env.ZG_DEFAULT_TOKEN}`
+      : undefined;
+    const isDemo = !headers.authorization || headers.authorization === demoAuth;
+    if (isDemo && demoAuth) headers.authorization = demoAuth;
+    const app = getApp(isDemo ? "demo" : "full");
 
     const hasBody = req.method !== "GET" && req.method !== "HEAD";
     const payload = hasBody ? Buffer.from(await req.arrayBuffer()) : undefined;
@@ -91,7 +103,19 @@ export default async function handler(req: Request): Promise<Response> {
         outHeaders.set(key, String(val));
       }
     }
-    outHeaders.set("cache-control", "no-store");
+    const cacheable =
+      isDemo && (req.method === "GET" || req.method === "HEAD") && res.statusCode === 200;
+    if (cacheable) {
+      // Visitors share one CDN copy per URL; requests with a key are keyed apart.
+      outHeaders.set("cache-control", "public, max-age=0, must-revalidate");
+      outHeaders.set(
+        "netlify-cdn-cache-control",
+        "public, s-maxage=300, stale-while-revalidate=3600",
+      );
+      outHeaders.set("netlify-vary", "header=Authorization");
+    } else {
+      outHeaders.set("cache-control", "no-store");
+    }
 
     return new Response(res.rawPayload, {
       status: res.statusCode,

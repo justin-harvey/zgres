@@ -191,6 +191,32 @@ main {
   border-radius: 4px;
   margin-bottom: 12px;
 }
+.banner.info {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+}
+.own {
+  margin-top: 14px;
+  max-width: 720px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 8px 12px;
+}
+.own summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.own pre code {
+  padding: 0;
+  background: none;
+}
+.own pre {
+  background: #f3f4f6;
+  padding: 8px 10px;
+  border-radius: 4px;
+  overflow-x: auto;
+  font-size: 12px;
+}
 .split {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(280px, 1fr);

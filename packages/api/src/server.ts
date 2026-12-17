@@ -140,6 +140,17 @@ export interface ServerDeps {
   semanticBudgetMs?: number;
   /** Publish reconsolidation touches (default true; the M4 bench turns it off for a baseline). */
   publishTouches?: boolean;
+  /**
+   * Public-demo mode: only reads and recall are served, recall records
+   * nothing, and every other method is refused with 403 read_only. Pair it
+   * with a READ ONLY TxRunner so Postgres enforces the same.
+   */
+  readOnly?: boolean;
+  /**
+   * Browser origins allowed to call this API cross-origin (ZG_CORS_ORIGINS),
+   * e.g. a hosted Control Center pointed at a self-hosted server.
+   */
+  corsOrigins?: readonly string[];
   /** Opt-in Multi-Channel SME routes (/api/v1/*, ADR-0003 D4). */
   sme?: ({ enabled?: boolean } & SmeRouteOptions) | undefined;
 }
@@ -148,10 +159,42 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
   const app = Fastify({ bodyLimit: 1_048_576, ...opts });
   const chat = deps.chat ?? new StubChat();
 
+  const cors = new Set(deps.corsOrigins ?? []);
+  if (cors.size > 0) {
+    app.addHook("onRequest", async (req, reply) => {
+      const origin = req.headers.origin;
+      if (!origin || !cors.has(origin)) return;
+      reply.header("access-control-allow-origin", origin);
+      reply.header("vary", "Origin");
+      if (req.method !== "OPTIONS" || !req.headers["access-control-request-method"]) return;
+      reply.header("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
+      reply.header("access-control-allow-headers", "authorization, content-type, accept");
+      reply.header("access-control-max-age", "600");
+      // Chrome Private Network Access: a public page calling localhost.
+      if (req.headers["access-control-request-private-network"] === "true")
+        reply.header("access-control-allow-private-network", "true");
+      return reply.code(204).send();
+    });
+  }
+
+  if (deps.readOnly) {
+    app.addHook("onRequest", async (req, reply) => {
+      const m = req.method;
+      if (m === "GET" || m === "HEAD" || m === "OPTIONS") return;
+      if (m === "POST" && req.url.split("?")[0] === "/v1/memories/recall") return;
+      return reply.code(403).send({
+        error: "read_only",
+        message:
+          "This is a read-only public demo. Connect your own server under Setup to add knowledge.",
+      });
+    });
+  }
+
   app.get("/healthz", async () => ({
     ok: true,
     embedder: deps.embedder.model,
     chat: chat.model,
+    ...(deps.readOnly ? { read_only: true } : {}),
   }));
 
   app.post("/v1/memories/ingest", async (req, reply) => {
@@ -185,7 +228,13 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
         reply.hijack();
         const r = reply.raw;
         out.res = r;
+        // hijack() bypasses Fastify's header writing: carry over what hooks
+        // set (CORS) by hand.
+        const carried: Record<string, string | number | string[]> = {};
+        for (const [k, v] of Object.entries(reply.getHeaders()))
+          if (v !== undefined) carried[k] = v;
         r.writeHead(200, {
+          ...carried,
           "content-type": "text/event-stream; charset=utf-8",
           "cache-control": "no-cache, no-transform",
           connection: "keep-alive",
