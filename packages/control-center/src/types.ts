@@ -240,6 +240,111 @@ export interface DeflectionMetricsResponse {
   total_queries: number;
   automated_resolutions: number;
   escalations: number;
+  /** CC-6: per-platform split of the same window, busiest first. */
+  by_platform?: DeflectionBreakdownRow[];
+  /** CC-6: one row per UTC day with queries, oldest first. */
+  daily?: (DeflectionBreakdownRow & { day: string })[];
+}
+
+export interface DeflectionBreakdownRow {
+  platform?: string;
+  total_queries: number;
+  automated_resolutions: number;
+  escalations: number;
+  deflection_rate: number;
+}
+
+// CC-6 Morning Diff (GET /api/v1/dashboards/morning-diff)
+export interface MorningDiffTotals {
+  runs: number;
+  runs_failed: number;
+  runs_dry: number;
+  exterior_to_connective: number;
+  connective_to_core: number;
+  core_to_connective: number;
+  promotion_floor_held: number;
+  promotion_capacity_held: number;
+  tags_aliased: number;
+  hubs_flagged: number;
+  hubs_cleared: number;
+  noise_quarantined: number;
+  quarantine_released: number;
+  pruned: number;
+  edges_decayed: number;
+  edges_pruned: number;
+  verdicts_accepted: number;
+  verdicts_rejected: number;
+}
+
+export interface MorningDiffResponse {
+  since_hours: number;
+  since: string;
+  until: string;
+  totals: MorningDiffTotals;
+  runs: {
+    id: string;
+    trigger: string;
+    jobs: string[];
+    dry_run: boolean;
+    status: string;
+    stage: string | null;
+    teacher_mode: string | null;
+    teacher_model: string | null;
+    stats: Record<string, unknown>;
+    error: string | null;
+    created_at: string;
+    started_at: string | null;
+    finished_at: string | null;
+  }[];
+  rings_now: { core: number; connective: number; exterior: number };
+  ring_changes: { id: string; title: string | null; ring: string; ring_changed_at: string }[];
+  ring_changes_total: number;
+  tags_aliased: { id: string; name: string; canonical_name: string | null; aliased_at: string }[];
+  hubs_flagged: { id: string; name: string; hub_flagged_at: string }[];
+  verdicts: {
+    id: string;
+    job: string;
+    status: string;
+    teacher_mode: string | null;
+    teacher_model: string | null;
+    verdict: Record<string, unknown>;
+    outcome: Record<string, unknown> | null;
+    created_at: string;
+    decided_at: string | null;
+  }[];
+  verdicts_by_status: Record<string, number>;
+  alerts: { event_type: string; severity: string; payload: unknown; created_at: string }[];
+  review_opened: number;
+  floor: GroundTruthLiveStatus;
+}
+
+// CC-6 audit history (GET /v1/governance/audit)
+export type AuditStatusFilter = "open" | "resolved" | "all";
+
+export interface AuditHistoryItem {
+  audit_id: string;
+  action: string;
+  target_table: string;
+  target_id: string | null;
+  actor: string;
+  reason: string | null;
+  requires_review: boolean;
+  new_state: unknown;
+  created_at: string;
+  resolution: {
+    audit_id: string;
+    action: string;
+    actor: string;
+    reason: string | null;
+    created_at: string;
+  } | null;
+  conflicted_note_id: string | null;
+}
+
+export interface AuditHistoryResponse {
+  status: AuditStatusFilter;
+  pending_escalations: AuditHistoryItem[];
+  next_before: string | null;
 }
 
 // 6. Multi-Channel Simulator (POST /api/v1/events/ingest)

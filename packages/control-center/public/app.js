@@ -12,6 +12,8 @@ const ROUTES = {
   wiki: "wiki",
   cleanup: "compaction",
   kpis: "metrics",
+  morning: "morning",
+  audit: "audit",
   channels: "simulator",
   setup: "setup",
   interview: "interview",
@@ -1790,18 +1792,254 @@ async function showMetrics() {
       "GET",
       `/api/v1/metrics/deflection?timeframe=${encodeURIComponent(state.timeframe)}`,
     );
-    const w = Math.round((m.deflection_rate || 0) * 100);
+    const bar = (rate, label) => {
+      const w = Math.round((rate || 0) * 100);
+      return `<div class="rate-bar" role="img" aria-label="${esc(label || `${w}% answered from memory`)}"><div style="width:${w}%"></div></div>`;
+    };
     el.innerHTML = `<dl class="stats">
         <div><dt>Answered from memory</dt><dd>${esc(pct(m.deflection_rate))}</dd></div>
         <div><dt>Questions</dt><dd>${esc(m.total_queries)}</dd></div>
         <div><dt>Answered automatically</dt><dd>${esc(m.automated_resolutions)}</dd></div>
         <div><dt>Sent to a person</dt><dd>${esc(m.escalations)}</dd></div>
       </dl>
-      <div style="border:1px solid var(--rule);border-radius:4px;height:14px;max-width:640px;overflow:hidden" role="img" aria-label="${w}% answered from memory">
-        <div style="width:${w}%;height:100%;background:var(--accent)"></div></div>`;
+      ${bar(m.deflection_rate)}
+      <h2>By channel</h2>
+      <table class="t cards" id="kpi-platform"></table>
+      <h2>By day <span class="muted small">(UTC)</span></h2>
+      <table class="t cards" id="kpi-daily"></table>`;
+    const row = (first, r) =>
+      `<tr><td>${first}</td><td class="num">${esc(r.total_queries)}</td><td class="num">${esc(r.automated_resolutions)}</td><td class="num">${esc(r.escalations)}</td><td class="num">${esc(pct(r.deflection_rate))}</td><td class="bar-cell">${bar(r.deflection_rate)}</td></tr>`;
+    const head = (first) => [
+      first,
+      { t: "Questions", cls: "num" },
+      { t: "Answered", cls: "num" },
+      { t: "Sent to a person", cls: "num" },
+      { t: "Rate", cls: "num" },
+      "",
+    ];
+    // Older servers (before CC-6) return the headline numbers only.
+    const older = "This server does not report a breakdown yet.";
+    table(
+      $("kpi-platform"),
+      head("Channel"),
+      (m.by_platform || []).map((r) => row(esc(r.platform), r)),
+      m.by_platform ? "No questions in this window." : older,
+    );
+    table(
+      $("kpi-daily"),
+      head("Day"),
+      (m.daily || [])
+        .slice()
+        .reverse()
+        .map((r) => row(`<span class="mono">${esc(r.day)}</span>`, r)),
+      m.daily ? "No questions in this window." : older,
+    );
   } catch (err) {
     toast(`Answer rate: ${err.message}`, "err");
   }
+}
+
+// ---------------------------------------------------------------------------
+// CC-6 Morning diff (GET /api/v1/dashboards/morning-diff)
+// ---------------------------------------------------------------------------
+
+/** Plain-language counters for one run's stats, non-zero only. */
+function runChanges(stats) {
+  const s = stats || {};
+  const r = s.rings || {};
+  const t = s.tag_hygiene || {};
+  const v = s.verdicts || {};
+  const parts = [
+    [r.exterior_to_connective, "to connective"],
+    [r.connective_to_core, "to core"],
+    [r.core_to_connective, "out of core"],
+    [r.promotion_floor_held, "held by floor"],
+    [t.tags_aliased, "tags merged"],
+    [t.hubs_flagged, "hub tags"],
+    [s.noise_quarantined, "quarantined"],
+    [s.pruned, "pruned"],
+    [s.edges_decayed, "links faded"],
+    [s.edges_pruned, "links cut"],
+    [v.accepted, "verdicts applied"],
+  ];
+  return (
+    parts
+      .filter(([n]) => Number(n) > 0)
+      .map(([n, label]) => `${esc(n)} ${esc(label)}`)
+      .join(", ") || '<span class="muted">no changes</span>'
+  );
+}
+
+const ALERT_TEXT = {
+  core_over_capacity: "Core ring is over its cap",
+  exterior_stagnant: "Exterior notes are not moving inward",
+};
+
+function verdictText(v) {
+  const d = v.verdict || {};
+  const what = d.relation || d.resolution || d.action || d.verdict || v.job;
+  const conf = typeof d.confidence === "number" ? ` (${Math.round(d.confidence * 100)}%)` : "";
+  const why = typeof d.reasoning === "string" ? d.reasoning : "";
+  return `${esc(what)}${esc(conf)}${why ? `<div class="muted small">${esc(why.length > 160 ? `${why.slice(0, 157)}…` : why)}</div>` : ""}`;
+}
+
+async function showMorning() {
+  const el = $("morning-body");
+  const hours = state.morningHours || 24;
+  for (const b of document.querySelectorAll("#md-buttons .btn"))
+    b.classList.toggle("on", Number(b.dataset.md) === hours);
+  let d;
+  try {
+    d = await api("GET", `/api/v1/dashboards/morning-diff?since_hours=${hours}`);
+    if (!d?.totals) throw Object.assign(new Error("no morning diff API"), { status: 404 });
+  } catch (err) {
+    el.innerHTML = `<p class="muted">${err.status === 404 ? "This server does not offer the Morning diff yet (it needs the CC-6 API)." : esc(err.message)}</p>`;
+    return;
+  }
+  const t = d.totals;
+  const stat = (label, value, small = "") =>
+    `<div><dt>${esc(label)}</dt><dd>${esc(value)}${small ? `<small>${esc(small)}</small>` : ""}</dd></div>`;
+  const moved = t.exterior_to_connective + t.connective_to_core + t.core_to_connective;
+  const extra = [
+    t.runs_dry ? `${t.runs_dry} dry` : "",
+    t.runs_failed ? `${t.runs_failed} failed` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const rn = d.rings_now;
+  el.innerHTML = `
+    <p class="muted">From ${esc(fmtDate(d.since))} to ${esc(fmtDate(d.until))}.</p>
+    <dl class="stats">
+      ${stat("Sleep runs", t.runs, extra)}
+      ${stat("Ring moves", moved, `${t.connective_to_core} to core, ${t.exterior_to_connective} to connective, ${t.core_to_connective} out of core`)}
+      ${stat("Held by the floor", t.promotion_floor_held, "promotions paused")}
+      ${stat("Tags merged", t.tags_aliased, `${t.hubs_flagged} hub tags flagged`)}
+      ${stat("Quarantined / pruned", `${t.noise_quarantined} / ${t.pruned}`)}
+      ${stat("Links faded / cut", `${t.edges_decayed} / ${t.edges_pruned}`)}
+      ${stat("New for review", d.review_opened)}
+    </dl>
+    <p class="muted small">Now: ${esc(rn.core)} core, ${esc(rn.connective)} connective, ${esc(rn.exterior)} exterior notes.</p>
+    <div id="md-floor" class="floor-box hidden"></div>
+    <h2>Alerts</h2><table class="t cards" id="md-alerts"></table>
+    <h2>Sleep runs</h2><table class="t cards" id="md-runs"></table>
+    <h2>Ring moves <span class="muted small">(${esc(d.ring_changes_total)})</span></h2><table class="t cards" id="md-rings"></table>
+    <h2>Tag hygiene</h2><table class="t cards" id="md-tags"></table>
+    <h2>Teacher verdicts</h2>
+    <p class="muted small">${
+      Object.entries(d.verdicts_by_status)
+        .map(([k, n]) => `${esc(n)} ${esc(k.replace("_", " "))}`)
+        .join(" · ") || "None in this window."
+    }</p>
+    <table class="t cards" id="md-verdicts"></table>`;
+  renderFloorMeter($("md-floor"), d.floor);
+  table(
+    $("md-alerts"),
+    ["When", "Alert", "Level"],
+    d.alerts.map((a) => {
+      const names = (a.payload?.alerts || []).map((x) => ALERT_TEXT[x.alert] || x.alert);
+      return `<tr><td>${esc(ago(a.created_at))}</td><td>${esc(names.join("; ") || a.event_type)}</td><td><span class="${a.severity === "warn" ? "warn" : "bad"}">${esc(a.severity)}</span></td></tr>`;
+    }),
+    "No alerts.",
+  );
+  table(
+    $("md-runs"),
+    ["Started", "Trigger", "Jobs", "Result", "Changes"],
+    d.runs.map(
+      (r) =>
+        `<tr><td title="${esc(fmtDate(r.created_at))}">${esc(ago(r.created_at))}</td><td>${esc(r.trigger)}</td><td class="small">${esc(r.jobs.join(", "))}</td>
+         <td>${r.status === "failed" ? `<span class="bad">failed</span>${r.error ? `<div class="muted small">${esc(r.error.slice(0, 160))}</div>` : ""}` : r.status === "completed" ? '<span class="ok">done</span>' : esc(r.status)}${r.dry_run ? ' <span class="pill">dry run</span>' : ""}${r.teacher_mode && r.teacher_mode !== "none" ? `<div class="muted small">teacher ${esc(r.teacher_mode)}${r.stage ? `, ${esc(r.stage)}` : ""}</div>` : ""}</td>
+         <td class="small">${r.status !== "completed" ? "" : r.dry_run ? `<span class="muted">Would have: ${runChanges(r.stats)}</span>` : runChanges(r.stats)}</td></tr>`,
+    ),
+    "The sleep cycle has not run in this window.",
+  );
+  table(
+    $("md-rings"),
+    ["Note", "Now in", "Moved"],
+    d.ring_changes.map(
+      (n) =>
+        `<tr><td>${citeBtn(n.id, n.title)}</td><td>${esc(RING_NAME[n.ring === "connective" ? "active" : n.ring === "exterior" ? "perimeter" : n.ring] || n.ring)}</td><td>${esc(ago(n.ring_changed_at))}</td></tr>`,
+    ),
+    "No note changed ring.",
+  );
+  table(
+    $("md-tags"),
+    ["Tag", "Change", "When"],
+    [
+      ...d.tags_aliased.map(
+        (x) =>
+          `<tr><td>${esc(x.name)}</td><td>Merged into <strong>${esc(x.canonical_name || "?")}</strong></td><td>${esc(ago(x.aliased_at))}</td></tr>`,
+      ),
+      ...d.hubs_flagged.map(
+        (x) =>
+          `<tr><td>${esc(x.name)}</td><td><span class="warn">Hub tag</span> <span class="muted small">on too many notes to be useful</span></td><td>${esc(ago(x.hub_flagged_at))}</td></tr>`,
+      ),
+    ],
+    "No tag changes.",
+  );
+  table(
+    $("md-verdicts"),
+    ["Job", "Verdict", "Teacher", "Status", "When"],
+    d.verdicts.map(
+      (v) =>
+        `<tr><td>${esc(v.job)}</td><td>${verdictText(v)}</td><td class="small">${esc(v.teacher_mode || "")} ${esc(v.teacher_model || "")}</td><td>${v.status === "review" ? '<a href="#audit">waiting for review</a>' : esc(v.status.replace("_", " "))}</td><td>${esc(ago(v.decided_at || v.created_at))}</td></tr>`,
+    ),
+    "No verdicts.",
+  );
+}
+
+// ---------------------------------------------------------------------------
+// CC-6 Audit history (GET /v1/governance/audit)
+// ---------------------------------------------------------------------------
+
+const AUDIT_PAGE = 100;
+
+async function showAudit(more = false) {
+  const status = $("audit-status").value;
+  const q = new URLSearchParams({ status, limit: String(AUDIT_PAGE) });
+  if (more && state.auditNext) q.set("before", state.auditNext);
+  try {
+    const r = await api("GET", `/v1/governance/audit?${q}`);
+    // A static host answers unknown paths with the SPA page, not a 404.
+    if (!Array.isArray(r?.pending_escalations))
+      throw Object.assign(new Error("no audit API"), { status: 404 });
+    state.audit = more ? [...(state.audit || []), ...r.pending_escalations] : r.pending_escalations;
+    state.auditNext = r.next_before;
+    state.auditError = null;
+  } catch (err) {
+    state.audit = [];
+    state.auditNext = null;
+    state.auditError =
+      err.status === 404
+        ? "Audit history is not available on this server."
+        : `Audit history: ${err.message}`;
+  }
+  renderAudit();
+}
+
+function renderAudit() {
+  const f = $("audit-search").value.trim().toLowerCase();
+  const rows = (state.audit || []).filter(
+    (a) =>
+      !f || `${a.action} ${a.actor} ${a.reason || ""} ${a.target_table}`.toLowerCase().includes(f),
+  );
+  table(
+    $("audit-table"),
+    [{ t: "#", cls: "num" }, "When", "Action", "Target", "By", "Reason", "Review"],
+    rows.map((a) => {
+      const target =
+        a.target_table === "atomic_notes" && a.target_id
+          ? citeBtn(a.target_id, titleOf(a.target_id))
+          : `${esc(a.target_table)}${a.target_id ? ` <span class="mono small">${esc(String(a.target_id).slice(0, 8))}</span>` : ""}`;
+      const review = a.resolution
+        ? `<span class="ok">${esc(a.resolution.action.replace("_", " "))}</span><div class="muted small">${esc(a.resolution.actor)}, ${esc(ago(a.resolution.created_at))}</div>`
+        : a.requires_review
+          ? '<span class="warn">waiting</span>'
+          : "";
+      return `<tr><td class="num mono">${esc(a.audit_id)}</td><td title="${esc(fmtDate(a.created_at))}">${esc(ago(a.created_at))}</td><td class="mono small">${esc(a.action)}</td><td>${target}</td><td class="small">${esc(a.actor)}</td><td class="small">${esc(a.reason || "")}</td><td>${review}</td></tr>`;
+    }),
+    state.auditError || (f ? "No rows match the filter." : "No audit rows."),
+  );
+  $("audit-more").classList.toggle("hidden", !state.auditNext);
 }
 
 function renderSimFeed() {
@@ -2687,6 +2925,11 @@ const LOADERS = {
   wiki: showWiki,
   compaction: showCleanup,
   metrics: showMetrics,
+  morning: () => showMorning(),
+  audit: () => {
+    if (!state.graph) loadGraph(500).catch(() => null);
+    return showAudit();
+  },
   simulator: renderSimFeed,
   setup: () => {
     renderWizard();
@@ -2739,6 +2982,9 @@ document.addEventListener("click", (ev) => {
   else if (t.dataset.step) {
     state.wizStep = Number(t.dataset.step);
     renderWizard();
+  } else if (t.dataset.md) {
+    state.morningHours = Number(t.dataset.md);
+    showMorning();
   } else if (t.dataset.tf) {
     state.timeframe = t.dataset.tf;
     for (const b of document.querySelectorAll("#tf-buttons .btn"))
@@ -2752,6 +2998,7 @@ document.addEventListener("input", (ev) => {
     $("wiz-count").textContent = `${splitNotes(ev.target.value).length} notes`;
   if (ev.target.id === "wiz-name") localStorage.setItem("zg_expert_name", ev.target.value);
   if (ev.target.id === "mem-search") renderMemoryTable();
+  if (ev.target.id === "audit-search") renderAudit();
 });
 
 document.addEventListener("change", (ev) => {
@@ -2768,6 +3015,7 @@ document.addEventListener("change", (ev) => {
   }
   if (ev.target.classList.contains("ring-f") || ev.target.id === "mem-limit") showMemory();
   if (ev.target.id === "esc-status") showReview();
+  if (ev.target.id === "audit-status") showAudit();
   if (ev.target.id === "prop-status") loadReviewProposals(ev.target.value);
   if (ev.target.id === "prop-select-all") {
     for (const cb of document.querySelectorAll(".prop-sel")) cb.checked = ev.target.checked;
@@ -3184,6 +3432,8 @@ $("ask-suggest").addEventListener("click", (ev) => {
   ask(q, Number($("ask-hops").value));
 });
 $("mem-refresh").onclick = showMemory;
+$("audit-refresh").onclick = () => showAudit();
+$("audit-more").onclick = () => showAudit(true);
 $("mem-pager").addEventListener("click", (ev) => {
   const step = Number(ev.target.closest("[data-mempage]")?.dataset.mempage);
   if (!step) return;

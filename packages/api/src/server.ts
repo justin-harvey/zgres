@@ -48,6 +48,7 @@ import { z } from "zod";
 import { type Caller, extractBearerToken, hasWorkspaceAdminRole } from "./auth.ts";
 import { registerAuthRoutes } from "./auth-routes.ts";
 import { registerConnectionRoutes } from "./connection-routes.ts";
+import { registerDashboardRoutes } from "./dashboard-routes.ts";
 import { registerImportRoutes } from "./import-routes.ts";
 import { registerInterviewRoutes } from "./interview-routes.ts";
 import type { JwtUser, SupabaseJwtVerifier } from "./jwt.ts";
@@ -522,6 +523,7 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
   registerAuthRoutes(app, deps);
   registerSettingsRoutes(app, deps);
   registerImportRoutes(app, deps);
+  registerDashboardRoutes(app, deps);
   registerInterviewRoutes(app, deps);
   registerConnectionRoutes(app, deps);
 
