@@ -136,6 +136,7 @@ Each milestone ships as one or more PRs to `main`, with CI green and an exit gat
 - OpenTelemetry traces + Prometheus metrics (`sleep_lag_minutes`, ring ratios, gate verdicts, p95s).
 - Merkle checkpoint over the audit chain; security review of RLS, roles and the override path.
 - **Exit:** doc 04 Phase 5 gate (20%+ F1 over flat RAG on multi-hop, zero Tier 0/1 anchor loss across 10 cycles); `v1.0.0` release.
+- **Done (2026-12-17, on `m8-eval-observability-hardening`, awaiting merge to `main`):** RFC 9162 Merkle audit checkpoints (`0030_m8_merkle_checkpoints.sql`, `zg audit checkpoint`, `zg audit verify`), Prometheus `/metrics` + W3C/OTLP tracing, `GET /v1/governance/health` + `zg dashboard show` / `zg rings status`, schema-wide RLS/role/override security hardening (`db/tests/m8_merkle_and_security.test.ts`, `docs/security/M8-security-review.md`), multi-hop vs flat RAG evaluator (`bench/multihop-eval.ts`), and 10-cycle nightly drift suite (`bench/drift-suite.ts`, `.github/workflows/nightly-drift.yml`). Evidence in `docs/bench/M8.md`; handoff in `docs/handoffs/HANDOFF-2026-12-17-m8.md`. Gates on clean DB: 146/146 unit, 136/136 DB.
 
 ## Risks to watch
 
