@@ -178,20 +178,55 @@
         <section id="view-escalations" class="view hidden" aria-labelledby="h-review">
           <header class="vh">
             <h1 id="h-review">Review queue</h1>
-            <p class="muted">Questions the expert could not answer. Approving locks your answer into core memory.</p>
+            <p class="muted">Review extracted document proposals and unanswered team questions. Approving writes <code>human_verified</code> notes toward the 15% ground-truth floor.</p>
           </header>
-          <div class="toolbar">
-            <label class="inline">Status <select id="esc-status">
-              <option value="pending" selected>Pending</option>
-              <option value="approved">Approved</option>
-              <option value="edited_and_approved">Edited and approved</option>
-              <option value="rejected">Rejected</option>
-              <option value="">All</option>
-            </select></label>
-            <div class="reviewer inline" id="esc-reviewer"></div>
+
+          <!-- Live ground-truth floor meter (CC-3, ADR-0001 D20) -->
+          <div id="review-floor-box" class="floor-box hidden" aria-live="polite"></div>
+
+          <div class="toolbar review-tabs" role="tablist" aria-label="Review queue tabs">
+            <button class="btn on" type="button" role="tab" id="tab-escalations" data-review-tab="escalations" aria-selected="true">
+              Escalated questions <span id="tab-esc-count" class="count hidden"></span>
+            </button>
+            <button class="btn" type="button" role="tab" id="tab-proposals" data-review-tab="proposals" aria-selected="false">
+              Imported proposals <span id="tab-prop-count" class="count hidden"></span>
+            </button>
           </div>
-          <div class="sandbox hidden" id="esc-sandbox"></div>
-          <table class="t cards" id="esc-table"></table>
+
+          <!-- Escalations panel -->
+          <div id="panel-escalations">
+            <div class="toolbar">
+              <label class="inline">Status <select id="esc-status">
+                <option value="pending" selected>Pending</option>
+                <option value="approved">Approved</option>
+                <option value="edited_and_approved">Edited and approved</option>
+                <option value="rejected">Rejected</option>
+                <option value="">All</option>
+              </select></label>
+              <div class="reviewer inline" id="esc-reviewer"></div>
+            </div>
+            <div class="sandbox hidden" id="esc-sandbox"></div>
+            <table class="t cards" id="esc-table"></table>
+          </div>
+
+          <!-- Imported proposals panel (CC-3) -->
+          <div id="panel-proposals" class="hidden">
+            <div class="toolbar">
+              <label class="inline">Status <select id="prop-status">
+                <option value="pending" selected>Pending</option>
+                <option value="approved">Approved</option>
+                <option value="edited_and_approved">Edited and approved</option>
+                <option value="merged">Merged</option>
+                <option value="rejected">Rejected</option>
+                <option value="all">All</option>
+              </select></label>
+              <label class="inline"><input type="checkbox" id="prop-select-all" /> Select all</label>
+              <button class="btn pri sm" type="button" id="prop-bulk-approve">Approve selected</button>
+              <button class="btn sm" type="button" id="prop-bulk-reject">Reject selected</button>
+              <a class="btn sm ghost" href="#setup" data-goto-step="4">Import documents</a>
+            </div>
+            <table class="t cards" id="prop-table"></table>
+          </div>
         </section>
 
         <!-- Wiki -->

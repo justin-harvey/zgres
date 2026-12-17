@@ -12,7 +12,13 @@ import {
   type SemanticVerifier,
   TOKEN_BUDGET,
 } from "@zgres/core";
-import { type ChatModel, type Embedder, type EscalationModel, StubChat } from "@zgres/llm";
+import {
+  type ChatModel,
+  type Embedder,
+  type EscalationModel,
+  type KnowledgeExtractor,
+  StubChat,
+} from "@zgres/llm";
 import {
   AuditResolveError,
   DEFAULT_SLEEP_JOBS,
@@ -38,6 +44,7 @@ import Fastify, {
 import { z } from "zod";
 import { type Caller, extractBearerToken, hasWorkspaceAdminRole } from "./auth.ts";
 import { registerAuthRoutes } from "./auth-routes.ts";
+import { registerImportRoutes } from "./import-routes.ts";
 import type { JwtUser, SupabaseJwtVerifier } from "./jwt.ts";
 import { type RecallSink, RecallUnavailable, runRecall } from "./recall-run.ts";
 import { registerSettingsRoutes } from "./settings-routes.ts";
@@ -145,6 +152,8 @@ export interface ServerDeps {
   chat?: ChatModel;
   /** Optional escalation model for the two-tier online cascade (ADR-0004 ESC-1). */
   escalation?: EscalationModel | null;
+  /** Optional knowledge extractor override for CC-3 document imports (tests). */
+  extractor?: KnowledgeExtractor | null;
   /** Per-call timeout for escalation before falling back to `chat` (default 15 000 ms). */
   escalationTimeoutMs?: number;
   /** 32-byte master key for AES-256-GCM envelope encryption of tenant_secrets (ZG_SECRETS_KEY). */
@@ -460,6 +469,7 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
 
   registerAuthRoutes(app, deps);
   registerSettingsRoutes(app, deps);
+  registerImportRoutes(app, deps);
 
   const smeEnabled = deps.sme?.enabled ?? process.env.ZG_SME_ENABLED === "true";
   if (smeEnabled) {

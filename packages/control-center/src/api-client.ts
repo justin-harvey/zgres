@@ -5,12 +5,16 @@ import type {
   AddTenantMemberRequest,
   AuthConfigResponse,
   AuthMeResponse,
+  BulkDecideProposalsRequest,
+  BulkDecideProposalsResponse,
   ChannelEventPayload,
   CompactionRunRecord,
   CompactionRunRequest,
   CompactionRunResponse,
   CreatedTenantResponse,
   CreateTenantRequest,
+  DecideProposalRequest,
+  DecideProposalResponse,
   DeflectionMetricsResponse,
   DeflectionTimeframe,
   EscalationPolicy,
@@ -19,11 +23,18 @@ import type {
   EscalationStatus,
   EscalationsListResponse,
   EscalationTestResult,
+  GroundTruthLiveStatus,
+  ImportDocumentRequest,
+  ImportDocumentResponse,
+  ImportJobRecord,
+  ImportSourceKind,
   IngestEventResponse,
   MemoryGraphResponse,
   ProfileSettingsResponse,
+  ProposalStatus,
   ResolveEscalationRequest,
   ResolveEscalationResponse,
+  ReviewProposalsListResponse,
   SmeRingTier,
   TeacherPolicy,
   TeacherSettingsResponse,
@@ -317,5 +328,55 @@ export class SmeApiClient {
     if (opts.limit !== undefined) params.set("limit", String(opts.limit));
     const qs = params.toString();
     return this.request("GET", `/api/v1/settings/escalation/shadow-report${qs ? `?${qs}` : ""}`);
+  }
+
+  // -------------------------------------------------------------------------
+  // CC-3: Document import, review queue, and live ground-truth floor
+  // -------------------------------------------------------------------------
+
+  async importDocument(body: ImportDocumentRequest): Promise<ImportDocumentResponse> {
+    return this.request("POST", "/api/v1/imports/documents", body);
+  }
+
+  async listImportJobs(limit = 50): Promise<{ jobs: ImportJobRecord[] }> {
+    return this.request("GET", `/api/v1/imports/jobs?limit=${encodeURIComponent(String(limit))}`);
+  }
+
+  async listProposedNotes(
+    opts: {
+      status?: ProposalStatus | "all";
+      importJobId?: string;
+      sourceKind?: ImportSourceKind;
+      limit?: number;
+    } = {},
+  ): Promise<ReviewProposalsListResponse> {
+    const params = new URLSearchParams();
+    if (opts.status) params.set("status", opts.status);
+    if (opts.importJobId) params.set("import_job_id", opts.importJobId);
+    if (opts.sourceKind) params.set("source_kind", opts.sourceKind);
+    if (opts.limit !== undefined) params.set("limit", String(opts.limit));
+    const qs = params.toString();
+    return this.request("GET", `/api/v1/review/proposals${qs ? `?${qs}` : ""}`);
+  }
+
+  async decideProposal(
+    proposalId: string,
+    body: DecideProposalRequest,
+  ): Promise<DecideProposalResponse> {
+    return this.request(
+      "POST",
+      `/api/v1/review/proposals/${encodeURIComponent(proposalId)}/decide`,
+      body,
+    );
+  }
+
+  async bulkDecideProposals(
+    body: BulkDecideProposalsRequest,
+  ): Promise<BulkDecideProposalsResponse> {
+    return this.request("POST", "/api/v1/review/proposals/bulk", body);
+  }
+
+  async getGroundTruthFloor(): Promise<{ floor: GroundTruthLiveStatus }> {
+    return this.request("GET", "/api/v1/review/floor");
   }
 }
