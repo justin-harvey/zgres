@@ -215,8 +215,8 @@
           <form class="toolbar" id="comp-form">
             <label class="inline">Look back <input id="comp-lookback" type="number" min="1" max="720" value="24" /> hours</label>
             <label class="inline"><input type="checkbox" id="comp-force-full" /> Full pass</label>
-            <button class="btn" type="submit" data-write>Run now</button>
-            <span class="muted small ro-hint hidden">Read-only demo. Build your own to try this.</span>
+            <button class="btn" type="submit">Run now</button>
+            <span class="muted small demo-hint hidden">Demo: simulated in this browser tab, nothing is sent.</span>
           </form>
           <div id="compaction-body"></div>
         </section>
@@ -264,12 +264,12 @@
             <label>Channel <input id="sim-channel" value="sim-ops" /></label>
             <label>User <input id="sim-user" value="sim-user-1" /></label>
             <label>Thread <input id="sim-thread" placeholder="optional" /></label>
-            <label class="full">Message <textarea id="sim-text" rows="3" required data-write></textarea></label>
-            <div class="full"><button class="btn pri" type="submit" data-write>Send</button>
-              <span class="muted small ro-hint hidden">Read-only demo. Build your own to try this.</span></div>
+            <label class="full">Message <textarea id="sim-text" rows="3" required></textarea></label>
+            <div class="full"><button class="btn pri" type="submit">Send</button>
+              <span class="muted small demo-hint hidden">Demo: simulated in this browser tab. Suggested questions get their recorded answers; anything else goes to the Review queue.</span></div>
           </form>
           <h2>Sent this session</h2>
-          <table class="t" id="sim-feed"></table>
+          <table class="t cards" id="sim-feed"></table>
         </section>
 
         <!-- Account & team (CC-1: sign-in, SME switcher, member roles) -->

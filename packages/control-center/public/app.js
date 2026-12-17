@@ -278,6 +278,7 @@ function applyReadOnly() {
     else el.removeAttribute("title");
   }
   for (const el of document.querySelectorAll(".ro-hint")) el.classList.toggle("hidden", !on);
+  for (const el of document.querySelectorAll(".demo-hint")) el.classList.toggle("hidden", !on);
 }
 
 /** False (and says why) when the connected server is the read-only demo. */
@@ -303,21 +304,31 @@ function hashParts() {
 // ---------------------------------------------------------------------------
 
 const SANDBOX_KEY = "zg_demo_sandbox";
+const stored = (key, fallback) => {
+  try {
+    return JSON.parse(sessionStorage.getItem(key)) ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
 const sandbox = {
-  list: (() => {
-    try {
-      return JSON.parse(sessionStorage.getItem(SANDBOX_KEY)) || [];
-    } catch {
-      return [];
-    }
-  })(),
+  /** Approve/reject decisions on queued questions. */
+  list: stored(SANDBOX_KEY, []),
+  /** UX-25: questions sent from Channels that went to the queue, shaped like escalations. */
+  queued: stored(`${SANDBOX_KEY}_queued`, []),
+  /** UX-25: the last simulated clean-up run, shaped like /api/v1/compaction/latest. */
+  cleanup: stored(`${SANDBOX_KEY}_cleanup`, null),
   save() {
     sessionStorage.setItem(SANDBOX_KEY, JSON.stringify(this.list));
+    sessionStorage.setItem(`${SANDBOX_KEY}_queued`, JSON.stringify(this.queued));
+    sessionStorage.setItem(`${SANDBOX_KEY}_cleanup`, JSON.stringify(this.cleanup));
   },
   get: (id) => sandbox.list.find((x) => x.escalation_id === id),
   approved: () => sandbox.list.filter((x) => x.action === "approve"),
   reset() {
     this.list = [];
+    this.queued = [];
+    this.cleanup = null;
     this.save();
   },
 };
@@ -415,8 +426,11 @@ async function loadEscalations(status = "pending") {
   if (status) params.set("status", status);
   const data = await api("GET", `/api/v1/escalations?${params}`);
   let list = data.escalations || [];
-  if (isReadOnly() && sandbox.list.length) {
-    // Sandbox decisions move items out of Pending and into their new status.
+  if (isReadOnly() && (sandbox.list.length || sandbox.queued.length)) {
+    // Questions sent from Channels in this tab join the queue (UX-25)...
+    if (!status || status === "pending")
+      list = [...sandbox.queued.filter((e) => !sandbox.get(e.id)), ...list];
+    // ...and sandbox decisions move items out of Pending and into their new status.
     list = list.filter((e) => !sandbox.get(e.id));
     const done = sandbox.list
       .map((x) => ({
@@ -443,6 +457,10 @@ function setPendingBadge(n) {
 }
 
 async function loadCompaction() {
+  if (isReadOnly() && sandbox.cleanup) {
+    state.compaction = sandbox.cleanup;
+    return state.compaction;
+  }
   try {
     state.compaction = await api("GET", "/api/v1/compaction/latest");
   } catch (err) {
@@ -493,7 +511,7 @@ async function showOverview() {
   const total = rings.core + rings.active + rings.perimeter;
   const comp = state.compaction;
   $("overview-sub").textContent = comp
-    ? `Last clean-up ${ago(comp.completed_at || comp.started_at)}`
+    ? `Last clean-up ${ago(comp.completed_at || comp.started_at)}${comp.sandbox ? " (simulated in this tab)" : ""}`
     : "No clean-up has run yet";
 
   // `small` sits on its own line; `srPrefix` is read before it by screen readers
@@ -533,7 +551,7 @@ async function showOverview() {
     );
   for (const c of comp?.diff_summary?.contradiction_edges || []) {
     attention.push(
-      `<tr><td>${citeBtn(c.source_note_id)} vs ${citeBtn(c.target_note_id)}</td><td>Two notes disagree</td><td class="muted">clean-up</td></tr>`,
+      `<tr><td>${citeBtn(c.source_note_id, titleOf(c.source_note_id))} vs ${citeBtn(c.target_note_id, titleOf(c.target_note_id))}</td><td>Two notes disagree</td><td class="muted">${comp.sandbox ? "clean-up (this demo)" : "clean-up"}</td></tr>`,
     );
   }
   if (isStub(health)) {
@@ -1353,15 +1371,19 @@ async function showCleanup() {
       return;
     }
     const d = run.diff_summary;
-    const ids = (list) => list.map((id) => citeBtn(id)).join(" ") || "–";
-    el.innerHTML = `
+    const ids = (list) => list.map((id) => citeBtn(id, titleOf(id))).join(" ") || "–";
+    const sim = run.sandbox
+      ? `<div class="sandbox"><p><strong>Simulated in this browser tab.</strong> This demo's notes include two near-duplicates and one contradiction on purpose; this is what a clean-up is built to do with them. The demo server's own clean-up runs with placeholder models, which cannot compare meanings, so its last real run changed nothing.</p>
+         <p><button class="btn sm ghost" type="button" id="sandbox-reset">Reset the demo</button></p></div>`
+      : "";
+    el.innerHTML = `${sim}
       <p class="muted">Run <span class="mono">${esc(run.run_id.slice(0, 8))}</span>, started ${esc(fmtDate(run.started_at))}, ${run.completed_at ? `finished ${esc(fmtDate(run.completed_at))}` : "still running"}.</p>
       <table class="t"><thead><tr><th>Change</th><th class="num">Count</th><th>Notes</th></tr></thead><tbody>
         <tr><td>Clusters checked</td><td class="num">${d.clusters_processed}</td><td></td></tr>
         <tr><td>Duplicates merged</td><td class="num">${run.nodes_merged}</td><td>${ids(d.merged_note_ids)}</td></tr>
         <tr><td>Promoted</td><td class="num">${run.nodes_promoted}</td><td>${ids(d.promoted_note_ids)}</td></tr>
         <tr><td>Faded (decayed)</td><td class="num">${run.nodes_decayed}</td><td>${ids(d.decayed_note_ids)}</td></tr>
-        <tr><td>Contradictions flagged</td><td class="num">${run.conflicts_flagged}</td><td>${d.contradiction_edges.map((c) => `${citeBtn(c.source_note_id)} vs ${citeBtn(c.target_note_id)}`).join("<br>") || "–"}</td></tr>
+        <tr><td>Contradictions flagged</td><td class="num">${run.conflicts_flagged}</td><td>${d.contradiction_edges.map((c) => `${citeBtn(c.source_note_id, titleOf(c.source_note_id))} vs ${citeBtn(c.target_note_id, titleOf(c.target_note_id))}`).join("<br>") || "–"}</td></tr>
         <tr><td>Tags normalised</td><td class="num">${d.tags_normalized}</td><td></td></tr>
         <tr><td>Wiki pages updated</td><td class="num">${d.wiki_slugs_updated.length}</td><td>${esc(d.wiki_slugs_updated.join(", ")) || "–"}</td></tr>
       </tbody></table>
@@ -1433,11 +1455,161 @@ function renderSimFeed() {
         req,
         res,
       }) => `<tr><td>${esc(new Date(req.timestamp).toLocaleTimeString())}</td><td>${esc(req.platform)}</td><td>${esc(req.text)}</td>
-        <td>${esc(res.status)}${res.reason ? `<div class="muted small">${esc(res.reason)}</div>` : ""}${res.note_id ? ` ${citeBtn(res.note_id, "note")}` : ""}</td>
-        <td>${res.response_action ? `<div class="doc" style="min-height:0;padding:2px 10px">${markdown(res.response_action.body_markdown)}</div>` : res.escalation_id ? "Sent to the review queue" : ""}</td></tr>`,
+        <td>${esc(res.status)}${res.sandbox ? ' <span class="pill">this demo</span>' : ""}${res.reason ? `<div class="muted small">${esc(res.reason)}</div>` : ""}${res.note_id ? ` ${citeBtn(res.note_id, "note")}` : ""}${(res.cited || []).map((n) => ` ${citeBtn(n.id, n.title)}`).join("")}</td>
+        <td>${res.response_action ? `<div class="doc" style="min-height:0;padding:2px 10px">${markdown(res.response_action.body_markdown)}</div>` : ""}${res.escalation_id ? `<a href="#review?item=${encodeURIComponent(res.escalation_id)}">Sent to the review queue</a>` : ""}</td></tr>`,
     ),
     "Nothing sent yet.",
   );
+}
+
+// ---------------------------------------------------------------------------
+// UX-25: Channels "Send" and Clean-up "Run now" on the read-only demo, simulated
+// in this tab like the UX-14 approvals. Nothing is sent to the server.
+// ---------------------------------------------------------------------------
+
+/** The holding reply a real server sends (HOLDING_REPLY_TEXT in packages/sme/src/escalation.ts). */
+const HOLDING_REPLY =
+  "Checking with the leadership team, I'll update you right here once confirmed.";
+
+/** A note's title from the loaded graph, for labelling citations by id. */
+const titleOf = (id) => state.graph?.nodes.find((n) => n.id === id)?.title;
+/** The loaded graph's note with this title (recordings refer to notes by title). */
+const nodeByTitle = (t) => state.graph?.nodes.find((n) => n.title === t);
+
+/** What /api/v1/events/ingest would answer, from the sandbox and the recordings. */
+async function simulateIngest(req) {
+  const base = { event_id: req.event_id, sandbox: true };
+  if (req.event_type === "passive_message")
+    return {
+      ...base,
+      status: "processed",
+      reason:
+        "A real server saves a statement as a new note for the nightly clean-up to sort. This demo does not store it.",
+    };
+  if (req.event_type === "approval_action")
+    return {
+      ...base,
+      status: "dropped",
+      reason: "In this demo, approve answers in the Review queue.",
+    };
+  await loadReplay();
+  if (!state.graph) await loadGraph(500).catch(() => null);
+  const reply = (body) => ({
+    action_type: "thread_reply",
+    target_platform: req.platform,
+    channel_id: req.channel_id,
+    thread_id: req.thread_id,
+    recipient_user_id: req.platform_user_id,
+    body_markdown: body,
+  });
+  const mine = sandboxMatch(req.text);
+  if (mine)
+    return {
+      ...base,
+      status: "processed",
+      reason: "Answered from the rule you approved in this demo.",
+      response_action: reply(mine.answer),
+      cited: [{ id: mine.note_id, title: "your locked note" }],
+    };
+  const rec = findReplay(req.text);
+  const done = rec?.events.find((e) => e.event === "complete")?.data;
+  if (done?.citation_ids?.length) {
+    const text = rec.events
+      .filter((e) => e.event === "delta")
+      .map((e) => e.data.token)
+      .join("")
+      .trim();
+    return {
+      ...base,
+      status: "processed",
+      reason: `Recorded answer from real models (${replay.embedder}, ${replay.chat}).`,
+      response_action: reply(text),
+      cited: (done.cited_notes || [])
+        .map((n) => nodeByTitle(n.title))
+        .filter(Boolean)
+        .map((n) => ({ id: n.id, title: n.title })),
+    };
+  }
+  // Not answerable here: the question goes to the queue, as on a real server.
+  // A question already waiting there is pointed at, not queued twice.
+  const pending = await loadEscalations("pending");
+  let e = pending.find((x) => norm(x.question || x.employee_question || "") === norm(req.text));
+  if (!e) {
+    e = {
+      id: `demo-${Date.now().toString(36)}`,
+      question: req.text,
+      employee_question: req.text,
+      status: "pending",
+      routed_platform: req.platform,
+      created_at: new Date().toISOString(),
+      detected_gap: rec
+        ? "No existing memory covers this question."
+        : "Sent to a person: in this demo only the suggested questions have recorded answers.",
+      candidate_note_ids: [],
+    };
+    sandbox.queued.unshift(e);
+    sandbox.save();
+    setPendingBadge(pending.length + 1);
+  }
+  return {
+    ...base,
+    status: "escalated",
+    reason: rec ? "Memory does not cover this question." : "No recorded answer for this question.",
+    escalation_id: e.id,
+    response_action: reply(HOLDING_REPLY),
+  };
+}
+
+/**
+ * The clean-up the demo corpus is built for (scripts/demo/corpus.ts): merge two
+ * near-duplicates into the notes they repeat, flag the old free-trial page that
+ * contradicts the current one. Notes are found by title in the loaded graph.
+ */
+const DEMO_MERGES = [
+  ["Chat hours", "Support hours"],
+  ["Resetting passwords", "Password resets"],
+];
+const DEMO_CONFLICTS = [["Free trial length (old wiki page)", "Free trial"]];
+
+async function simulateCleanup() {
+  if (!state.graph) await loadGraph(500).catch(() => null);
+  const pairs = (list) =>
+    list.map(([a, b]) => [nodeByTitle(a), nodeByTitle(b)]).filter(([a, b]) => a && b);
+  const merges = pairs(DEMO_MERGES);
+  const conflicts = pairs(DEMO_CONFLICTS);
+  if (!merges.length && !conflicts.length) {
+    toast("This demo's notes have nothing for a clean-up to change.", "err");
+    return;
+  }
+  const now = new Date().toISOString();
+  sandbox.cleanup = {
+    run_id: `demo${Date.now().toString(16)}`,
+    started_at: now,
+    completed_at: now,
+    nodes_merged: merges.length,
+    nodes_promoted: 0,
+    nodes_decayed: 0,
+    conflicts_flagged: conflicts.length,
+    sandbox: true,
+    diff_summary: {
+      clusters_processed: merges.length + conflicts.length,
+      merged_note_ids: merges.map(([dup]) => dup.id),
+      promoted_note_ids: [],
+      decayed_note_ids: [],
+      contradiction_edges: conflicts.map(([a, b]) => ({
+        source_note_id: a.id,
+        target_note_id: b.id,
+      })),
+      tags_normalized: 0,
+      wiki_slugs_updated: [],
+      tier1_promotion_candidates: [],
+      stale_doc_sections: [],
+      workflow_friction_bottlenecks: [],
+    },
+  };
+  sandbox.save();
+  toast("Clean-up finished (simulated in this tab)");
+  showCleanup();
 }
 
 // ---------------------------------------------------------------------------
@@ -2237,8 +2409,13 @@ document.addEventListener("click", async (ev) => {
     sandbox.reset();
     state.graph = null;
     toast("Demo reset");
+    state.compaction = null;
+    state.simFeed = state.simFeed.filter((x) => !x.res.sandbox);
+    renderSimFeed();
     if (location.hash.startsWith("#review")) showReview();
+    else if (location.hash.startsWith("#cleanup")) showCleanup();
     else $("ask-next").classList.add("hidden");
+    loadEscalations("pending").catch(() => null);
   }
   if (ev.target.id === "tour-close") {
     localStorage.setItem("zg_tour_hidden", "1");
@@ -2421,7 +2598,10 @@ $("mem-pager").addEventListener("click", (ev) => {
 });
 $("comp-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  if (!writable()) return;
+  if (isReadOnly()) {
+    await simulateCleanup();
+    return;
+  }
   try {
     const r = await api("POST", "/api/v1/compaction/run", {
       force_full: $("comp-force-full").checked,
@@ -2435,7 +2615,6 @@ $("comp-form").addEventListener("submit", async (ev) => {
 });
 $("sim-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  if (!writable()) return;
   const req = {
     event_id: `sim-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     platform: $("sim-platform").value,
@@ -2456,7 +2635,9 @@ $("sim-form").addEventListener("submit", async (ev) => {
     };
   }
   try {
-    const res = await api("POST", "/api/v1/events/ingest", req);
+    const res = isReadOnly()
+      ? await simulateIngest(req)
+      : await api("POST", "/api/v1/events/ingest", req);
     state.simFeed.unshift({ req, res });
     renderSimFeed();
     $("sim-text").value = "";
