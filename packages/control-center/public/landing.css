@@ -190,6 +190,53 @@ p {
     0 0,
     0 12px;
 }
+a.card {
+  color: inherit;
+  text-decoration: none;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+a.card:hover,
+a.card:focus-visible {
+  box-shadow: 0 16px 30px -14px rgba(31, 36, 48, 0.55);
+  z-index: 2;
+}
+a.card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.c1:hover,
+.c1:focus-visible {
+  transform: rotate(-4deg) translateY(-4px);
+}
+.c2:hover,
+.c2:focus-visible {
+  transform: rotate(3deg) translateY(-4px);
+}
+.c3:hover,
+.c3:focus-visible {
+  transform: rotate(-1deg) translateY(-4px);
+}
+.card .ask-it {
+  position: absolute;
+  right: 12px;
+  bottom: 4px;
+  font-size: 0.72rem;
+  font-style: normal;
+  color: var(--accent);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+a.card:hover .ask-it,
+a.card:focus-visible .ask-it {
+  opacity: 1;
+}
+@media (hover: none) {
+  .card .ask-it {
+    opacity: 1;
+  }
+}
 .card::before {
   content: "";
   position: absolute;
@@ -542,4 +589,12 @@ code {
   html {
     scroll-behavior: auto;
   }
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }

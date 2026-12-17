@@ -289,11 +289,124 @@ function writable() {
 
 const isStub = (h) => !!h && (/^stub/.test(h.embedder) || /^stub/.test(h.chat));
 
+/** "#review?item=x" -> ["review", URLSearchParams{item: x}]. */
+function hashParts() {
+  const h = location.hash.replace(/^#/, "");
+  const i = h.indexOf("?");
+  return i < 0 ? [h, new URLSearchParams()] : [h.slice(0, i), new URLSearchParams(h.slice(i + 1))];
+}
+
+// ---------------------------------------------------------------------------
+// Demo sandbox (UX-14): on the read-only demo, approving a queued question is
+// simulated in this browser tab. The answer becomes a locked note in Memory and
+// Ask answers from it, as a real server would. Nothing is sent to the server.
+// ---------------------------------------------------------------------------
+
+const SANDBOX_KEY = "zg_demo_sandbox";
+const sandbox = {
+  list: (() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(SANDBOX_KEY)) || [];
+    } catch {
+      return [];
+    }
+  })(),
+  save() {
+    sessionStorage.setItem(SANDBOX_KEY, JSON.stringify(this.list));
+  },
+  get: (id) => sandbox.list.find((x) => x.escalation_id === id),
+  approved: () => sandbox.list.filter((x) => x.action === "approve"),
+  reset() {
+    this.list = [];
+    this.save();
+  },
+};
+
+/** Sample answers for the demo's pending questions, so a visitor need not invent one. */
+const SAMPLE_ANSWERS = {
+  "do we offer a discount for schools and universities":
+    "Yes. Accredited schools and universities get 20 percent off annual plans. Support applies it after checking the school's email domain.",
+  "can a customer move their workspace from the eu region to the us region":
+    "Yes, on request from the workspace owner. Engineering moves it during a weekend maintenance window; support must confirm the request in writing first.",
+  "what happens to shared links when a workspace owner leaves their company":
+    "Shared links keep working until an admin transfers ownership. If no admin acts within 30 days, the links expire.",
+};
+
+/** The sandbox's locked notes, shaped like /api/v1/memory/graph nodes. */
+function sandboxNodes() {
+  return sandbox.approved().map((x) => ({
+    id: x.note_id,
+    title: x.answer,
+    content: x.answer,
+    ring_tier: "core",
+    mutability: "immutable",
+    effective_tier: 1,
+    tags: x.tags || [],
+    touch_count: 0,
+    mention_count: 0,
+    created_at: x.at,
+    last_touched_at: x.at,
+    created_by_role: "founder",
+    sandbox: true,
+  }));
+}
+
+/** Adds the sandbox's notes (and a link to the note each one nearly matched) to a graph. */
+function withSandbox(g, tiers) {
+  if (!isReadOnly() || !g || (tiers?.length && !tiers.includes("core"))) return g;
+  const have = new Set(g.nodes.map((n) => n.id));
+  const extra = sandboxNodes().filter((n) => !have.has(n.id));
+  if (!extra.length) return g;
+  const byId = new Map(g.nodes.map((n) => [n.id, n]));
+  const edges = [];
+  for (const x of sandbox.approved()) {
+    const near = x.candidate && byId.get(x.candidate);
+    if (!near) continue;
+    edges.push({
+      id: `${x.note_id}-e`,
+      source_node_id: x.note_id,
+      target_node_id: near.id,
+      relation_type: "topical_association",
+      hebbian_weight: 0.5,
+    });
+  }
+  return {
+    ...g,
+    nodes: [...extra, ...g.nodes],
+    edges: [...g.edges, ...edges],
+    rings: { ...g.rings, core: g.rings.core + extra.length },
+  };
+}
+
+const STOP = new Set(
+  "the a an and or of to for in on at is are do does we our can i you it be with from what who how when where which".split(
+    " ",
+  ),
+);
+const words = (q) =>
+  norm(q)
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 2 && !STOP.has(w));
+
+/** The approved sandbox answer this question asks about, if any. */
+function sandboxMatch(question) {
+  const want = new Set(words(question));
+  let best = null;
+  let bestScore = 0;
+  for (const x of sandbox.approved()) {
+    const have = words(x.question);
+    if (!have.length) continue;
+    const score = have.filter((w) => want.has(w)).length / have.length;
+    if (score > bestScore) [best, bestScore] = [x, score];
+  }
+  return bestScore >= 0.6 ? best : null;
+}
+
 async function loadGraph(limit) {
   const tiers = [...document.querySelectorAll(".ring-f:checked")].map((el) => el.value);
   const params = new URLSearchParams({ limit: String(limit || $("mem-limit").value) });
   if (tiers.length > 0 && tiers.length < 3) params.set("tier", tiers.join(","));
-  state.graph = await api("GET", `/api/v1/memory/graph?${params}`);
+  state.graph = withSandbox(await api("GET", `/api/v1/memory/graph?${params}`), tiers);
   return state.graph;
 }
 
@@ -301,7 +414,21 @@ async function loadEscalations(status = "pending") {
   const params = new URLSearchParams({ limit: "50" });
   if (status) params.set("status", status);
   const data = await api("GET", `/api/v1/escalations?${params}`);
-  const list = data.escalations || [];
+  let list = data.escalations || [];
+  if (isReadOnly() && sandbox.list.length) {
+    // Sandbox decisions move items out of Pending and into their new status.
+    list = list.filter((e) => !sandbox.get(e.id));
+    const done = sandbox.list
+      .map((x) => ({
+        ...x.escalation,
+        status: x.action === "approve" ? "approved" : "rejected",
+        founder_response: x.action === "approve" ? x.answer : null,
+        locked_note_id: x.action === "approve" ? x.note_id : null,
+        sandbox: true,
+      }))
+      .filter((e) => !status || e.status === status);
+    list = [...done, ...list];
+  }
   if (status === "pending") setPendingBadge(list.length);
   return list;
 }
@@ -499,6 +626,37 @@ async function* replayEvents(rec) {
   }
 }
 
+/** UX-14: an answer from a note the visitor approved in the demo sandbox. */
+async function* sandboxEvents(x) {
+  await sleep(300);
+  yield [
+    "traversal_trace",
+    {
+      anchors_identified: 1,
+      traversed_nodes: 0,
+      context_path: [{ id: x.note_id, depth: 0, parent_id: null }],
+    },
+  ];
+  for (const w of `${x.answer} [1]`.split(/(?<= )/)) {
+    await sleep(40);
+    yield ["delta", { token: w }];
+  }
+  yield [
+    "governance_status",
+    { phase: "final", post_check: "passed", tier_0_conflicts: 0, tier_1_flags: 0, violations: [] },
+  ];
+  yield [
+    "complete",
+    {
+      citation_ids: [x.note_id],
+      context_note_ids: [x.note_id],
+      finish_reason: "stop",
+      model: "your approved answer",
+      total_ms: 900,
+    },
+  ];
+}
+
 /** Recorded answers for the suggested questions (demo-replay.json), loaded once. */
 let replay = null;
 async function loadReplay() {
@@ -520,7 +678,9 @@ const findReplay = (q) => replay?.questions.find((r) => norm(r.question) === nor
 
 async function ask(question, hops) {
   const out = $("ask-answer");
+  tourDone("ask");
   $("ask-out").classList.remove("hidden");
+  $("ask-next").classList.add("hidden");
   out.textContent = "";
   out.classList.add("pending");
   $("ask-meta").textContent = "Searching memory…";
@@ -532,17 +692,26 @@ async function ask(question, hops) {
   // The read-only demo runs placeholder models; its suggested questions replay
   // answers recorded with real models instead (UX-12).
   if (isReadOnly()) await loadReplay();
-  const rec = isReadOnly() ? findReplay(question) : null;
+  // A question the visitor answered in the sandbox wins over the recording.
+  const mine = isReadOnly() ? sandboxMatch(question) : null;
+  const rec = isReadOnly() && !mine ? findReplay(question) : null;
+  const askOrb = await prepareAskOrb();
   try {
     let trace = null;
     let done = null;
     let error = null;
     let check = null;
-    for await (const [ev, data] of rec ? replayEvents(rec) : liveEvents(question, hops)) {
+    const stream = mine
+      ? sandboxEvents(mine)
+      : rec
+        ? replayEvents(rec)
+        : liveEvents(question, hops);
+    for await (const [ev, data] of stream) {
       if (ev === "delta") out.textContent = (out.textContent + data.token).trimStart();
       else if (ev === "traversal_trace") {
         trace = data;
         $("ask-meta").textContent = `${foundLine(data)}. Writing…`;
+        askOrb?.setTrail({ ...walkOf(data, rec), searching: true });
       } else if (ev === "governance_status") {
         if (data.phase === "final") check = data;
         else if (data.discard_streamed) out.textContent = "";
@@ -561,8 +730,18 @@ async function ask(question, hops) {
     if (error) detail.push(`model error: ${error.error || "failed"}`);
     $("ask-detail").textContent = detail.join(" · ");
     $("ask-check").innerHTML = checkBadge(check);
+    if (check) tourDone("check");
     const notes = await renderAskContext(done);
-    if (rec) {
+    if (notes.length) tourDone("notes");
+    askOrb?.setCited(citedIds(done, rec));
+    $("ask-orb-cap").textContent = trace
+      ? `Gold: the ${trace.anchors_identified === 1 ? "note" : `${trace.anchors_identified} notes`} it started from and the links it followed. White: cited.`
+      : "";
+    renderNext(question, done, { mine });
+    if (mine) {
+      $("ask-source").textContent =
+        "From your approved answer: in this demo it is kept in this browser tab. On a real server, approving saves the answer as a locked rule, and recall finds it like any other note.";
+    } else if (rec) {
       $("ask-source").textContent =
         `Recorded answer: this question was run through the same pipeline with real models (${replay.embedder}, ${replay.chat} on a CPU) and is replayed here. The public demo itself runs placeholder models.`;
     } else if (isStub(state.health) && done) {
@@ -579,6 +758,133 @@ async function ask(question, hops) {
   } finally {
     $("ask-go").disabled = false;
   }
+}
+
+/** The compact orb beside the answer (UX-17), loaded with the whole memory. */
+async function prepareAskOrb() {
+  if (!state.graph) await loadGraph(500).catch(() => null);
+  if (!state.graph) return null;
+  const o = orb("orb-ask");
+  if (o.graphRef !== state.graph) {
+    o.setData(state.graph.nodes, state.graph.edges);
+    o.graphRef = state.graph;
+  }
+  o.setTrail(null);
+  return o;
+}
+
+/** Recorded answers name notes by title; map them to this tenant's ids. */
+function titleIds(titles) {
+  const byTitle = new Map((state.graph?.nodes || []).map((n) => [n.title, n.id]));
+  return titles.map((t) => byTitle.get(t)).filter(Boolean);
+}
+
+const completeOf = (rec) => rec?.events.find((e) => e.event === "complete")?.data;
+
+/**
+ * The walk to draw: { anchors, walk: [[from, to]] } in drawing order. Uses the
+ * trace's context_path when the server sends it; for older recordings it is
+ * rebuilt from the context notes and the links between them.
+ */
+function walkOf(trace, rec) {
+  const path = trace?.context_path;
+  if (path?.length) {
+    const id = (p) => (p.id ? p.id : titleIds([p.title])[0]);
+    const pid = (p) => (p.id ? p.parent_id : p.parent ? titleIds([p.parent])[0] : null);
+    const rows = path
+      .map((p) => ({ id: id(p), parent: pid(p), depth: p.depth }))
+      .filter((r) => r.id);
+    return {
+      anchors: rows.filter((r) => !r.parent).map((r) => r.id),
+      walk: rows
+        .filter((r) => r.parent)
+        .sort((a, b) => a.depth - b.depth)
+        .map((r) => [r.parent, r.id]),
+    };
+  }
+  const done = completeOf(rec);
+  const ids = done?.context_notes ? titleIds(done.context_notes.map((r) => r.title)) : [];
+  if (!ids.length) return { anchors: [], walk: [] };
+  const set = new Set(ids);
+  const links = (state.graph?.edges || []).filter(
+    (e) => set.has(e.source_node_id) && set.has(e.target_node_id),
+  );
+  const incoming = new Set(links.map((e) => e.target_node_id));
+  const anchors = ids.filter((i) => !incoming.has(i));
+  // Breadth first from the anchors, so links draw out in walking order.
+  const walk = [];
+  const seen = new Set(anchors);
+  let front = anchors;
+  while (front.length) {
+    const next = [];
+    for (const from of front)
+      for (const e of links)
+        if (e.source_node_id === from && !seen.has(e.target_node_id)) {
+          seen.add(e.target_node_id);
+          walk.push([from, e.target_node_id]);
+          next.push(e.target_node_id);
+        }
+    front = next;
+  }
+  return { anchors, walk };
+}
+
+function citedIds(done, rec) {
+  if (!done) return [];
+  if (rec && done.cited_notes) return titleIds(done.cited_notes.map((r) => r.title));
+  return done.citation_ids || [];
+}
+
+/**
+ * UX-18 / UX-19: the next step after an answer. Unanswered goes to the Review
+ * queue; a sandbox answer ends the demo path at "Build your own".
+ */
+async function renderNext(question, done, { mine }) {
+  const el = $("ask-next");
+  const unanswered =
+    !!done && (done.finish_reason === "no_context" || !(done.citation_ids || []).length);
+  let html = "";
+  if (mine) {
+    html = `<p><strong>It learned.</strong> That answer came from the rule you approved: a person answers once, and from then on the expert answers from memory, with a citation.</p>
+      <p><a class="btn pri sm" href="#setup">Build your own expert</a>
+        <button class="btn sm ghost" type="button" id="sandbox-reset">Reset the demo</button></p>`;
+  } else if (unanswered && isReadOnly()) {
+    tourDone("unknown");
+    const pending = await loadEscalations("pending").catch(() => []);
+    const item = pending.find(
+      (e) => norm(e.question || e.employee_question || "") === norm(question),
+    );
+    html = `<p><strong>It doesn't know, so it doesn't guess.</strong> When a teammate asks something like this in Slack or email, it goes to a person.${item ? " This question is waiting in the Review queue." : ""}</p>
+      <p><a class="btn pri sm" href="#review${item ? `?item=${encodeURIComponent(item.id)}` : ""}">${item ? "Answer it in the Review queue" : "Open the Review queue"}</a></p>`;
+  } else if (unanswered && done) {
+    html = `<p>Memory does not cover this. Questions from team channels that it cannot answer go to the <a href="#review">Review queue</a>; you can also add the missing fact under <a href="#setup">Setup</a>.</p>`;
+  } else if (isReadOnly() && done) {
+    const unknown = (replay?.questions || []).find(
+      (r) => !(completeOf(r)?.citation_ids || []).length && norm(r.question) !== norm(question),
+    );
+    if (unknown)
+      html = `<p>Next: what if it doesn't know?</p>
+        <p><a class="chip" href="#ask?q=${encodeURIComponent(unknown.question)}">${esc(unknown.question)}</a></p>`;
+  }
+  el.innerHTML = html;
+  el.classList.toggle("hidden", !html);
+}
+
+// UX-15: a short, dismissible list of steps on Ask for first-time demo visitors.
+const tour = {
+  done: new Set(JSON.parse(sessionStorage.getItem("zg_tour") || "[]")),
+};
+function renderTour() {
+  const el = $("ask-tour");
+  el.classList.toggle("hidden", !isReadOnly() || localStorage.getItem("zg_tour_hidden") === "1");
+  for (const li of el.querySelectorAll("[data-tour]"))
+    li.classList.toggle("done", tour.done.has(li.dataset.tour));
+}
+function tourDone(step) {
+  if (tour.done.has(step)) return;
+  tour.done.add(step);
+  sessionStorage.setItem("zg_tour", JSON.stringify([...tour.done]));
+  renderTour();
 }
 
 /** "Found 3 notes, followed links to 2 more" from a traversal_trace event. */
@@ -802,13 +1108,45 @@ function renderInspector() {
 // ---------------------------------------------------------------------------
 
 async function showReview(target = $("esc-table"), status = $("esc-status").value) {
-  renderReviewer(target === $("esc-table") ? $("esc-reviewer") : $("wiz-reviewer"));
+  const main = target === $("esc-table");
+  // "#review?item=<id>" (from Ask, UX-18) opens Pending and points at that question.
+  const item = main ? hashParts()[1].get("item") : null;
+  if (item) {
+    $("esc-status").value = "pending";
+    status = "pending";
+  }
+  renderReviewer(main ? $("esc-reviewer") : $("wiz-reviewer"));
   try {
     state.escalations = await loadEscalations(status);
     renderEscalations(target);
+    if (main) renderSandboxStrip();
+    if (item) highlightEscalation(target, item);
   } catch (err) {
     toast(`Review queue: ${err.message}`, "err");
   }
+}
+
+function highlightEscalation(target, id) {
+  const tr = target.querySelector(`tr[data-esc="${CSS.escape(id)}"]`);
+  if (!tr) return;
+  tr.classList.add("hl");
+  tr.scrollIntoView({ block: "center", behavior: "smooth" });
+  tr.querySelector("textarea")?.focus({ preventScroll: true });
+}
+
+/** What the visitor has changed in the demo, with the next step and a reset. */
+function renderSandboxStrip() {
+  const el = $("esc-sandbox");
+  const on = isReadOnly();
+  el.classList.toggle("hidden", !on);
+  if (!on) return;
+  const last = sandbox.approved().at(-1);
+  el.innerHTML = last
+    ? `<p><strong>Locked.</strong> Your answer is now a core rule in this demo's memory (kept in this browser tab only; a real server saves it for everyone).</p>
+       <p><a href="#ask?q=${encodeURIComponent(last.question)}" class="btn pri sm">Ask it again</a>
+         <button class="btn sm" type="button" data-goto="#memory">See it in Memory</button>
+         <button class="btn sm ghost" type="button" id="sandbox-reset">Reset the demo</button></p>`
+    : `<p>Try it: answer a question below and approve it. This demo keeps your answer in this browser tab only; nothing is sent to the server.</p>`;
 }
 
 function renderEscalations(target) {
@@ -816,13 +1154,16 @@ function renderEscalations(target) {
     target,
     ["Question", "Gap", "From", "Asked", "Answer"],
     state.escalations.map((e) => {
+      const q = e.question || e.employee_question || "";
+      const sample = isReadOnly() && SAMPLE_ANSWERS[norm(q)];
       const answer =
         e.status === "pending"
-          ? `<td class="answer-cell"><textarea rows="2" data-answer="${esc(e.id)}" placeholder="${isReadOnly() ? RO_HINT : "Your answer, saved as a locked rule"}"${ro()}></textarea>
-             <button class="btn pri sm" type="button" data-resolve="${esc(e.id)}" data-action="approve"${ro()}>Approve and lock</button>
-             <button class="btn sm" type="button" data-resolve="${esc(e.id)}" data-action="reject"${ro()}>Reject</button></td>`
-          : `<td>${esc(e.founder_response || e.status.replace(/_/g, " "))}${e.locked_note_id ? ` ${citeBtn(e.locked_note_id, "locked note")}` : ""}</td>`;
-      return `<tr><td>${esc(e.question || e.employee_question)}</td><td>${gapCell(e)}</td>
+          ? `<td class="answer-cell"><textarea rows="2" data-answer="${esc(e.id)}" placeholder="${isReadOnly() ? "Your answer. In this demo it stays in this browser tab." : "Your answer, saved as a locked rule"}"></textarea>
+             <button class="btn pri sm" type="button" data-resolve="${esc(e.id)}" data-action="approve">Approve and lock</button>
+             <button class="btn sm" type="button" data-resolve="${esc(e.id)}" data-action="reject">Reject</button>
+             ${sample ? `<button class="btn sm ghost" type="button" data-sample="${esc(e.id)}">Use a sample answer</button>` : ""}</td>`
+          : `<td>${esc(e.founder_response || e.status.replace(/_/g, " "))}${e.locked_note_id ? ` ${citeBtn(e.locked_note_id, "locked note")}` : ""}${e.sandbox ? ' <span class="pill">this demo</span>' : ""}</td>`;
+      return `<tr data-esc="${esc(e.id)}"><td>${esc(q)}</td><td>${gapCell(e)}</td>
         <td>${esc(e.routed_platform)}</td><td>${esc(ago(e.created_at))}</td>${answer}</tr>`;
     }),
     "The queue is empty.",
@@ -916,13 +1257,40 @@ async function addReviewer(el) {
   }
 }
 
+/** UX-14: the demo's approve/reject, kept in this tab (see `sandbox`). */
+function resolveInSandbox(id, action, content, target) {
+  const e = state.escalations.find((x) => x.id === id);
+  if (!e) return;
+  const near = e.candidate_note_ids?.[0];
+  const nearNode = state.graph?.nodes.find((n) => n.id === near);
+  sandbox.list.push({
+    escalation_id: id,
+    escalation: e,
+    question: e.question || e.employee_question || "",
+    action,
+    answer: content,
+    note_id: `sandbox-${id}`,
+    candidate: near || null,
+    tags: nearNode?.tags?.filter((t) => !window.ZgTags.isSystem(t)) || [],
+    at: new Date().toISOString(),
+  });
+  sandbox.save();
+  if (action === "approve") tourDone("teach");
+  toast(action === "approve" ? "Locked into this demo's memory" : "Rejected (in this demo)");
+  state.graph = null;
+  showReview(target, target === $("esc-table") ? $("esc-status").value : "pending");
+}
+
 async function resolveEscalation(id, action, target) {
-  if (!writable()) return;
   const box = target.querySelector(`[data-answer="${CSS.escape(id)}"]`);
   const content = box?.value.trim() || "";
   if (action !== "reject" && !content) {
     toast("Write the answer first.", "err");
     box?.focus();
+    return;
+  }
+  if (isReadOnly()) {
+    resolveInSandbox(id, action, content, target);
     return;
   }
   try {
@@ -1353,8 +1721,25 @@ async function renderWizard() {
     s > 1 && isReadOnly()
       ? `<p class="banner info">Connected to the read-only public demo: you can look, but saving changes is off. <a href="#setup" data-step="1">Go back to step 1</a> to connect your own server.</p>`
       : "";
-
-  if (s === 1) {
+  if (s === 1 && isReadOnly()) {
+    body.innerHTML = `<h2>Build your own expert</h2>
+      <p>This demo is read-only. Your own expert runs on a server you control, with your notes and real models. On a machine with Docker:</p>
+      <ol class="build-steps">
+        <li><strong>Get the code</strong><pre><code>git clone https://github.com/justin-harvey/zgres
+cd zgres</code></pre></li>
+        <li><strong>Start it</strong><pre><code>ZG_SME_ENABLED=true ZG_CORS_ORIGINS=${esc(location.origin)} deploy/quickstart.sh</code></pre>
+          <span class="muted small">The first run downloads about 2.6 GB of models. Your notes stay on your machine.</span></li>
+        <li><strong>Connect this page</strong> to it below: <code>http://localhost:8787</code> as the API base URL, and the <code>ZG_TOKEN</code> value from <code>deploy/.quickstart.env</code> as the token.</li>
+      </ol>
+      <h2>Already running? Connect it</h2>
+      <div class="form-grid narrow">
+        <label class="full">Expert name <input id="wiz-name" value="${esc(localStorage.getItem("zg_expert_name") || "")}" placeholder="Support handbook" /></label>
+        <label class="full">API base URL <input id="wiz-base" value="" placeholder="http://localhost:8787" /></label>
+        <label class="full">API token <input id="wiz-token" type="password" autocomplete="off" value="" placeholder="ZG_TOKEN from deploy/.quickstart.env" /></label>
+        <div class="full"><button class="btn" type="button" id="wiz-test">Save and test connection</button> <span id="wiz-test-out" class="muted"></span></div>
+      </div>
+      <p class="note">The URL and token are kept in this browser tab only (session storage). This page only talks to the server you enter.</p>`;
+  } else if (s === 1) {
     await loadSettingsState();
     const prof = state.profile;
     const ownerName = state.me?.user?.display_name || "";
@@ -1712,7 +2097,14 @@ const LOADERS = {
   ask: async () => {
     if (!state.health) await checkHealth();
     await renderSuggestions();
-    $("ask-q").focus();
+    renderTour();
+    // "#ask?q=..." (landing cards, UX-16) asks straight away.
+    const q = hashParts()[1].get("q");
+    if (q) {
+      history.replaceState(null, "", `${location.pathname}#ask`);
+      $("ask-q").value = q;
+      ask(q, Number($("ask-hops").value));
+    } else $("ask-q").focus();
   },
   radar: showMemory,
   escalations: () => showReview(),
@@ -1728,8 +2120,9 @@ const LOADERS = {
 };
 
 function route() {
-  const key = location.hash.replace(/^#/, "") || "overview";
-  const view = ROUTES[key] || "overview";
+  const [key] = hashParts();
+  // The public demo starts on Ask (UX-15); a connected server on Overview.
+  const view = ROUTES[key] || (!key && isReadOnly() ? "ask" : "overview");
   for (const el of document.querySelectorAll(".view"))
     el.classList.toggle("hidden", el.id !== `view-${view}`);
   for (const a of document.querySelectorAll(".nav a")) {
@@ -1833,6 +2226,24 @@ $("wiz-next").onclick = async () => {
   renderWizard();
 };
 document.addEventListener("click", async (ev) => {
+  const sample = ev.target.closest("[data-sample]");
+  if (sample) {
+    const box = sample.closest("td").querySelector("textarea");
+    const e = state.escalations.find((x) => x.id === sample.dataset.sample);
+    box.value = SAMPLE_ANSWERS[norm(e?.question || e?.employee_question || "")] || "";
+    box.focus();
+  }
+  if (ev.target.id === "sandbox-reset") {
+    sandbox.reset();
+    state.graph = null;
+    toast("Demo reset");
+    if (location.hash.startsWith("#review")) showReview();
+    else $("ask-next").classList.add("hidden");
+  }
+  if (ev.target.id === "tour-close") {
+    localStorage.setItem("zg_tour_hidden", "1");
+    renderTour();
+  }
   if (ev.target.id === "wiz-add") wizAdd();
   if (ev.target.id === "rev-add") addReviewer(ev.target.parentElement);
   if (ev.target.id === "wiz-save-profile") {
@@ -2388,7 +2799,6 @@ $("acct-members-table").addEventListener("click", async (ev) => {
 
 captureSupabaseHashToken();
 window.addEventListener("hashchange", route);
-checkHealth();
-loadAuthState()
+Promise.all([checkHealth(), loadAuthState()])
   .then(() => loadEscalations("pending").catch(() => {}))
   .finally(() => route());

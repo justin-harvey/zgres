@@ -220,11 +220,19 @@ export async function runRecall(
   sink.open();
   const send = sink.send;
 
+  // How each context note was reached (depth 0 = anchor), so a client can draw the walk.
+  const byIdFound = new Map(found.notes.map((n) => [n.id, n]));
+  const inCtx = new Set(contextIds);
   send("traversal_trace", {
     ...found.trace,
     context_notes: context.refs.length,
     context_tokens: context.tokens,
     omitted_notes: context.omitted,
+    context_path: contextIds.map((id) => {
+      const n = byIdFound.get(id);
+      const parent = n?.parent_id ?? null;
+      return { id, depth: n?.depth ?? 0, parent_id: parent && inCtx.has(parent) ? parent : null };
+    }),
     ...(isResume
       ? {
           interactive: "resumed",
