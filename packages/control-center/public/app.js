@@ -455,6 +455,64 @@ function modelRows(h) {
 // Ask (recall)
 // ---------------------------------------------------------------------------
 
+/** Live recall stream: yields [event, data] pairs from POST /v1/memories/recall. */
+async function* liveEvents(question, hops) {
+  const res = await fetch(apiUrl("/v1/memories/recall"), {
+    method: "POST",
+    headers: { ...apiHeaders(true), accept: "text/event-stream" },
+    body: JSON.stringify({ query: question, max_hops: hops }),
+  });
+  if (!res.ok) {
+    $("auth-banner").classList.toggle("hidden", res.status !== 401);
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { value, done: end } = await reader.read();
+    if (value) buf += dec.decode(value, { stream: true });
+    for (let i = buf.indexOf("\n\n"); i >= 0; i = buf.indexOf("\n\n")) {
+      const block = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      const ev = /^event: (.*)$/m.exec(block)?.[1];
+      const raw = /^data: (.*)$/m.exec(block)?.[1];
+      if (ev) yield [ev, raw ? JSON.parse(raw) : null];
+    }
+    if (end) return;
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** UX-12: a recorded real-model stream, replayed at a readable pace. */
+async function* replayEvents(rec) {
+  for (const { event, data } of rec.events) {
+    if (event === "traversal_trace") await sleep(500);
+    else if (event === "delta") await sleep(12);
+    yield [event, data];
+  }
+}
+
+/** Recorded answers for the suggested questions (demo-replay.json), loaded once. */
+let replay = null;
+async function loadReplay() {
+  if (replay) return replay;
+  try {
+    const r = await fetch("/demo-replay.json");
+    replay = r.ok ? await r.json() : { questions: [] };
+  } catch {
+    replay = { questions: [] };
+  }
+  return replay;
+}
+const norm = (q) =>
+  q
+    .trim()
+    .toLowerCase()
+    .replace(/[?!.\s]+$/, "");
+const findReplay = (q) => replay?.questions.find((r) => norm(r.question) === norm(q));
+
 async function ask(question, hops) {
   const out = $("ask-answer");
   $("ask-out").classList.remove("hidden");
@@ -462,46 +520,29 @@ async function ask(question, hops) {
   out.classList.add("pending");
   $("ask-meta").textContent = "Searching memory…";
   $("ask-detail").textContent = "";
+  $("ask-source").textContent = "";
   $("ask-check").innerHTML = "";
   table($("ask-context"), ["#", "Note", "Whose"], []);
   $("ask-go").disabled = true;
+  // The read-only demo runs placeholder models; its suggested questions replay
+  // answers recorded with real models instead (UX-12).
+  if (isReadOnly()) await loadReplay();
+  const rec = isReadOnly() ? findReplay(question) : null;
   try {
-    const res = await fetch(apiUrl("/v1/memories/recall"), {
-      method: "POST",
-      headers: { ...apiHeaders(true), accept: "text/event-stream" },
-      body: JSON.stringify({ query: question, max_hops: hops }),
-    });
-    if (!res.ok) {
-      $("auth-banner").classList.toggle("hidden", res.status !== 401);
-      throw new Error(`HTTP ${res.status}`);
-    }
     let trace = null;
     let done = null;
     let error = null;
     let check = null;
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let buf = "";
-    for (;;) {
-      const { value, done: end } = await reader.read();
-      if (value) buf += dec.decode(value, { stream: true });
-      for (let i = buf.indexOf("\n\n"); i >= 0; i = buf.indexOf("\n\n")) {
-        const block = buf.slice(0, i);
-        buf = buf.slice(i + 2);
-        const ev = /^event: (.*)$/m.exec(block)?.[1];
-        const raw = /^data: (.*)$/m.exec(block)?.[1];
-        const data = raw ? JSON.parse(raw) : null;
-        if (ev === "delta") out.textContent = (out.textContent + data.token).trimStart();
-        else if (ev === "traversal_trace") {
-          trace = data;
-          $("ask-meta").textContent = `${foundLine(data)}. Writing…`;
-        } else if (ev === "governance_status") {
-          if (data.phase === "final") check = data;
-          else if (data.discard_streamed) out.textContent = "";
-        } else if (ev === "complete") done = data;
-        else if (ev === "error") error = data;
-      }
-      if (end) break;
+    for await (const [ev, data] of rec ? replayEvents(rec) : liveEvents(question, hops)) {
+      if (ev === "delta") out.textContent = (out.textContent + data.token).trimStart();
+      else if (ev === "traversal_trace") {
+        trace = data;
+        $("ask-meta").textContent = `${foundLine(data)}. Writing…`;
+      } else if (ev === "governance_status") {
+        if (data.phase === "final") check = data;
+        else if (data.discard_streamed) out.textContent = "";
+      } else if (ev === "complete") done = data;
+      else if (ev === "error") error = data;
     }
     out.classList.remove("pending");
     if (done?.finish_reason === "no_context" && !out.textContent)
@@ -515,7 +556,17 @@ async function ask(question, hops) {
     if (error) detail.push(`model error: ${error.error || "failed"}`);
     $("ask-detail").textContent = detail.join(" · ");
     $("ask-check").innerHTML = checkBadge(check);
-    await renderAskContext(done);
+    const notes = await renderAskContext(done);
+    if (rec) {
+      $("ask-source").textContent =
+        `Recorded answer: this question was run through the same pipeline with real models (${replay.embedder}, ${replay.chat} on a CPU) and is replayed here. The public demo itself runs placeholder models.`;
+    } else if (isStub(state.health) && done) {
+      // Placeholder models only echo titles, so show the best note instead of pretending.
+      const best = notes.find((n) => done.citation_ids?.includes(n.id)) || notes[0];
+      out.textContent = best ? best.content : "The stored memory does not cover this question.";
+      $("ask-source").textContent =
+        "Preview: this server runs placeholder models, so instead of a written answer you see the best matching note. Try a suggested question to see a recorded real answer.";
+    }
   } catch (err) {
     out.classList.remove("pending");
     $("ask-meta").textContent = "";
@@ -552,26 +603,48 @@ function checkBadge(c) {
     <span class="muted small">${esc(CHECK_HELP)}</span>${list ? `<ul class="small">${list}</ul>` : ""}`;
 }
 
+/**
+ * Context table. Live answers carry note ids; recorded answers carry titles,
+ * matched against this tenant's notes. Returns the resolved notes in order.
+ */
 async function renderAskContext(done) {
-  const ids = done?.context_note_ids || [];
-  if (!ids.length) {
+  const refs = done?.context_notes
+    ? done.context_notes.map((r) => ({ title: r.title, system: r.system }))
+    : (done?.context_note_ids || []).map((id) => ({ id }));
+  if (!refs.length) {
     table($("ask-context"), ["#", "Note", "Whose"], [], "No notes matched.");
-    return;
+    return [];
   }
-  if (!state.graph || ids.some((id) => !state.graph.nodes.some((n) => n.id === id))) {
+  const nodes = () => state.graph?.nodes || [];
+  if (!state.graph || refs.some((r) => (r.id ? !nodes().some((n) => n.id === r.id) : !r.system))) {
     await loadGraph(500).catch(() => null);
   }
-  const byId = new Map((state.graph?.nodes || []).map((n) => [n.id, n]));
-  const cited = new Set(done.citation_ids || []);
+  const byId = new Map(nodes().map((n) => [n.id, n]));
+  const byTitle = new Map(nodes().map((n) => [n.title, n]));
+  const resolved = refs.map((r) => (r.id ? byId.get(r.id) : byTitle.get(r.title)) || null);
+  const cited = done.cited_notes
+    ? new Set(done.cited_notes.map((r) => r.title))
+    : new Set(done.citation_ids || []);
   table(
     $("ask-context"),
     ["#", "Note", "Whose", "Cited"],
-    ids.map((id, i) => {
-      const n = byId.get(id);
-      return `<tr><td class="num">${i + 1}</td><td>${n ? `${citeBtn(id, n.title)}${n.content.trim() !== n.title.trim() ? `<div class="muted small">${esc(n.content.slice(0, 220))}</div>` : ""}` : `<span class="mono">${esc(id.slice(0, 8))}</span>`}</td>
-        <td>${n ? `Your memory ${ringPill(n.ring_tier)}` : '<span class="muted">Shared governance rule</span>'}</td><td>${cited.has(id) ? "Yes" : ""}</td></tr>`;
+    refs.map((r, i) => {
+      const n = resolved[i];
+      const label = n
+        ? `${citeBtn(n.id, n.title)}${n.content.trim() !== n.title.trim() ? `<div class="muted small">${esc(n.content.slice(0, 220))}</div>` : ""}`
+        : r.title
+          ? esc(r.title)
+          : `<span class="mono">${esc(r.id.slice(0, 8))}</span>`;
+      const whose = n
+        ? `Your memory ${ringPill(n.ring_tier)}`
+        : r.system || r.id
+          ? '<span class="muted">Shared governance rule</span>'
+          : '<span class="muted">Not in this memory</span>';
+      const isCited = cited.has(r.id ?? r.title);
+      return `<tr><td class="num">${i + 1}</td><td>${label}</td><td>${whose}</td><td>${isCited ? "Yes" : ""}</td></tr>`;
     }),
   );
+  return resolved.filter(Boolean);
 }
 
 // ---------------------------------------------------------------------------
@@ -1167,7 +1240,11 @@ async function goLiveChecks() {
 
 const LOADERS = {
   overview: showOverview,
-  ask: () => $("ask-q").focus(),
+  ask: async () => {
+    if (!state.health) await checkHealth();
+    await renderSuggestions();
+    $("ask-q").focus();
+  },
   radar: showMemory,
   escalations: () => showReview(),
   wiki: showWiki,
@@ -1300,16 +1377,24 @@ $("ask-form").addEventListener("submit", (ev) => {
   const q = $("ask-q").value.trim();
   if (q) ask(q, Number($("ask-hops").value));
 });
-// UX-10: one click asks a known question. Replace with the new demo corpus (UX-11).
-const SUGGESTED = [
-  "What is our production GPU budget limit?",
-  "How does dropout help regularization?",
-  "How do I run a deep learning model in the browser?",
-  "What is the refund window for EMEA customers?",
+// UX-10: one click asks a known question. The demo's chips are the recorded
+// questions (UX-12); a connected server gets generic starters.
+const STARTERS = [
+  "What is our refund policy?",
+  "Who approves large refunds?",
+  "What are our support hours?",
 ];
-$("ask-suggest").innerHTML = SUGGESTED.map(
-  (q) => `<button class="chip" type="button" data-q="${esc(q)}">${esc(q)}</button>`,
-).join("");
+async function renderSuggestions() {
+  const list = isReadOnly()
+    ? (await loadReplay()).questions.map((r) => ({ q: r.question, tip: r.beat }))
+    : STARTERS.map((q) => ({ q, tip: "" }));
+  $("ask-suggest").innerHTML = list
+    .map(
+      ({ q, tip }) =>
+        `<button class="chip" type="button" data-q="${esc(q)}"${tip ? ` title="${esc(tip)}"` : ""}>${esc(q)}</button>`,
+    )
+    .join("");
+}
 $("ask-suggest").addEventListener("click", (ev) => {
   const q = ev.target.closest("[data-q]")?.dataset.q;
   if (!q) return;

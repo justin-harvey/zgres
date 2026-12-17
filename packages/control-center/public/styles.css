@@ -953,3 +953,6 @@ select:disabled {
   background: var(--head);
   margin-bottom: 16px;
 }
+.note:empty {
+  display: none;
+}

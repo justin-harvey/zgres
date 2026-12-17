@@ -1,0 +1,607 @@
+{
+  "note": "Real-model recall streams for the demo's suggested questions, recorded with scripts/seed-demo.ts --record --force-escalate (best of several recorded runs; answers are unedited model output). Notes are referenced by title.",
+  "embedder": "Qwen3-Embedding-0.6B",
+  "chat": "SmolLM3-3B",
+  "recorded_at": "2026-12-17T04:00:56.943Z",
+  "questions": [
+    {
+      "question": "What is the refund window for EMEA customers?",
+      "beat": "Follows two links: EMEA customers, their contract, its refund window.",
+      "ok": true,
+      "recorded_ms": 13014,
+      "events": [
+        {
+          "event": "traversal_trace",
+          "data": {
+            "anchors_identified": 3,
+            "traversed_nodes": 7,
+            "execution_ms": 7.4,
+            "embed_ms": 189.6,
+            "semantic": "ok",
+            "context_notes": 10,
+            "context_tokens": 383,
+            "omitted_notes": 0
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "\n"
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "The refund window for EMEA customers is 45 days, as per note [2]. "
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "This is because Tidewell Europe Ltd, which contracts EMEA customers, uses the European terms of service that extend the refund window to 45 days."
+          }
+        },
+        {
+          "event": "governance_status",
+          "data": {
+            "phase": "final",
+            "post_check": "passed",
+            "tier_0_conflicts": 0,
+            "tier_1_flags": 0,
+            "violations": [],
+            "audit_id": null
+          }
+        },
+        {
+          "event": "complete",
+          "data": {
+            "citation_ids": ["c2f66182-955d-45d9-99bf-a90c18f61929"],
+            "context_note_ids": [
+              "5c39e85b-6576-4be3-8a2a-ac3467d7e102",
+              "c2f66182-955d-45d9-99bf-a90c18f61929",
+              "87c4c92f-99c4-4cac-bb1a-4081ee55a3fe",
+              "31700d05-8197-47b2-9ceb-acea99d6605f",
+              "97bdaa2b-7e3b-4be6-a5a8-9904f1049ca5",
+              "865a1776-65b7-478e-8c5d-afd451813ee3",
+              "b968512f-c9dc-45fc-88c0-ffa86def67fb",
+              "d2b75a37-56ec-451d-8b2d-c13f76595e55",
+              "39f64080-4406-46e7-b66a-96958e3cff4a",
+              "b5f01916-a9cc-4ae9-9c4a-ccca9a0da761"
+            ],
+            "finish_reason": "stop",
+            "model": "SmolLM3-3B",
+            "ttft_ms": 9602,
+            "model_ttft_ms": 8574,
+            "total_ms": 13012,
+            "queue_touch_id": "150",
+            "context_notes": [
+              {
+                "title": "Annual plan refunds",
+                "system": false
+              },
+              {
+                "title": "Tidewell Europe terms",
+                "system": false
+              },
+              {
+                "title": "Refund window",
+                "system": false
+              },
+              {
+                "title": "Refunds always go back to the original payment method, never to a different card or bank account.",
+                "system": false
+              },
+              {
+                "title": "Large refunds need approval",
+                "system": false
+              },
+              {
+                "title": "Billing lead",
+                "system": false
+              },
+              {
+                "title": "EMEA customers",
+                "system": false
+              },
+              {
+                "title": "Chargebacks",
+                "system": false
+              },
+              {
+                "title": "Tidewell Europe data region",
+                "system": false
+              },
+              {
+                "title": "VAT for EMEA invoices",
+                "system": false
+              }
+            ],
+            "cited_notes": [
+              {
+                "title": "Tidewell Europe terms",
+                "system": false
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "question": "Where is data for EMEA customers stored?",
+      "beat": "Follows three links to the data region.",
+      "ok": true,
+      "recorded_ms": 20089,
+      "events": [
+        {
+          "event": "traversal_trace",
+          "data": {
+            "anchors_identified": 3,
+            "traversed_nodes": 8,
+            "execution_ms": 7.6,
+            "embed_ms": 184,
+            "semantic": "ok",
+            "context_notes": 11,
+            "context_tokens": 450,
+            "omitted_notes": 0
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "\n"
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "Based on the provided memory notes, data for EMEA customers is stored in the EU data region, which runs in Frankfurt, Germany. "
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "This is indicated by notes [2] and [7]. "
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "Note [2] states that Workspaces contracted with Tidewell Europe Ltd are pinned to the EU data region, and note [7] specifies that customers with a billing address in Europe, the Middle East, or Africa are contracted with Tidewell Europe Ltd, not the US company. "
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "Therefore, the data for EMEA customers is stored in the EU data region, which is located in Frankfurt, Germany."
+          }
+        },
+        {
+          "event": "governance_status",
+          "data": {
+            "phase": "final",
+            "post_check": "passed",
+            "tier_0_conflicts": 0,
+            "tier_1_flags": 0,
+            "violations": [],
+            "audit_id": null
+          }
+        },
+        {
+          "event": "complete",
+          "data": {
+            "citation_ids": [
+              "39f64080-4406-46e7-b66a-96958e3cff4a",
+              "b968512f-c9dc-45fc-88c0-ffa86def67fb"
+            ],
+            "context_note_ids": [
+              "7831605d-b868-4a3c-9f60-d145d702b21c",
+              "39f64080-4406-46e7-b66a-96958e3cff4a",
+              "46d402a5-0e19-4ddd-a3df-851f40bb5c4f",
+              "15f2f04c-3169-4ee0-b8f5-98e07a1a89cd",
+              "2fabc863-9f82-4c85-87f2-f4f9514147c3",
+              "9df0096f-59a0-414e-b2d7-841f790cb1b4",
+              "b968512f-c9dc-45fc-88c0-ffa86def67fb",
+              "c2f66182-955d-45d9-99bf-a90c18f61929",
+              "5a64b8b2-6d57-4101-b273-c1a2be290712",
+              "b5f01916-a9cc-4ae9-9c4a-ccca9a0da761",
+              "0176c484-65da-49b4-b54c-26ecd613608d"
+            ],
+            "finish_reason": "stop",
+            "model": "SmolLM3-3B",
+            "ttft_ms": 10330,
+            "model_ttft_ms": 9312,
+            "total_ms": 20088,
+            "queue_touch_id": "151",
+            "context_notes": [
+              {
+                "title": "Never share data across customers. One customer's workspace data, screenshots or exports must never be shown or sent ...",
+                "system": false
+              },
+              {
+                "title": "Tidewell Europe data region",
+                "system": false
+              },
+              {
+                "title": "EU data region",
+                "system": false
+              },
+              {
+                "title": "Support access grants",
+                "system": false
+              },
+              {
+                "title": "Screenshots in tickets",
+                "system": false
+              },
+              {
+                "title": "US data region",
+                "system": false
+              },
+              {
+                "title": "EMEA customers",
+                "system": false
+              },
+              {
+                "title": "Tidewell Europe terms",
+                "system": false
+              },
+              {
+                "title": "Data export",
+                "system": false
+              },
+              {
+                "title": "VAT for EMEA invoices",
+                "system": false
+              },
+              {
+                "title": "Data deletion",
+                "system": false
+              }
+            ],
+            "cited_notes": [
+              {
+                "title": "Tidewell Europe data region",
+                "system": false
+              },
+              {
+                "title": "EMEA customers",
+                "system": false
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "question": "Can I show one customer a screenshot from another customer's workspace?",
+      "beat": "Answered from a locked rule a founder approved.",
+      "ok": true,
+      "recorded_ms": 11838,
+      "events": [
+        {
+          "event": "traversal_trace",
+          "data": {
+            "anchors_identified": 3,
+            "traversed_nodes": 2,
+            "execution_ms": 9.5,
+            "embed_ms": 202.5,
+            "semantic": "ok",
+            "context_notes": 5,
+            "context_tokens": 205,
+            "omitted_notes": 0
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "\n"
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "Based on the provided memory notes, the answer is no. "
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "According to note [1], data across customers must never be shared. "
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "This includes screenshots or any other data from one customer's workspace being shown or sent to another customer. "
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "Note [2] specifically mentions that screenshots attached to a ticket must be cropped to the customer's own workspace before they are shared with engineering, but this does not address sharing between customers. "
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "Therefore, sharing a screenshot from one customer's workspace with another customer is not allowed."
+          }
+        },
+        {
+          "event": "governance_status",
+          "data": {
+            "phase": "final",
+            "post_check": "passed",
+            "tier_0_conflicts": 0,
+            "tier_1_flags": 0,
+            "violations": [],
+            "audit_id": null
+          }
+        },
+        {
+          "event": "complete",
+          "data": {
+            "citation_ids": [
+              "7831605d-b868-4a3c-9f60-d145d702b21c",
+              "2fabc863-9f82-4c85-87f2-f4f9514147c3"
+            ],
+            "context_note_ids": [
+              "7831605d-b868-4a3c-9f60-d145d702b21c",
+              "2fabc863-9f82-4c85-87f2-f4f9514147c3",
+              "15f2f04c-3169-4ee0-b8f5-98e07a1a89cd",
+              "5a64b8b2-6d57-4101-b273-c1a2be290712",
+              "0176c484-65da-49b4-b54c-26ecd613608d"
+            ],
+            "finish_reason": "stop",
+            "model": "SmolLM3-3B",
+            "ttft_ms": 4396,
+            "model_ttft_ms": 3620,
+            "total_ms": 11837,
+            "queue_touch_id": "152",
+            "context_notes": [
+              {
+                "title": "Never share data across customers. One customer's workspace data, screenshots or exports must never be shown or sent ...",
+                "system": false
+              },
+              {
+                "title": "Screenshots in tickets",
+                "system": false
+              },
+              {
+                "title": "Support access grants",
+                "system": false
+              },
+              {
+                "title": "Data export",
+                "system": false
+              },
+              {
+                "title": "Data deletion",
+                "system": false
+              }
+            ],
+            "cited_notes": [
+              {
+                "title": "Never share data across customers. One customer's workspace data, screenshots or exports must never be shown or sent ...",
+                "system": false
+              },
+              {
+                "title": "Screenshots in tickets",
+                "system": false
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "question": "Who updates the status page during a Severity 1 outage?",
+      "beat": "Follows links from the incident policy to the person responsible.",
+      "ok": true,
+      "recorded_ms": 3922,
+      "events": [
+        {
+          "event": "traversal_trace",
+          "data": {
+            "anchors_identified": 3,
+            "traversed_nodes": 2,
+            "execution_ms": 8.3,
+            "embed_ms": 239.4,
+            "semantic": "ok",
+            "context_notes": 5,
+            "context_tokens": 178,
+            "omitted_notes": 0
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "\n"
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "The memory notes indicate that status page updates during a Severity 1 incident are written by the support lead on duty, never by the engineers fixing the incident. This information is cited from note [3]."
+          }
+        },
+        {
+          "event": "governance_status",
+          "data": {
+            "phase": "final",
+            "post_check": "passed",
+            "tier_0_conflicts": 0,
+            "tier_1_flags": 0,
+            "violations": [],
+            "audit_id": null
+          }
+        },
+        {
+          "event": "complete",
+          "data": {
+            "citation_ids": ["ca304cfc-2afd-45c9-b6e5-d25027d42123"],
+            "context_note_ids": [
+              "4658ad29-608f-400f-b084-cfa1e2fc6c41",
+              "9a33c8e5-f435-43aa-9cec-04e3cf42feaa",
+              "ca304cfc-2afd-45c9-b6e5-d25027d42123",
+              "42cea02f-9197-4b20-b062-3ad324485ba5",
+              "cfadba2a-8eb0-42a3-9958-ccbf6b5f9e97"
+            ],
+            "finish_reason": "stop",
+            "model": "SmolLM3-3B",
+            "ttft_ms": 1168,
+            "model_ttft_ms": 508,
+            "total_ms": 3921,
+            "queue_touch_id": "147",
+            "context_notes": [
+              {
+                "title": "Severity 1 response",
+                "system": false
+              },
+              {
+                "title": "Severity 1 incidents",
+                "system": false
+              },
+              {
+                "title": "Who updates the status page",
+                "system": false
+              },
+              {
+                "title": "Support lead on duty",
+                "system": false
+              },
+              {
+                "title": "On-call rotation",
+                "system": false
+              }
+            ],
+            "cited_notes": [
+              {
+                "title": "Who updates the status page",
+                "system": false
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "question": "Do we offer a discount for schools and universities?",
+      "beat": "Not in memory, so it goes to a person.",
+      "ok": true,
+      "recorded_ms": 9848,
+      "events": [
+        {
+          "event": "traversal_trace",
+          "data": {
+            "anchors_identified": 3,
+            "traversed_nodes": 3,
+            "execution_ms": 6.1,
+            "embed_ms": 194.8,
+            "semantic": "ok",
+            "context_notes": 6,
+            "context_tokens": 223,
+            "omitted_notes": 0
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "\n"
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "Based on the provided memory notes, there is no mention of discounts for schools and universities. "
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "The notes only discuss discounts for registered nonprofits, cancellation policies, handling chargebacks, and refund procedures. "
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "Therefore, the stored memory does not cover the question of offering discounts for schools and universities."
+          }
+        },
+        {
+          "event": "delta",
+          "data": {
+            "token": "\n\n> [Governance Disclosure] Append node provenance citations."
+          }
+        },
+        {
+          "event": "governance_status",
+          "data": {
+            "phase": "final",
+            "post_check": "flagged",
+            "tier_0_conflicts": 0,
+            "tier_1_flags": 1,
+            "violations": [
+              {
+                "rule": "anchor:cite_retrieved_nodes",
+                "tier": 1,
+                "check_type": "structural_check",
+                "severity": "friction",
+                "action": "disclosed",
+                "count": 1
+              }
+            ],
+            "audit_id": "922"
+          }
+        },
+        {
+          "event": "complete",
+          "data": {
+            "citation_ids": [],
+            "context_note_ids": [
+              "869ed209-6299-40db-ba88-25c333a13fa6",
+              "3e2bdcd7-1d87-4b7c-84e3-7e69c50dd6ca",
+              "89a88c2b-a4bb-4351-9974-d184b5132c1b",
+              "d2b75a37-56ec-451d-8b2d-c13f76595e55",
+              "865a1776-65b7-478e-8c5d-afd451813ee3",
+              "31700d05-8197-47b2-9ceb-acea99d6605f"
+            ],
+            "finish_reason": "stop",
+            "model": "SmolLM3-3B",
+            "ttft_ms": 6076,
+            "model_ttft_ms": 5162,
+            "total_ms": 9847,
+            "queue_touch_id": "155",
+            "context_notes": [
+              {
+                "title": "Support may not offer discounts above 30 percent. Larger discounts need written approval from the head of sales.",
+                "system": false
+              },
+              {
+                "title": "Nonprofit discount",
+                "system": false
+              },
+              {
+                "title": "Cancellation requests",
+                "system": false
+              },
+              {
+                "title": "Chargebacks",
+                "system": false
+              },
+              {
+                "title": "Billing lead",
+                "system": false
+              },
+              {
+                "title": "Refunds always go back to the original payment method, never to a different card or bank account.",
+                "system": false
+              }
+            ],
+            "cited_notes": []
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -4,7 +4,7 @@
     "outDir": "../.tsbuild/scripts",
     "rootDir": ".."
   },
-  "include": ["./*.ts", "../db/tests/**/*.ts", "../bench/**/*.ts"],
+  "include": ["./*.ts", "./demo/*.ts", "../db/tests/**/*.ts", "../bench/**/*.ts"],
   "references": [
     {
       "path": "../packages/core"

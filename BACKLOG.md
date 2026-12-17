@@ -44,6 +44,11 @@ Living list of open items. Milestone scope lives in `BUILD-PLAN.md`; this file t
 - **Constitution crowds the 3 anchors** (9 of 24 context slots). Decide (Justin): gate constitution notes separately from the anchor count, or raise their similarity bar. ADR-0001 D15 says recall sees them; it does not say they should compete for anchors.
 - **Citation rate** with SmolLM3 still about 1 in 3.
 
+- **Demo seed findings (2026-12-16, `scripts/seed-demo.ts` on Qwen3 + SmolLM3):**
+  - With 23 explicit links (weight 0.9 for chain links, 0.6 for associations) and `max_hops` 2, all 5 suggested questions answer correctly, including two- and three-note chains. With every link at 0.8, "EU data region" lost its context slot to loosely linked notes, so link weights matter more than hop count.
+  - The SME router's `final_score` is a blend that can exceed 1, so the 0.85 confidence gate has no fixed meaning: with Qwen3 several team questions passed it and were answered instead of escalated, and a 1.01 threshold still let one through. Define the score's range, or gate on cosine similarity.
+  - Clean-up (`runSmeCompaction`) on Qwen3 embeddings merged **11 of 44** distinct single-fact notes and flagged 3 conflicts; on the stub embedder it merged the 1 intended duplicate. The 33% likeness clustering is far too loose for real embeddings; calibrate it before any real tenant runs clean-up.
+
 ## Open decisions
 - **Resolved 2026-12-14:** LICENSE is MIT (Justin).
 - **Resolved at M5 (2026-12-14):** ADR-0002 accepted as the standard ladder for every tenant (Justin). Default teacher = the `api` rung with Claude (`claude-opus-5-5`), behind consent and shadow; agent and local rungs use the same seam (ADR-0001 D17).
