@@ -7,9 +7,21 @@ import {
   detectDeterministicContradiction,
   normalizeTagName,
   parseVectorLiteral,
+  pickDomainSlug,
 } from "../src/index.ts";
 
 describe("SME-4 Flow D compaction pure helpers", () => {
+  it("names wiki pages from subject tags, never machine tags", () => {
+    assert.equal(pickDomainSlug(["artifact:doc", "refund-policy"]), "refund-policy");
+    assert.equal(pickDomainSlug(["platform:clickup", "artifact:ticket"]), "general-operations");
+    assert.equal(
+      pickDomainSlug(["artifact:doc", "folder:ch-16-productionizing"]),
+      "ch-16-productionizing",
+    );
+    assert.equal(pickDomainSlug(["sme:x", "axiom:y", "anchor:z"]), "general-operations");
+    assert.equal(pickDomainSlug([]), "general-operations");
+  });
+
   it("normalizes tag variations to canonical hyphenated slugs", () => {
     assert.equal(normalizeTagName("#Refund_Policy"), "refund-policy");
     assert.equal(normalizeTagName("  Shipping & Handling  "), "shipping-handling");

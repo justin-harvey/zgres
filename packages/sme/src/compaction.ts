@@ -131,6 +131,21 @@ export interface SopSourceNote {
   human_verified: boolean;
 }
 
+/** Tags that describe where a note came from, never what it is about. */
+const MACHINE_TAG = /^(sme|axiom|anchor|artifact|platform):/;
+
+/**
+ * Picks the wiki page a note belongs to. Subject tags win; `folder:` tags are
+ * a fallback with the prefix dropped; machine tags (`artifact:doc`,
+ * `platform:clickup`, ...) never name a page.
+ */
+export function pickDomainSlug(tags: readonly string[]): string {
+  const subject = tags.find((t) => !MACHINE_TAG.test(t) && !t.startsWith("folder:"));
+  const folder = tags.find((t) => t.startsWith("folder:"))?.slice("folder:".length);
+  const slug = normalizeTagName(subject ?? folder ?? "").replace(/:/g, "-");
+  return slug.replace(/^-+|-+$/g, "") || "general-operations";
+}
+
 function titleCaseSlug(slug: string): string {
   return slug
     .split("-")
@@ -813,11 +828,7 @@ export async function runSmeCompaction(
 
     const byDomain = new Map<string, SopSourceNote[]>();
     for (const r of sopRows) {
-      const domainTag =
-        r.tags.find(
-          (t) => !t.startsWith("sme:") && !t.startsWith("axiom:") && !t.startsWith("anchor:"),
-        ) ?? "general-operations";
-      const slug = normalizeTagName(domainTag) || "general-operations";
+      const slug = pickDomainSlug(r.tags);
       const list = byDomain.get(slug) ?? [];
       list.push({
         id: r.id,
