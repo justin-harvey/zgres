@@ -261,6 +261,22 @@ async function main(): Promise<void> {
       });
       const ms = Math.round(performance.now() - t0);
       const events = parseSse(r.body).map(([event, data]) => {
+        if (event === "traversal_trace" && data) {
+          const d = data as Record<string, unknown>;
+          const path =
+            (d.context_path as { id: string; depth: number; parent_id: string | null }[]) ?? [];
+          return {
+            event,
+            data: {
+              ...d,
+              context_path: path.map((p) => ({
+                title: ref(p.id).title,
+                depth: p.depth,
+                parent: p.parent_id ? ref(p.parent_id).title : null,
+              })),
+            },
+          };
+        }
         if (event !== "complete" || !data) return { event, data };
         const d = data as Record<string, unknown>;
         return {

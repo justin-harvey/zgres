@@ -27,6 +27,9 @@
   };
   const PULSE_MS = 7 * 864e5;
   const INTRO_MS = 1500;
+  const TRAIL_LEAD_MS = 700; // anchors alone before the walk starts
+  const TRAIL_STEP_MS = 380;
+  const TRAIL_DRAW_MS = 340;
   const ZOOM_MS = 950;
   const FOCUS_SPAN = Math.PI * 2 * 0.84;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -164,6 +167,7 @@
       this.closeBox = null;
       this.introStart = 0;
       this.running = false;
+      this.trail = null; // recall walk drawn on top (Ask, UX-17)
       canvas.addEventListener("pointermove", (e) => this.hover(e));
       canvas.addEventListener("pointerleave", () => {
         this.hoverId = null;
@@ -258,6 +262,39 @@
 
     select(id) {
       this.selected = id;
+      this.kick();
+    }
+
+    /**
+     * Show one recall on the orb (UX-17): the starting notes pulse, then each link the
+     * walk followed draws out from its parent, one after another; everything else dims.
+     * `walk` is [fromId, toId] pairs in the order to draw them. null clears the trail.
+     */
+    setTrail(trail) {
+      if (!trail) {
+        this.trail = null;
+        this.kick();
+        return;
+      }
+      const has = (id) => this.byId.has(id);
+      const walk = (trail.walk || []).filter(([a, b]) => has(a) && has(b));
+      const ids = new Set([...(trail.anchors || []), ...walk.flat()].filter(has));
+      this.trail = {
+        ids,
+        anchors: new Set((trail.anchors || []).filter(has)),
+        walk,
+        cited: new Set(),
+        t0: reduce ? -1e9 : performance.now(),
+        searching: !!trail.searching,
+      };
+      this.kick();
+    }
+
+    /** Mark the notes the answer cited, once it is complete. */
+    setCited(ids) {
+      if (!this.trail) return;
+      this.trail.cited = new Set((ids || []).filter((id) => this.byId.has(id)));
+      this.trail.searching = false;
       this.kick();
     }
 
@@ -538,7 +575,9 @@
           d.si !== this.hoverSector;
         c.strokeStyle = EDGE[e.relation_type] || "#9db4d6";
         c.globalAlpha =
-          vis * (hot ? 0.9 : dim ? 0.04 : 0.12 + 0.3 * (e.hebbian_weight || 0) + 0.15 * ez);
+          vis *
+          (this.trail ? 0.05 : 1) *
+          (hot ? 0.9 : dim ? 0.04 : 0.12 + 0.3 * (e.hebbian_weight || 0) + 0.15 * ez);
         c.lineWidth = hot ? 1.8 : 1;
         if (e.relation_type === "contradicts") c.setLineDash([4, 3]);
         c.beginPath();
@@ -559,7 +598,8 @@
         if (p.al < 0.02) continue;
         const s = this.sectors[p.si];
         const dimHover = zsi < 0 && this.hoverSector !== null && this.hoverSector !== p.si;
-        const a = p.al * (dimHover ? 0.25 : 0.9);
+        const offTrail = this.trail && !this.trail.ids.has(p.n.id);
+        const a = p.al * (offTrail ? 0.16 : dimHover ? 0.25 : 0.9);
         c.globalAlpha = a;
         c.fillStyle = s.color;
         c.strokeStyle = s.color;
@@ -642,6 +682,8 @@
         c.globalAlpha = 1;
       }
 
+      if (this.trail) this.drawTrail(c, t, font);
+
       const core = c.createRadialGradient(cx, cy, 0, cx, cy, R * 0.16);
       core.addColorStop(0, "rgba(223,231,245,0.28)");
       core.addColorStop(1, "rgba(223,231,245,0)");
@@ -693,6 +735,76 @@
         c.textAlign = "center";
         c.fillText("No notes yet", cx, cy);
       }
+    }
+
+    /** Timing of the trail: anchors first, then one link every STEP_MS. */
+    trailStep(i) {
+      return TRAIL_LEAD_MS + i * TRAIL_STEP_MS;
+    }
+
+    drawTrail(c, t, font) {
+      const tr = this.trail;
+      const el = t - tr.t0;
+      const glow = "#ffd27a";
+      const reached = new Set(tr.anchors);
+      // Links grow from parent to child.
+      tr.walk.forEach(([from, to], i) => {
+        const a = this.byId.get(from);
+        const b = this.byId.get(to);
+        const v = clamp01((el - this.trailStep(i)) / TRAIL_DRAW_MS);
+        if (!a || !b || v <= 0) return;
+        if (v >= 1) reached.add(to);
+        c.globalAlpha = 0.95;
+        c.strokeStyle = glow;
+        c.lineWidth = 2;
+        c.beginPath();
+        c.moveTo(a.x, a.y);
+        c.lineTo(lerp(a.x, b.x, v), lerp(a.y, b.y, v));
+        c.stroke();
+      });
+      // Starting notes pulse; reached notes glow; cited notes get a white ring and a name.
+      const pulse = reduce ? 0.5 : (Math.sin(t / 260) + 1) / 2;
+      for (const p of this.pts) {
+        const id = p.n.id;
+        if (!reached.has(id) || p.al < 0.3) continue;
+        const anchor = tr.anchors.has(id);
+        c.globalAlpha = anchor && tr.searching ? 0.5 + 0.5 * pulse : 0.9;
+        c.strokeStyle = glow;
+        c.lineWidth = anchor ? 2.2 : 1.6;
+        c.beginPath();
+        c.arc(
+          p.x,
+          p.y,
+          p.r + (anchor ? 4 + 2 * pulse * (tr.searching ? 1 : 0) : 3),
+          0,
+          Math.PI * 2,
+        );
+        c.stroke();
+      }
+      if (tr.cited.size) {
+        c.font = font(600, 11);
+        c.textBaseline = "middle";
+        for (const id of tr.cited) {
+          const p = this.byId.get(id);
+          if (!p) continue;
+          c.globalAlpha = 1;
+          c.fillStyle = "#ffffff";
+          c.beginPath();
+          c.arc(p.x, p.y, p.r + 1.5, 0, Math.PI * 2);
+          c.fill();
+          const title = p.n.title || "";
+          const txt = title.length > 24 ? `${title.slice(0, 23)}…` : title;
+          const w = c.measureText(txt).width;
+          const right = p.x < this.geo.cx;
+          const x0 = right ? p.x + p.r + 7 : p.x - p.r - 7 - w;
+          c.fillStyle = "rgba(11,18,32,0.82)";
+          c.fillRect(x0 - 3, p.y - 8, w + 6, 16);
+          c.fillStyle = "#ffffff";
+          c.textAlign = "left";
+          c.fillText(txt, x0, p.y);
+        }
+      }
+      c.globalAlpha = 1;
     }
 
     point(ev) {

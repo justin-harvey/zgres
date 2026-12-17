@@ -234,7 +234,7 @@ describe("SME-6 Control Center HTTP server and proxy", () => {
     try {
       const landingRes = await fetch(`${running.url}/`);
       assert.equal(landingRes.status, 200);
-      assert.match(await landingRes.text(), /href="\/app"/);
+      assert.match(await landingRes.text(), /href="\/app#ask"/);
 
       const indexRes = await fetch(`${running.url}/app`);
       assert.equal(indexRes.status, 200);

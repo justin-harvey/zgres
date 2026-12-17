@@ -956,3 +956,138 @@ select:disabled {
 .note:empty {
   display: none;
 }
+
+/* Phase 2 guided demo (UX-14..19) */
+.tour {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  border-radius: 4px;
+  padding: 6px 10px;
+  margin-bottom: 12px;
+}
+.tour ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: tour;
+  flex: 1;
+}
+.tour li {
+  counter-increment: tour;
+  font-size: 13px;
+  color: var(--muted);
+}
+.tour li::before {
+  content: counter(tour);
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 6px;
+  border-radius: 50%;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+.tour li.done {
+  color: var(--text);
+}
+.tour li.done::before {
+  content: "✓";
+  background: var(--accent);
+  color: #fff;
+}
+.btn.ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.ask-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 16px;
+  align-items: start;
+}
+.ask-orb {
+  margin: 0;
+}
+.ask-orb .orb {
+  height: 280px;
+}
+.ask-orb figcaption {
+  color: #9db4d6;
+  padding: 4px 4px 0;
+}
+.next {
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  padding: 8px 12px;
+  margin: 10px 0;
+  max-width: 720px;
+}
+.next p {
+  margin: 0 0 6px;
+}
+.next p:last-child {
+  margin-bottom: 0;
+}
+.sandbox {
+  border: 1px solid #bbf7d0;
+  background: #f0fdf4;
+  border-radius: 4px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+}
+.sandbox p {
+  margin: 0 0 6px;
+}
+.sandbox p:last-child {
+  margin-bottom: 0;
+}
+.t tr.hl td {
+  background: #fef9c3;
+  transition: background 1.2s ease;
+}
+.build-steps {
+  max-width: 720px;
+  padding-left: 20px;
+}
+.build-steps li {
+  margin-bottom: 10px;
+}
+.build-steps pre {
+  background: #f3f4f6;
+  padding: 8px 10px;
+  border-radius: 4px;
+  overflow-x: auto;
+  font-size: 12px;
+  margin: 4px 0;
+}
+.build-steps pre code {
+  padding: 0;
+  background: none;
+}
+@media (max-width: 900px) {
+  .ask-grid {
+    grid-template-columns: 1fr;
+  }
+  .ask-orb .orb {
+    height: 240px;
+  }
+}
+a.chip {
+  display: inline-block;
+  text-decoration: none;
+}
+a.btn {
+  display: inline-block;
+  text-decoration: none;
+}

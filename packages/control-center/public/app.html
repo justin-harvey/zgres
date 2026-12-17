@@ -54,8 +54,8 @@
 
       <main id="main">
         <div id="demo-banner" class="banner info hidden">
-          Public demo, read-only. Browse the memory and ask questions; nothing you do here is saved.
-          To build your own expert, <a href="#setup">run Setup</a> against your own server.
+          Public demo. Ask questions and try the Review queue; anything you change stays in this browser tab and is never saved to the server.
+          To build your own expert, <a href="#setup">see Setup</a>.
         </div>
         <div id="auth-banner" class="banner hidden">
           The API refused the token. Set one in <a href="#setup">Setup, step 1</a>.
@@ -96,6 +96,16 @@
               <code>POST /v1/memories/recall</code> and the MCP tool.
             </p>
           </header>
+          <div class="tour hidden" id="ask-tour" role="note" aria-label="How to try the demo">
+            <ol>
+              <li data-tour="ask">Ask a question</li>
+              <li data-tour="notes">See which notes it used</li>
+              <li data-tour="check">See the rules check</li>
+              <li data-tour="unknown">Ask one it can't answer</li>
+              <li data-tour="teach">Answer it in the Review queue</li>
+            </ol>
+            <button class="btn sm ghost" type="button" id="tour-close" aria-label="Hide these steps">Hide</button>
+          </div>
           <div class="chips" id="ask-suggest" aria-label="Try a question"></div>
           <form id="ask-form" class="ask-form">
             <label for="ask-q" class="sr">Question</label>
@@ -110,11 +120,20 @@
             <span class="muted small">How many links the search may follow away from the best-matching notes.</span>
           </details>
           <div id="ask-out" class="hidden">
-            <div class="answer" id="ask-answer" aria-live="polite"></div>
-            <div class="check-row" id="ask-check"></div>
-            <p id="ask-meta"></p>
-            <p class="muted small" id="ask-detail"></p>
-            <p class="note" id="ask-source"></p>
+            <div class="ask-grid">
+              <div class="ask-main">
+                <div class="answer" id="ask-answer" aria-live="polite"></div>
+                <div class="check-row" id="ask-check"></div>
+                <p id="ask-meta"></p>
+                <p class="muted small" id="ask-detail"></p>
+                <p class="note" id="ask-source"></p>
+                <div class="next hidden" id="ask-next"></div>
+              </div>
+              <figure class="orb-panel ask-orb">
+                <canvas class="orb" id="orb-ask" aria-hidden="true"></canvas>
+                <figcaption class="muted small" id="ask-orb-cap">The notes this answer used, and the links it followed.</figcaption>
+              </figure>
+            </div>
             <h2>Context the answer used</h2>
             <table class="t" id="ask-context"></table>
           </div>
@@ -170,6 +189,7 @@
             </select></label>
             <div class="reviewer inline" id="esc-reviewer"></div>
           </div>
+          <div class="sandbox hidden" id="esc-sandbox"></div>
           <table class="t cards" id="esc-table"></table>
         </section>
 
