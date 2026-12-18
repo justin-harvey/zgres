@@ -218,6 +218,16 @@ pnpm zg config reset <tenant> ring_edge_floor_weight --reason "back to install d
 
 The change applies from the tenant's next sleep run. Each run records the values it used, and which were overrides, in `sleep_runs.stats.rings.config`.
 
+Instead of picking a number, the floor can follow the tenant's own graph (ADR-0001 D28): the 75th percentile of its linking-edge weights, kept within `ring_floor_min` and `ring_floor_max` (0.20 and 0.50), moving at most 0.05 per run, and only once the tenant has 20 linking edges. Preview it, then turn it on for the tenant:
+
+```bash
+pnpm zg rings floor <tenant>                         # the floor the next run would use, and why
+pnpm zg config set <tenant> ring_floor_adaptive 1 --reason "follow this graph's edge weights" --actor <you> --yes
+pnpm zg config set <tenant> ring_floor_max 0.45 --reason "cap for this tenant" --actor <you> --yes   # optional
+```
+
+Each run records how it chose the floor in `sleep_runs.stats.rings.floor`.
+
 ## Reproducing this for a new deployment
 
 The same sequence, start to finish, for a new organization on a fresh database:

@@ -26,7 +26,11 @@
  *
  * Usage:
  *   DATABASE_URL=<superuser, scratch db> [ZG_EMBED_URL=... ZG_CHAT_URL=...] \
- *     node bench/ring-calibration.ts [--cycles 8] [--json out.json] [--floor] [--no-sweep]
+ *     node bench/ring-calibration.ts [--cycles 8] [--json out.json] [--floor] [--no-sweep] [--adaptive]
+ *
+ * --adaptive turns on the adaptive ring edge floor (ADR-0001 D28) for the
+ * live cycles; pair it with --no-sweep (replays would read the live runs'
+ * floor history).
  */
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
@@ -88,6 +92,8 @@ interface CycleRow extends RingCounts {
   demoted: number;
   held_floor: number;
   held_capacity: number;
+  edge_floor: number;
+  floor_mode: string;
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : 0);
@@ -242,6 +248,7 @@ async function main(): Promise<void> {
       json: { type: "string" },
       floor: { type: "boolean" },
       "no-sweep": { type: "boolean" },
+      adaptive: { type: "boolean" },
     },
   });
   const dbUrl = process.env.DATABASE_URL;
@@ -272,12 +279,14 @@ async function main(): Promise<void> {
     cites: await getConfig(pool, "ring_core_min_citations"),
     touches: await getConfig(pool, "ring_connective_min_touches"),
     edges: await getConfig(pool, "ring_connective_min_edges"),
+    adaptive: await getConfig(pool, "ring_floor_adaptive"),
   };
   try {
     if (!values.floor) await setConfig(pool, "human_ground_truth_floor", 0);
     await setConfig(pool, "ring_core_min_citations", DEFAULT_CITES);
     await setConfig(pool, "ring_connective_min_touches", DEFAULT_TOUCHES);
     await setConfig(pool, "ring_connective_min_edges", DEFAULT_EDGES);
+    await setConfig(pool, "ring_floor_adaptive", values.adaptive ? 1 : 0);
 
     console.error(`tenant ${tenant}  embedder ${embedder.model}  chat ${chat.model}`);
     const keyOf = new Map<string, string>();
@@ -341,6 +350,8 @@ async function main(): Promise<void> {
         demoted: 0,
         held_floor: 0,
         held_capacity: 0,
+        edge_floor: 0,
+        floor_mode: "",
         core: 0,
         connective: 0,
         exterior: 0,
@@ -391,6 +402,9 @@ async function main(): Promise<void> {
       row.demoted = num(st.core_to_connective);
       row.held_floor = num(st.promotion_floor_held);
       row.held_capacity = num(st.promotion_capacity_held);
+      const fl = (st.floor ?? {}) as Record<string, unknown>;
+      row.edge_floor = Number(fl.effective ?? 0);
+      row.floor_mode = `${fl.mode ?? "?"}/${fl.reason ?? "?"}`;
       const rings = await ringsOf(pool, tenant);
       liveRings.push(rings);
       Object.assign(row, countRings(rings));
@@ -423,7 +437,10 @@ async function main(): Promise<void> {
           AND e.hebbian_weight >= $2
           AND e.relation_type NOT IN ('contradicts', 'superseded_by', 'duplicate_of')
         WHERE n.tenant_id = $1 GROUP BY n.id`,
-      [tenant, await getConfig(pool, "ring_edge_floor_weight")],
+      [
+        tenant,
+        live[live.length - 1]?.edge_floor || (await getConfig(pool, "ring_edge_floor_weight")),
+      ],
     );
     const strongOf = new Map(strongEdges.rows.map((r) => [keyOf.get(r.id), r.n]));
     for (const p of perNote) p.linking_edges_ge_floor = strongOf.get(p.key) ?? 0;
@@ -489,6 +506,8 @@ async function main(): Promise<void> {
       chat: chat.model,
       cycles,
       floor: values.floor ? "on" : "off",
+      edge_floor: values.adaptive ? "adaptive" : "fixed",
+      edge_floor_by_cycle: live.map((r) => r.edge_floor),
       notes: keyOf.size,
       ingest_edges: ingestEdges,
       needed_notes: needed.size,
@@ -513,10 +532,12 @@ async function main(): Promise<void> {
       },
     };
     console.log(JSON.stringify(summary, null, 2));
-    console.log("\ncycle  q  answered  cited  ext  conn  core  +conn  +core  held(floor/cap)");
+    console.log(
+      "\ncycle  q  answered  cited  ext  conn  core  +conn  +core  held(floor/cap)  edge_floor",
+    );
     for (const r of live)
       console.log(
-        `${String(r.cycle).padStart(5)} ${String(r.queries).padStart(2)} ${String(r.answered).padStart(9)} ${String(r.answered_with_citation).padStart(6)} ${String(r.exterior).padStart(4)} ${String(r.connective).padStart(5)} ${String(r.core).padStart(5)} ${String(r.promoted_out).padStart(6)} ${String(r.promoted_core).padStart(6)}  ${r.held_floor}/${r.held_capacity}`,
+        `${String(r.cycle).padStart(5)} ${String(r.queries).padStart(2)} ${String(r.answered).padStart(9)} ${String(r.answered_with_citation).padStart(6)} ${String(r.exterior).padStart(4)} ${String(r.connective).padStart(5)} ${String(r.core).padStart(5)} ${String(r.promoted_out).padStart(6)} ${String(r.promoted_core).padStart(6)}  ${r.held_floor}/${r.held_capacity}  ${r.edge_floor} ${r.floor_mode}`,
       );
     if (sweep.length) {
       console.log(
@@ -537,6 +558,7 @@ async function main(): Promise<void> {
     await setConfig(pool, "ring_core_min_citations", saved.cites);
     await setConfig(pool, "ring_connective_min_touches", saved.touches);
     await setConfig(pool, "ring_connective_min_edges", saved.edges);
+    await setConfig(pool, "ring_floor_adaptive", saved.adaptive);
     await app.close();
     await pool.end();
   }

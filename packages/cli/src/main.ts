@@ -18,6 +18,7 @@
  *
  * Ring health & governance dashboard (M7/M8):
  *   zg rings status     <tenant>
+ *   zg rings floor      <tenant>   (edge floor the next run would use: fixed, or adaptive and why)
  *   zg dashboard show   <tenant>
  *
  * Approved sleep verdicts that touch Tier 0/1 notes (never applied automatically):
@@ -94,6 +95,7 @@ import {
   ingestRequeue,
   noteVerify,
   parseConfigValue,
+  ringsFloor,
   ringsStatus,
   tagList,
   tagUnalias,
@@ -200,6 +202,9 @@ try {
       break;
     case "rings status":
       show(await ringsStatus(ctx, arg(0, "tenant")));
+      break;
+    case "rings floor":
+      show(await ringsFloor(ctx, arg(0, "tenant")));
       break;
     case "dashboard show":
       process.stdout.write(await governanceDashboard(ctx, arg(0, "tenant")));

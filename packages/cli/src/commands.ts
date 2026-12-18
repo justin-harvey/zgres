@@ -214,6 +214,17 @@ export async function ringsStatus(a: AdminCtx, tenant: string) {
   };
 }
 
+/**
+ * The ring edge floor the tenant's next rings run would use, and how it was
+ * chosen (fixed, or adaptive from the edge-weight percentile; ADR-0001 D28).
+ */
+export async function ringsFloor(a: AdminCtx, tenant: string) {
+  return asAdmin(a, tenant, async (db) => {
+    const { rows } = await db.query<{ r: Record<string, unknown> }>("SELECT zg_ring_floor() AS r");
+    return rows[0]?.r;
+  });
+}
+
 /** Formats a compact terminal dashboard of audit, ring, floor, and checkpoint health. */
 export async function governanceDashboard(a: AdminCtx, tenant: string): Promise<string> {
   if (!UUID_RE.test(tenant)) throw new CliError("tenant must be a uuid");
