@@ -10,6 +10,16 @@ export const RRF_K = 60;
 export const HOP_ATTENUATION = 0.85;
 /** Paths whose composite weight falls below this are not followed. */
 export const TRAVERSAL_WEIGHT_FLOOR = 0.05;
+/**
+ * An anchor seeds the walk only when its RRF score is at least this share of
+ * the top anchor's. A note found by both retrievers scores about twice one
+ * found by only one, so a single-retriever anchor ranked under two-retriever
+ * anchors (ratio ~0.5) stays in context but is not expanded; when no anchor
+ * is found by both, the ratios sit at 0.95+ and every anchor expands. On
+ * Qwen3-Embedding the weak-anchor walks were the main source of off-topic
+ * notes (docs/bench/M8.md 1b). 0 = expand every anchor.
+ */
+export const TRAVERSAL_SEED_MIN_RATIO = 0.7;
 
 export interface Bounds {
   min: number;
