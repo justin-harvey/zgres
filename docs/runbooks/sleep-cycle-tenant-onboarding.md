@@ -206,6 +206,18 @@ If an alias is wrong (two tags that only look alike), undo it. The tag is then n
 pnpm zg tag unalias <tenant> <tag_id> --reason "author is not auth" --actor <you> --yes
 ```
 
+## Step 11 (optional): tune this tenant's ring thresholds (M8)
+
+The ring thresholds (`ring_edge_floor_weight` and the other `ring_*` promotion keys) default to the install's `system_config` values. If `zg rings status` shows a tenant whose exterior never moves, for example a small knowledge base whose edges sit under the 0.40 floor, override them for that tenant only (ADR-0001 D27). Values are bounded, need a human admin session and a reason, and every change is audited:
+
+```bash
+pnpm zg config show  <tenant>                        # install value, override and bounds per key
+pnpm zg config set   <tenant> ring_edge_floor_weight 0.25 --reason "edges start at 0.24-0.34" --actor <you> --yes
+pnpm zg config reset <tenant> ring_edge_floor_weight --reason "back to install default" --actor <you> --yes
+```
+
+The change applies from the tenant's next sleep run. Each run records the values it used, and which were overrides, in `sleep_runs.stats.rings.config`.
+
 ## Reproducing this for a new deployment
 
 The same sequence, start to finish, for a new organization on a fresh database:
