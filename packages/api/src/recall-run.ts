@@ -43,6 +43,7 @@ import {
   validateEscalationEndpoint,
 } from "@zgres/llm";
 import {
+  type ContextEfficiencyEvent,
   type EscalationTriggersConfig,
   type FrictionFlag,
   finishRecall,
@@ -53,7 +54,9 @@ import {
   openTouch,
   type RecallSystemEvent,
   RouteSessionError,
+  RULE_RAIL_MAX,
   recall,
+  recordContextEfficiency,
   recordEscalationUsage,
   recordHydrateAudit,
   resolveTenantSecret,
@@ -174,6 +177,29 @@ export interface HydrateResponse {
 }
 
 /**
+ * LFC-5 telemetry (migration 0032): one token-count row per recall/hydrate,
+ * no text. Best effort and skipped in read-only mode; a failure never
+ * changes the response.
+ */
+async function trackEfficiency(
+  deps: { tx: ServerDeps["tx"]; readOnly?: boolean | undefined },
+  txCtx: { tenant: string; actor: string; role?: string | undefined },
+  ev: ContextEfficiencyEvent,
+  log: RecallLog,
+): Promise<void> {
+  if (deps.readOnly) return;
+  try {
+    await recordContextEfficiency(
+      deps.tx,
+      { tenant: txCtx.tenant, actor: txCtx.actor, ...(txCtx.role ? { role: txCtx.role } : {}) },
+      ev,
+    );
+  } catch (err) {
+    log.error({ err }, "context efficiency telemetry failed");
+  }
+}
+
+/**
  * Fetches full `content` only for caller-selected notes inside a caller-scoped
  * RLS transaction with Tier 0 secret/PII masking and `token_budget` enforcement
  * (ADR-0006 D1). Shared between REST POST /v1/memories/hydrate and MCP
@@ -207,6 +233,17 @@ export async function runHydrate(
       log.error({ err }, "hydrate governance audit failed");
     }
   }
+  await trackEfficiency(
+    deps,
+    txCtx,
+    {
+      kind: "hydrate",
+      delivered_tokens: hydrated.estimated_tokens,
+      full_tokens: hydrated.estimated_tokens,
+      notes: hydrated.notes.length,
+    },
+    log,
+  );
   return {
     notes: hydrated.notes,
     missing_note_ids: hydrated.missing_note_ids,
@@ -291,6 +328,8 @@ export async function runRecall(
         interactive: body.interactive,
         // Always check ambiguity on non-interactive recall for deterministic hydration_hint + cascade triggers.
         checkAmbiguity: !body.interactive,
+        // LFC-5 decision 2: the index carries matching Tier 0/1 rules the walk missed.
+        ...(fidelity === "index" ? { ruleRail: RULE_RAIL_MAX } : {}),
       });
     }
   } catch (err) {
@@ -326,6 +365,19 @@ export async function runRecall(
       total_ms: Math.round(performance.now() - t0),
       queue_touch_id: null,
     });
+    await trackEfficiency(
+      deps,
+      txCtx,
+      {
+        kind: "recall",
+        fidelity,
+        finish_reason: "awaiting_clarification",
+        hydration_hint: "hydrate_local_notes",
+        delivered_tokens: qTokens,
+        full_tokens: qTokens,
+      },
+      log,
+    );
     return;
   }
 
@@ -501,6 +553,20 @@ export async function runRecall(
       total_ms: Math.round(performance.now() - t0),
       queue_touch_id: null,
     });
+    await trackEfficiency(
+      deps,
+      txCtx,
+      {
+        kind: "recall",
+        fidelity,
+        finish_reason: index.nodes.length === 0 ? "no_context" : "stop",
+        hydration_hint: hydrationHint,
+        delivered_tokens: index.tokens,
+        full_tokens: index.tokens + tokensSavedVsFull,
+        notes: index.nodes.length,
+      },
+      log,
+    );
     return;
   }
 
@@ -1204,4 +1270,18 @@ export async function runRecall(
     ...(escalated ? { escalated } : {}),
     ...(escalationSkipped ? { escalation_skipped: escalationSkipped } : {}),
   });
+  await trackEfficiency(
+    deps,
+    txCtx,
+    {
+      kind: "recall",
+      fidelity,
+      finish_reason: finish,
+      hydration_hint: hydrationHint,
+      delivered_tokens: estimatedTokens,
+      full_tokens: estimatedTokens + tokensSavedVsFull,
+      notes: contextIds.length,
+    },
+    log,
+  );
 }

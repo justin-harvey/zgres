@@ -89,6 +89,8 @@ export interface RecallNote {
   source_uri?: string | null;
   /** LFC-3 projection metadata (`metadata.lfc`) when the note is a projected process card. */
   lfc?: ProjectedCardMeta | null;
+  /** LFC-5: added by the Tier 1 rule rail, not reached by the walk. */
+  rule_rail?: boolean;
 }
 
 /** The subset of `atomic_notes.metadata.lfc` recall needs (ADR-0006 LFC-3 decision 3/4). */
@@ -329,6 +331,8 @@ export interface IndexNodeStub {
   weight: number;
   external_ref_id: string | null;
   source_uri: string | null;
+  /** LFC-5: present (true) when the Tier 1 rule rail added this note. */
+  rule_rail?: true;
 }
 
 export interface IndexEdgeStub {
@@ -385,6 +389,7 @@ export function buildIndex(
       weight: Math.round(n.weight * 10_000) / 10_000,
       external_ref_id: n.external_ref_id ?? null,
       source_uri: n.source_uri ?? null,
+      ...(n.rule_rail ? { rule_rail: true as const } : {}),
     };
     const hasEdge = Boolean(
       n.edge_id && n.parent_id && n.relation_type && included.has(n.parent_id),

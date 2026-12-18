@@ -33,3 +33,12 @@ jobs:
       - run: pnpm test
       - run: pnpm db:migrate
       - run: pnpm test:db
+      # LFC-5 exit (ADR-0006): stub-mode token-savings bench, fails the job
+      # below 60% input-token reduction or on a Tier 1 rule accuracy regression.
+      - run: pnpm bench:tokens --cycles 2 --json token-savings.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: token-savings
+          path: token-savings.json
+          if-no-files-found: ignore

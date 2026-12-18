@@ -27,6 +27,7 @@
     "bench:citations": "node bench/citation-rate.ts",
     "sleep:tenant": "node scripts/sleep-tenant.ts",
     "bench:sleep": "node bench/sleep-cycle.ts",
+    "bench:tokens": "node bench/token-savings.ts",
     "zg": "node packages/cli/src/main.ts",
     "mcp": "node packages/mcp/src/main.ts",
     "ui": "node packages/control-center/src/main.ts",

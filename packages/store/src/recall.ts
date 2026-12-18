@@ -212,6 +212,8 @@ export interface RecallTrace {
   embed_ms: number;
   /** "unavailable" when the query could not be embedded and recall ran lexically only. */
   semantic: "ok" | "unavailable";
+  /** LFC-5: Tier 0/1 notes added by the rule rail (absent when none). */
+  rule_rail?: number;
 }
 
 export interface QualifyingQuestion {
@@ -300,6 +302,61 @@ export interface RecallParams {
   interactive?: boolean;
   /** When true on a non-interactive recall, detect hub ambiguity without pausing. */
   checkAmbiguity?: boolean;
+  /**
+   * LFC-5 Tier 1 rule rail: up to this many extra depth-0 notes drawn only
+   * from the tenant's own Tier 0/1 notes that match the query (lexical hit or
+   * similarity >= RECALL_MIN_SIMILARITY) and the walk did not reach. 0/unset
+   * = off. The API turns it on for fidelity "index" (ADR-0006 LFC-5 decision 2).
+   */
+  ruleRail?: number;
+}
+
+export const RULE_RAIL_MAX = 3;
+
+interface RailRow {
+  id: string;
+  sim: number | null;
+  lex: number | null;
+}
+
+/**
+ * Tier 0/1 notes of the caller's tenant (never constitution notes) that match
+ * the query, best first by RRF over their own semantic and lexical ranks.
+ * Uses the partial index from migration 0032, so it reads only rule notes.
+ */
+export async function ruleRailSearch(
+  db: Db,
+  vector: readonly number[] | null,
+  query: string,
+  exclude: readonly string[],
+  limit: number,
+): Promise<RailRow[]> {
+  const n = Math.min(RULE_RAIL_MAX, Math.max(0, Math.trunc(limit)));
+  if (n === 0) return [];
+  const { rows } = await db.query<RailRow>(
+    `WITH q AS (SELECT zg_recall_tsquery($2::text) AS tsq),
+     rules AS (
+       SELECT a.id,
+              CASE WHEN $1::text IS NULL OR a.embedding IS NULL THEN NULL
+                   ELSE 1 - (a.embedding <=> ($1::text)::vector) END AS sim,
+              CASE WHEN q.tsq IS NOT NULL AND a.search_tsv @@ q.tsq
+                   THEN ts_rank_cd(a.search_tsv, q.tsq) END AS lex
+       FROM atomic_notes a, q
+       WHERE a.tenant_id = zg_current_tenant() AND a.status = 'active' AND a.effective_tier <= 1
+         AND NOT (a.id = ANY ($3::uuid[]))),
+     ranked AS (
+       SELECT id, sim, lex,
+              CASE WHEN sim IS NOT NULL THEN row_number() OVER (ORDER BY sim DESC NULLS LAST, id) END AS sr,
+              CASE WHEN lex IS NOT NULL THEN row_number() OVER (ORDER BY lex DESC NULLS LAST, id) END AS lr
+       FROM rules
+       WHERE lex IS NOT NULL OR sim >= $4)
+     SELECT id, sim::float8 AS sim, lex::float8 AS lex
+     FROM ranked
+     ORDER BY coalesce(1.0 / ($5 + sr), 0) + coalesce(1.0 / ($5 + lr), 0) DESC, id
+     LIMIT $6`,
+    [vector ? toVectorLiteral(vector) : null, query, exclude, RECALL_MIN_SIMILARITY, RRF_K, n],
+  );
+  return rows;
 }
 
 interface OutgoingBranchRow {
@@ -421,6 +478,46 @@ async function createRouteSession(
   };
 }
 
+/**
+ * Slots rule-rail notes right after the anchors (depth 0, weight just under
+ * the weakest anchor), so the index packs them before any walked note and a
+ * tight token budget cannot squeeze them out first.
+ */
+function withRuleRail(
+  notes: RecallNote[],
+  rail: readonly RailRow[],
+  rows: readonly NoteRow[],
+): RecallNote[] {
+  if (rail.length === 0) return notes;
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const anchorsEnd = notes.findIndex((n) => n.depth !== 0);
+  const cut = anchorsEnd === -1 ? notes.length : anchorsEnd;
+  const floor = notes.slice(0, cut).reduce((m, n) => Math.min(m, n.weight), 1);
+  const extra: RecallNote[] = [];
+  rail.forEach((r, i) => {
+    const n = byId.get(r.id);
+    if (!n) return;
+    extra.push({
+      id: n.id,
+      content: n.content,
+      summary: n.summary,
+      ring: n.ring,
+      tier: n.effective_tier as CriticalityTier,
+      depth: 0,
+      weight: Math.max(0, floor * 0.99 - i * 1e-4),
+      relation_type: null,
+      edge_id: null,
+      parent_id: null,
+      system: false,
+      external_ref_id: n.external_ref_id,
+      source_uri: n.source_uri,
+      lfc: projectedMeta(n.lfc),
+      rule_rail: true,
+    });
+  });
+  return [...notes.slice(0, cut), ...extra, ...notes.slice(cut)];
+}
+
 function hydrateNotes(
   walked: readonly TraversalRow[],
   rows: readonly NoteRow[],
@@ -507,7 +604,11 @@ export async function recall(
       anchors.map((a) => a.id),
       { maxHops: params.maxHops, maxForks: params.maxForks },
     );
-    const ids = walked.map((w) => w.note_id);
+    const walkedIds = walked.map((w) => w.note_id);
+    const rail = params.ruleRail
+      ? await ruleRailSearch(db, vector, params.query, walkedIds, params.ruleRail)
+      : [];
+    const ids = [...walkedIds, ...rail.map((r) => r.id)];
     const { rows } = await db.query<NoteRow>(
       `SELECT ${NOTE_COLUMNS}
          FROM atomic_notes WHERE id = ANY($1::uuid[])`,
@@ -519,14 +620,15 @@ export async function recall(
     const execMs = performance.now() - t1;
     const anchorScore = new Map(anchors.map((a) => [a.id, a.rrf_score]));
     const top = anchors[0]?.rrf_score || 1;
-    const notes = hydrateNotes(walked, rows, anchorScore, top);
+    const notes = withRuleRail(hydrateNotes(walked, rows, anchorScore, top), rail, rows);
     return {
       anchors,
       rules,
       notes,
       trace: {
         anchors_identified: anchors.length,
-        traversed_nodes: notes.length - anchors.length,
+        traversed_nodes: notes.length - anchors.length - rail.length,
+        ...(rail.length > 0 ? { rule_rail: rail.length } : {}),
         execution_ms: Math.round(execMs * 10) / 10,
         embed_ms: Math.round(embedMs * 10) / 10,
         semantic: vector ? "ok" : "unavailable",

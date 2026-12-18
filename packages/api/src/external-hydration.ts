@@ -32,6 +32,7 @@ import {
   type FederationRefusal,
   type FederationTarget,
   loadGateRules,
+  recordContextEfficiency,
   recordExternalHydrationAudit,
   resolveFederationTargets,
   resolveTenantSecret,
@@ -411,7 +412,7 @@ export async function runExternalHydrate(
     }
   }
 
-  return {
+  const response: ExternalHydrateResponse = {
     nodes: ids.map((id) => nodes.get(id) ?? refusedNode(id, "missing")),
     upstream_calls: toCall.length,
     omitted_note_ids: packed.omitted_note_ids,
@@ -429,4 +430,19 @@ export async function runExternalHydrate(
       ...(auditFailed ? { audit: "failed" as const } : {}),
     },
   };
+  // LFC-5 telemetry: token counts only, best effort (read-only returned above).
+  if (toCall.length > 0) {
+    try {
+      await recordContextEfficiency(deps.tx, txCtx, {
+        kind: "hydrate_external",
+        delivered_tokens: response.estimated_tokens,
+        full_tokens: response.estimated_tokens,
+        notes: response.nodes.filter((n) => n.status === "ok").length,
+        upstream_calls: toCall.length,
+      });
+    } catch (err) {
+      log.error({ err }, "context efficiency telemetry failed");
+    }
+  }
+  return response;
 }

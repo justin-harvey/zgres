@@ -10,7 +10,7 @@ import {
 } from "@zgres/api";
 import { SmeApiClient, SmeApiError, startControlCenterServer } from "@zgres/control-center";
 import { parseAllowedEscalationHosts, StubChat, StubEmbedder } from "@zgres/llm";
-import { resolveTenantSecret, savepointTx } from "@zgres/store";
+import { resolveTenantSecret, savepointTx, type TxRunner } from "@zgres/store";
 import { inTx, skip } from "./helpers.ts";
 
 const JWT_SECRET = "cc2-integration-test-jwt-secret-0123456789";
@@ -53,7 +53,16 @@ test(
         jwtSecret: JWT_SECRET,
         audience: "authenticated",
       });
-      const tx = savepointTx(s.client, { role: "zg_api" });
+      // One pg client serves the API and the background shadow job: queue the
+      // transactions so their savepoints never interleave (LFC-5 telemetry
+      // adds a write after `complete` while the shadow job may still run).
+      const raw = savepointTx(s.client, { role: "zg_api" });
+      let queue: Promise<unknown> = Promise.resolve();
+      const tx: TxRunner = (ctx, fn) => {
+        const run = queue.then(() => raw(ctx, fn));
+        queue = run.catch(() => undefined);
+        return run;
+      };
       const api = buildServer(
         {
           tx,
