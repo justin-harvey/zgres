@@ -52,6 +52,9 @@ const state = {
   teacher: null,
   escalation: null,
   shadowReport: null,
+  projections: [],
+  projectionHeld: [],
+  projectionsAvailable: true,
 };
 
 // ---------------------------------------------------------------------------
@@ -1185,6 +1188,9 @@ async function showReview(target = $("esc-table"), status = $("esc-status").valu
       if (!isReadOnly()) {
         await loadReviewProposals($("prop-status")?.value || "pending");
         await loadConflicts();
+        await loadProjections();
+      } else {
+        renderProjections();
       }
     }
     if (item) highlightEscalation(target, item);
@@ -1193,7 +1199,7 @@ async function showReview(target = $("esc-table"), status = $("esc-status").valu
   }
 }
 
-const REVIEW_TABS = ["escalations", "proposals", "conflicts"];
+const REVIEW_TABS = ["escalations", "proposals", "conflicts", "projections"];
 
 function setReviewTab(tab) {
   if (!REVIEW_TABS.includes(tab)) tab = "escalations";
@@ -1524,6 +1530,257 @@ async function resolveConflictCard(card, action) {
     if (r) await loadConflicts();
   } catch (err) {
     toast(err.message, "err");
+  }
+}
+
+/* ---- External context-graph projections & federation (LFC-3 / LFC-4) ---- */
+
+async function loadProjections() {
+  const el = $("proj-list");
+  if (!el) return;
+  if (isReadOnly()) {
+    state.projections = [];
+    state.projectionHeld = [];
+    state.projectionsAvailable = false;
+    renderProjections();
+    return;
+  }
+  try {
+    const data = await api("GET", "/api/v1/projections");
+    state.projections = Array.isArray(data?.sources) ? data.sources : [];
+    state.projectionsAvailable = true;
+  } catch {
+    // Older servers (before migration 0030) have no projections route.
+    state.projections = [];
+    state.projectionsAvailable = false;
+  }
+
+  try {
+    const audit = await api("GET", "/v1/governance/audit?status=open&limit=50");
+    const rows = Array.isArray(audit?.pending_escalations) ? audit.pending_escalations : [];
+    state.projectionHeld = rows.filter((r) => r.action === "lfc:projection_sync");
+  } catch {
+    state.projectionHeld = [];
+  }
+
+  const heldFromAudit = state.projectionHeld.reduce((sum, row) => {
+    const st = row.new_state && typeof row.new_state === "object" ? row.new_state : null;
+    return sum + (Number(st?.held) || 0);
+  }, 0);
+  const heldFromSources = state.projections.reduce(
+    (sum, s) => sum + (Number(s.last_result?.held) || 0),
+    0,
+  );
+  const badgeCount = heldFromAudit || heldFromSources;
+  const badge = $("tab-proj-count");
+  if (badge) {
+    badge.textContent = String(badgeCount);
+    badge.classList.toggle("hidden", badgeCount === 0);
+  }
+  renderProjections();
+}
+
+function renderProjectionHeld() {
+  const box = $("proj-held-box");
+  if (!box) return;
+  const rows = state.projectionHeld || [];
+  if (!rows.length) {
+    box.classList.add("hidden");
+    box.innerHTML = "";
+    return;
+  }
+  box.classList.remove("hidden");
+  box.innerHTML = `<div class="proj-held-list">
+    <h3>Held projection cards needing review (${rows.length})</h3>
+    <p class="muted small">These cards are locked or human-verified, so upstream syncs held them instead of overwriting. Review each note and resolve the audit entry in <a href="#audit">Audit history</a>.</p>
+    ${rows
+      .map((row) => {
+        const st = row.new_state && typeof row.new_state === "object" ? row.new_state : {};
+        const label =
+          st.system && st.graph_id ? `${st.system} / ${st.graph_id}` : row.target_id || "source";
+        const changes = Array.isArray(st.changes)
+          ? st.changes.filter((c) => c && c.action === "held")
+          : [];
+        const items = changes.length
+          ? `<ul class="small" style="margin:6px 0 0;padding-left:18px">${changes
+              .map(
+                (c) =>
+                  `<li><code>${esc(c.node_id || "")}</code>${c.note_id ? ` ${citeBtn(c.note_id, "view note")}` : ""}</li>`,
+              )
+              .join("")}</ul>`
+          : "";
+        return `<div style="margin-top:8px">
+          <div><strong>${esc(label)}</strong> <span class="pill warn">${Number(st.held) || changes.length || 1} held</span> <span class="muted small" title="${esc(fmtDate(row.created_at))}">${esc(ago(row.created_at))}</span></div>
+          ${row.reason ? `<div class="muted small">${esc(row.reason)}</div>` : ""}
+          ${items}
+        </div>`;
+      })
+      .join("")}
+  </div>`;
+}
+
+function renderProjections() {
+  renderProjectionHeld();
+  const el = $("proj-list");
+  if (!el) return;
+  if (isReadOnly()) {
+    el.innerHTML =
+      '<p class="muted">External graph projections and federation settings are not enabled on the read-only demo.</p>';
+    return;
+  }
+  if (!state.projectionsAvailable) {
+    el.innerHTML =
+      '<p class="muted">This server does not expose <code>/api/v1/projections</code> (requires migration 0030+).</p>';
+    return;
+  }
+  const list = state.projections || [];
+  if (!list.length) {
+    el.innerHTML =
+      '<p class="muted">No projected context-graph sources yet. Expand "Project a graph export (JSON)" above to sync a <code>zgres.process_graph.v1</code> export.</p>';
+    return;
+  }
+  el.innerHTML = list
+    .map((s) => {
+      const statusCls = s.last_status === "ok" ? "ok" : s.last_status === "error" ? "bad" : "";
+      const fedOn = Boolean(s.federation_enabled);
+      const fedPill = fedOn
+        ? '<span class="pill ok">Federation on</span>'
+        : '<span class="pill">Pointer only</span>';
+      const lr = s.last_result && typeof s.last_result === "object" ? s.last_result : null;
+      const heldCount = Number(lr?.held) || 0;
+      const countsHtml = lr
+        ? `<div class="proj-counts">
+            <span>Cards: <strong>${Number(lr.cards ?? s.node_count) || 0}</strong></span>
+            <span>+${Number(lr.inserted) || 0} inserted</span>
+            <span>~${Number(lr.updated) || 0} updated</span>
+            <span>=${Number(lr.unchanged) || 0} unchanged</span>
+            <span>-${Number(lr.retired) || 0} retired</span>
+            ${heldCount > 0 ? `<span class="pill warn">${heldCount} held</span>` : "<span>0 held</span>"}
+            <span>Edges: <strong>${Number(lr.active_edges) || 0}</strong> (+${Number(lr.edges_added) || 0} / -${Number(lr.edges_removed) || 0})</span>
+          </div>`
+        : `<div class="proj-counts muted"><span>${Number(s.node_count) || 0} cards</span></div>`;
+      const errHtml = s.last_error
+        ? `<p class="small" style="color:var(--bad);margin:4px 0">Last error: ${esc(s.last_error)}</p>`
+        : "";
+      const fetchHtml = s.fetch_url
+        ? `<div class="muted small">Scheduled fetch: <code>${esc(s.fetch_url)}</code> (every ${Number(s.sync_interval_min) || 60} min)</div>`
+        : "";
+      const fedUrl = s.federation_url || "";
+      const fedTool = s.federation_tool || "get_node";
+      const fedSecret = s.federation_secret_name || "";
+      const fedTimeout = Number(s.federation_timeout_ms) || 10000;
+      const fedConsent = Boolean(s.federation_egress_consent);
+      return `<article class="proj-card" data-proj-id="${esc(s.id)}">
+        <div class="proj-head">
+          <strong>${esc(s.system)} / ${esc(s.graph_id)}</strong>
+          ${s.title ? `<span class="muted">${esc(s.title)}</span>` : ""}
+          <span class="pill ${statusCls}">${esc(s.last_status)}</span>
+          ${fedPill}
+          <span class="muted small" title="${esc(fmtDate(s.last_synced_at))}">Synced ${esc(ago(s.last_synced_at))}</span>
+        </div>
+        ${countsHtml}
+        ${errHtml}
+        ${fetchHtml}
+        <details class="proj-fed">
+          <summary class="small">Federation settings (LFC-4 governed MCP proxy)</summary>
+          <form class="proj-fed-form form-grid" data-proj-id="${esc(s.id)}" style="margin-top:8px">
+            <label class="full">Upstream MCP URL (https, or http for localhost)
+              <input name="url" type="url" maxlength="2048" value="${esc(fedUrl)}" placeholder="https://upstream.example/mcp"${ro()} />
+            </label>
+            <label>Tool name
+              <input name="tool" type="text" maxlength="64" pattern="[A-Za-z0-9_.-]{1,64}" value="${esc(fedTool)}"${ro()} />
+            </label>
+            <label>Bearer secret name (optional, from Settings &amp; keys)
+              <input name="secret_name" type="text" maxlength="128" value="${esc(fedSecret)}" placeholder="e.g. upstream_mcp_token"${ro()} />
+            </label>
+            <label>Timeout (ms, 500–60000)
+              <input name="timeout_ms" type="number" min="500" max="60000" value="${fedTimeout}"${ro()} />
+            </label>
+            <label class="inline" style="align-self:end">
+              <input name="enabled" type="checkbox"${fedOn ? " checked" : ""}${ro()} /> Enable federation proxy
+            </label>
+            <label class="full inline">
+              <input name="external_egress_consent" type="checkbox"${fedConsent ? " checked" : ""}${ro()} />
+              I consent to sending targeted node IDs to this hosted upstream endpoint (ADR-0006 D4; required for non-local URLs)
+            </label>
+            <div class="full toolbar">
+              <button class="btn pri sm" type="submit"${ro()}>Save federation settings</button>
+              <span class="proj-fed-msg small"></span>
+            </div>
+          </form>
+        </details>
+      </article>`;
+    })
+    .join("");
+}
+
+async function submitProjectionSync(ev) {
+  ev.preventDefault();
+  if (!writable()) return;
+  const out = $("proj-sync-out");
+  const raw = ($("proj-sync-json")?.value || "").trim();
+  if (!raw) {
+    toast("Paste or upload a process graph JSON export first", "err");
+    return;
+  }
+  let graph;
+  try {
+    graph = JSON.parse(raw);
+  } catch (err) {
+    if (out) out.textContent = `Invalid JSON: ${err.message}`;
+    toast("Invalid JSON in graph export", "err");
+    return;
+  }
+  const body = {
+    graph,
+    force: Boolean($("proj-sync-force")?.checked),
+  };
+  const fetchUrl = ($("proj-sync-url")?.value || "").trim();
+  if (fetchUrl) body.fetch_url = fetchUrl;
+  const intervalRaw = ($("proj-sync-interval")?.value || "").trim();
+  if (intervalRaw) body.sync_interval_min = Number(intervalRaw);
+
+  if (out) out.textContent = "Projecting…";
+  try {
+    const res = await api("POST", "/api/v1/projections/sync", body);
+    const summary = res.skipped
+      ? `Unchanged (${res.cards} cards; whole-graph hash matched)`
+      : `Projected ${res.system}/${res.graph_id}: ${res.cards} cards (+${res.inserted} ~${res.updated} -${res.retired}, ${res.held} held), ${res.active_edges} edges`;
+    if (out) out.textContent = summary;
+    toast(summary, res.held > 0 ? "warn" : "ok");
+    state.graph = null;
+    await loadProjections();
+  } catch (err) {
+    if (out) out.textContent = err.message;
+    toast(`Projection failed: ${err.message}`, "err");
+  }
+}
+
+async function saveProjectionFederation(form) {
+  if (!writable()) return;
+  const id = form.dataset.projId;
+  const msg = form.querySelector(".proj-fed-msg");
+  const urlVal = form.elements.url.value.trim();
+  const toolVal = form.elements.tool.value.trim();
+  const secretVal = form.elements.secret_name.value.trim();
+  const timeoutVal = Number(form.elements.timeout_ms.value);
+  const body = {
+    url: urlVal || null,
+    tool: toolVal || "get_node",
+    secret_name: secretVal || null,
+    timeout_ms: Number.isFinite(timeoutVal) ? timeoutVal : 10000,
+    enabled: Boolean(form.elements.enabled.checked),
+    external_egress_consent: Boolean(form.elements.external_egress_consent.checked),
+  };
+  if (msg) msg.textContent = "Saving…";
+  try {
+    await api("PUT", `/api/v1/projections/${encodeURIComponent(id)}/federation`, body);
+    if (msg) msg.textContent = "Saved.";
+    toast("Federation settings saved", "ok");
+    await loadProjections();
+  } catch (err) {
+    if (msg) msg.textContent = err.message;
+    toast(`Federation update failed: ${err.message}`, "err");
   }
 }
 
@@ -3292,7 +3549,12 @@ document.addEventListener("click", async (ev) => {
       loadReviewProposals($("prop-status")?.value || "pending");
     }
     if (rtab.dataset.reviewTab === "conflicts" && !isReadOnly()) loadConflicts();
+    if (rtab.dataset.reviewTab === "projections") {
+      if (isReadOnly()) renderProjections();
+      else loadProjections();
+    }
   }
+  if (ev.target.id === "proj-refresh") loadProjections();
   const gotoStep = ev.target.closest?.("[data-goto-step]");
   if (gotoStep) {
     state.wizStep = Number(gotoStep.dataset.gotoStep) || 4;
@@ -4165,6 +4427,24 @@ $("int-reply-form")?.addEventListener("submit", async (ev) => {
   if (!text) return;
   const ok = await replyInterview(text, Boolean($("int-use-claude")?.checked));
   if (ok && box) box.value = "";
+});
+
+$("proj-sync-form")?.addEventListener("submit", submitProjectionSync);
+$("proj-sync-file")?.addEventListener("change", async (ev) => {
+  const file = ev.target.files?.[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    if ($("proj-sync-json")) $("proj-sync-json").value = text;
+  } catch (err) {
+    toast(`Could not read file: ${err.message}`, "err");
+  }
+});
+$("proj-list")?.addEventListener("submit", (ev) => {
+  const form = ev.target.closest?.(".proj-fed-form");
+  if (!form) return;
+  ev.preventDefault();
+  saveProjectionFederation(form);
 });
 
 captureSupabaseHashToken();

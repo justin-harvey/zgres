@@ -1062,3 +1062,97 @@ export interface DisconnectPlatformResponse {
   notes_kept_locked: number;
   revocation: { revoked: boolean; detail: string };
 }
+
+// 11. LFC-3/LFC-4 External Context-Graph Projections & Federation (ADR-0006 D3, D4)
+export interface ProjectionLastResult {
+  cards?: number;
+  inserted?: number;
+  updated?: number;
+  unchanged?: number;
+  restored?: number;
+  retired?: number;
+  held?: number;
+  edges_added?: number;
+  edges_removed?: number;
+  active_edges?: number;
+}
+
+export interface ExternalGraphSourceRecord {
+  id: string;
+  system: string;
+  graph_id: string;
+  title: string | null;
+  fetch_url: string | null;
+  enabled: boolean;
+  sync_interval_min: number;
+  node_count: number;
+  last_synced_at: string | null;
+  last_status: "never" | "ok" | "error";
+  last_error: string | null;
+  last_result: ProjectionLastResult | null;
+  created_by: string;
+  created_at: string;
+  federation_url?: string | null;
+  federation_tool?: string;
+  federation_secret_name?: string | null;
+  federation_timeout_ms?: number;
+  federation_enabled?: boolean;
+  federation_egress_consent?: boolean;
+}
+
+export interface ProjectionCardChange {
+  node_id: string;
+  external_ref_id: string;
+  action: "inserted" | "updated" | "unchanged" | "restored" | "retired" | "held";
+  note_id: string | null;
+  prior_note_id?: string;
+  reason?: string;
+}
+
+export interface ProjectionSyncRequest {
+  graph: unknown;
+  fetch_url?: string | null;
+  sync_interval_min?: number;
+  force?: boolean;
+}
+
+export interface ProjectionSyncResponse {
+  source_id: string;
+  system: string;
+  graph_id: string;
+  graph_hash: string;
+  skipped: boolean;
+  cards: number;
+  inserted: number;
+  updated: number;
+  unchanged: number;
+  restored: number;
+  retired: number;
+  held: number;
+  edges_added: number;
+  edges_removed: number;
+  active_edges: number;
+  estimated_card_tokens: number;
+  changes: ProjectionCardChange[];
+  audit_id: string | null;
+}
+
+export interface FederationConfigInput {
+  url?: string | null;
+  tool?: string;
+  secret_name?: string | null;
+  timeout_ms?: number;
+  enabled?: boolean;
+  external_egress_consent?: boolean;
+}
+
+export interface FederationConfigRecord {
+  federation_url: string | null;
+  federation_tool: string;
+  federation_secret_name: string | null;
+  federation_timeout_ms: number;
+  federation_enabled: boolean;
+  federation_egress_consent: boolean;
+  federation_consent_recorded_by: string | null;
+  federation_consent_recorded_at: string | null;
+}

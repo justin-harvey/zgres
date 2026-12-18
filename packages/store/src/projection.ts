@@ -646,9 +646,11 @@ export interface ExternalGraphSource {
   last_result: Record<string, unknown> | null;
   created_by: string;
   created_at: string;
-  /** LFC-4 federation config (migration 0031); null on databases before it. */
+  /** LFC-4 federation config (migration 0031); null/undefined on databases before it. */
   federation_url?: string | null;
   federation_tool?: string;
+  federation_secret_name?: string | null;
+  federation_timeout_ms?: number;
   federation_enabled?: boolean;
   federation_egress_consent?: boolean;
 }
@@ -657,7 +659,8 @@ export async function listExternalGraphSources(db: Db): Promise<ExternalGraphSou
   const { rows } = await db.query<ExternalGraphSource>(
     `SELECT id, system, graph_id, title, fetch_url, enabled, sync_interval_min, node_count,
             last_synced_at, last_status, last_error, last_result, created_by, created_at,
-            federation_url, federation_tool, federation_enabled, federation_egress_consent
+            federation_url, federation_tool, federation_secret_name, federation_timeout_ms,
+            federation_enabled, federation_egress_consent
        FROM external_graph_sources
       WHERE tenant_id = zg_current_tenant()
       ORDER BY system, graph_id`,
