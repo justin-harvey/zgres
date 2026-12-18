@@ -1806,7 +1806,10 @@ async function showMetrics() {
       <h2>By channel</h2>
       <table class="t cards" id="kpi-platform"></table>
       <h2>By day <span class="muted small">(UTC)</span></h2>
-      <table class="t cards" id="kpi-daily"></table>`;
+      <table class="t cards" id="kpi-daily"></table>
+      <h2>Context efficiency</h2>
+      <div id="kpi-context"><p class="muted">Loading…</p></div>`;
+    void showContextEfficiency($("kpi-context"));
     const row = (first, r) =>
       `<tr><td>${first}</td><td class="num">${esc(r.total_queries)}</td><td class="num">${esc(r.automated_resolutions)}</td><td class="num">${esc(r.escalations)}</td><td class="num">${esc(pct(r.deflection_rate))}</td><td class="bar-cell">${bar(r.deflection_rate)}</td></tr>`;
     const head = (first) => [
@@ -1837,6 +1840,32 @@ async function showMetrics() {
   } catch (err) {
     toast(`Answer rate: ${err.message}`, "err");
   }
+}
+
+// LFC-5 follow-up (e): token telemetry tile (GET /v1/metrics/context-efficiency).
+async function showContextEfficiency(el) {
+  if (!el) return;
+  const days = Math.min(90, Math.max(1, Number.parseInt(state.timeframe, 10) || 7));
+  let c;
+  try {
+    c = await api("GET", `/v1/metrics/context-efficiency?days=${days}`);
+  } catch {
+    // Older servers (before LFC-5) or the read-only demo do not serve this route.
+    el.innerHTML = `<p class="muted">This server does not report context efficiency yet.</p>`;
+    return;
+  }
+  const num = (x) => (x === null || x === undefined ? "—" : esc(x));
+  const rate = (x) => (x === null || x === undefined ? "—" : esc(pct(x)));
+  const ratio = c.rings?.core_compression_ratio;
+  el.innerHTML = `<dl class="stats">
+      <div><dt>Token reduction vs full</dt><dd>${rate(c.token_reduction_vs_full)}</dd></div>
+      <div><dt>Tokens saved</dt><dd>${num(c.tokens_saved_vs_full)}</dd></div>
+      <div><dt>Sufficient at index</dt><dd>${num(c.hydration?.sufficient_at_index)} / ${num(c.hydration?.index_recalls)}</dd></div>
+      <div><dt>Hydrate hint rate</dt><dd>${rate(c.hydration?.hint_rate)}</dd></div>
+      <div><dt>Core compression</dt><dd>${ratio === null || ratio === undefined ? "—" : `${esc(Math.round(ratio * 10) / 10)}×`}</dd></div>
+      <div><dt>Upstream calls</dt><dd>${num(c.hydrate_external?.upstream_calls)}</dd></div>
+    </dl>
+    <p class="muted small">Last ${esc(days)} days. Against the local full context only.</p>`;
 }
 
 // ---------------------------------------------------------------------------
