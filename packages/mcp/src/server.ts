@@ -7,7 +7,8 @@
  * Two profiles:
  *   memory       a caller identified by an API key (tenant + actor [+ admin]).
  *                Ingest, recall, graph, sleep trigger/status, audit list, and
- *                audit resolve (registered for admin keys only).
+ *                context-efficiency metrics, and audit resolve (registered
+ *                for admin keys only).
  *   sleep-agent  the ADR-0002 agent rung: the database login is a
  *                zg_agent_* role whose tenant and model are pinned in SQL
  *                (zg_agent_context). Candidates, verdicts and the contract only.
@@ -18,6 +19,7 @@ import {
   AuditListQuery,
   AuditResolveRequest,
   type Caller,
+  ContextEfficiencyQuery,
   HydrateExternalRequest,
   HydrateRequest,
   IngestRequest,
@@ -33,6 +35,7 @@ import {
 import { guardrailCode } from "@zgres/core";
 import {
   AuditResolveError,
+  contextEfficiencySummary,
   getSleepRun,
   ingestNote,
   listAudit,
@@ -318,6 +321,26 @@ export function createMemoryServer(
         return ok({ job_id: id, ...rest });
       } catch (err) {
         return failFrom(err, "sleep_unavailable", log, "mcp sleep status failed");
+      }
+    },
+  );
+
+  // LFC-5 follow-up (e): the same tenant summary as GET /v1/metrics/context-efficiency.
+  server.registerTool(
+    "tool_metrics_context_efficiency",
+    {
+      title: "Context efficiency metrics",
+      description:
+        "Token telemetry for this tenant over the last `days` (default 7): context tokens served at each \
+recall fidelity versus raw graph prompting, plus external hydrates. Read-only.",
+      inputSchema: ContextEfficiencyQuery,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ days }) => {
+      try {
+        return ok(await deps.tx(ctx(), (db) => contextEfficiencySummary(db, { days })));
+      } catch (err) {
+        return failFrom(err, "metrics_unavailable", log, "mcp context efficiency failed");
       }
     },
   );

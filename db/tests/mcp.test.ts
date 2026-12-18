@@ -82,6 +82,7 @@ test("MCP memory profile: tool list, ingest, recall, graph, sleep and audit", { 
       "tool_memory_hydrate_external",
       "tool_memory_ingest",
       "tool_memory_recall",
+      "tool_metrics_context_efficiency",
       "tool_sleep_cycle_status",
       "tool_sleep_cycle_trigger",
     ]);
@@ -125,6 +126,13 @@ test("MCP memory profile: tool list, ingest, recall, graph, sleep and audit", { 
     const audit = await mcp.call("tool_governance_list_audit", { status: "all", limit: 5 });
     assert.equal(audit.isError, false, audit.text);
     assert.ok(Array.isArray(audit.data.pending_escalations));
+
+    const eff = await mcp.call("tool_metrics_context_efficiency", { days: 3 });
+    assert.equal(eff.isError, false, eff.text);
+    assert.equal(eff.data.days, 3);
+    assert.equal(typeof (eff.data.recalls as { total: number }).total, "number");
+    const bad = await mcp.call("tool_metrics_context_efficiency", { days: 0 });
+    assert.equal(bad.isError, true);
   }),
 );
 
