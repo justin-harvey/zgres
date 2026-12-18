@@ -87,6 +87,17 @@ export interface RecallNote {
   external_ref_id?: string | null;
   /** Source URI recorded on the note. */
   source_uri?: string | null;
+  /** LFC-3 projection metadata (`metadata.lfc`) when the note is a projected process card. */
+  lfc?: ProjectedCardMeta | null;
+}
+
+/** The subset of `atomic_notes.metadata.lfc` recall needs (ADR-0006 LFC-3 decision 3/4). */
+export interface ProjectedCardMeta {
+  source_id: string | null;
+  kind: string | null;
+  node_id: string | null;
+  procedural: boolean;
+  lossy: boolean;
 }
 
 export interface ContextRef {
@@ -421,58 +432,228 @@ export function hasExternalPointer(
   return false;
 }
 
+/** Why a hint was chosen (ADR-0006 LFC-4). Deterministic, ordered as listed here. */
+export const HYDRATION_REASONS = [
+  "procedural_detail_required",
+  "contradictions",
+  "max_hops",
+  "external_pointer",
+  "ambiguity",
+  "non_core",
+  "long_note",
+] as const;
+export type HydrationReason = (typeof HYDRATION_REASONS)[number];
+
+type HintNote = Pick<
+  RecallNote,
+  | "id"
+  | "content"
+  | "summary"
+  | "ring"
+  | "tier"
+  | "depth"
+  | "weight"
+  | "relation_type"
+  | "external_ref_id"
+  | "source_uri"
+  | "system"
+  | "lfc"
+>;
+
 export interface HydrationHintInput {
-  notes: readonly Pick<
-    RecallNote,
-    | "content"
-    | "summary"
-    | "ring"
-    | "tier"
-    | "depth"
-    | "weight"
-    | "external_ref_id"
-    | "source_uri"
-    | "system"
-  >[];
+  notes: readonly Omit<HintNote, "id" | "relation_type">[];
   contradictions: number;
   maxDepth: number;
   ambiguous: boolean;
+  /** Caller asked for, or the query implies, executing a procedure (LFC-4). */
   proceduralDetailRequired?: boolean;
 }
 
 const SUFFICIENT_CONCISE_CONTENT_CHARS = 160;
 
 /**
- * Deterministic progressive-hydration routing hint (ADR-0006 D2):
- * - `hydrate_external_source`: procedural detail required, contradictions in
- *   the subgraph, deep traversal (`maxDepth >= 3`), or any matched tenant note
- *   carries an upstream `external_ref_id` / external `source_uri`.
- * - `sufficient_at_index`: empty result (nothing to hydrate), or a clear
- *   non-ambiguous `core` hit (with an explicit summary, Tier 0/1 rule, or
- *   concise body).
- * - `hydrate_local_notes`: ambiguity, `connective`/`exterior` hit, or long
- *   unsummarized Tier 2 note whose full local content is needed.
+ * Words that mean "tell me how to do it", not "tell me about it" (LFC-4).
+ * Deterministic and English-only; a caller that knows better passes
+ * `procedural_detail_required` explicitly.
  */
-export function evaluateHydrationHint(input: HydrationHintInput): HydrationHint {
-  if (
-    input.proceduralDetailRequired ||
-    input.contradictions > 0 ||
-    input.maxDepth >= 3 ||
-    input.notes.some((n) => hasExternalPointer(n))
-  ) {
-    return "hydrate_external_source";
+const PROCEDURAL_INTENT_RE =
+  /\b(?:how\s+(?:do|does|can|should|would)\s+(?:i|we|you|one|they)|how\s+to|steps\b|next\s+step|step[-\s]by[-\s]step|procedure|walk\s+(?:me|us)\s+through|what\s+do\s+(?:i|we)\s+do|in\s+what\s+order|checklist|runbook|playbook|instructions?|execute|carry\s+out|go\s+about)\b/i;
+
+/** True when the query asks how to carry something out (LFC-4). */
+export function detectProceduralIntent(query: string): boolean {
+  return PROCEDURAL_INTENT_RE.test(query);
+}
+
+/**
+ * True when a projected card cannot stand in for its upstream node: a
+ * process/step/exception card under a procedural query, or a non-procedural
+ * card whose upstream detail the card left out (ADR-0006 D5, LFC-4).
+ */
+function projectedNeedsSource(meta: ProjectedCardMeta, proceduralDetailRequired: boolean): boolean {
+  if (meta.procedural) return proceduralDetailRequired;
+  return meta.lossy;
+}
+
+/**
+ * `procedural_detail_required` (LFC-4): the caller says so, or the query reads
+ * as a request to carry out a procedure AND the context holds at least one
+ * procedural projected card. A procedural query over plain local notes stays
+ * local: there is nothing upstream to fetch.
+ */
+export function evaluateProceduralDetailRequired(
+  query: string,
+  notes: readonly Pick<RecallNote, "lfc" | "system">[],
+  explicit?: boolean,
+): boolean {
+  if (explicit !== undefined) return explicit;
+  if (!notes.some((n) => !n.system && n.lfc?.procedural)) return false;
+  return detectProceduralIntent(query);
+}
+
+/**
+ * Deterministic progressive-hydration routing (ADR-0006 D2, refined in LFC-4):
+ * - `hydrate_external_source` when procedural detail is required over a
+ *   procedural projected card, the subgraph has contradictions, traversal went
+ *   3 hops deep, or a matched note points upstream and cannot stand in for it
+ *   (any non-projected external pointer; a lossy non-procedural projected card).
+ * - `sufficient_at_index` for an empty result or a clear non-ambiguous `core`
+ *   hit (explicit summary, Tier 0/1 rule, or concise body).
+ * - `hydrate_local_notes` otherwise (ambiguity, non-core hit, long note). A
+ *   complete policy/decision card, or a step card asked about rather than
+ *   executed, is answered from its local card (LFC-3 follow-up a).
+ */
+export function explainHydration(input: HydrationHintInput): {
+  hint: HydrationHint;
+  reasons: HydrationReason[];
+} {
+  const procedural = Boolean(input.proceduralDetailRequired);
+  const external: HydrationReason[] = [];
+  if (procedural && input.notes.some((n) => !n.system && n.lfc?.procedural)) {
+    external.push("procedural_detail_required");
   }
-  if (input.notes.length === 0) return "sufficient_at_index";
-  if (input.ambiguous) return "hydrate_local_notes";
+  if (input.contradictions > 0) external.push("contradictions");
+  if (input.maxDepth >= 3) external.push("max_hops");
+  if (
+    input.notes.some((n) =>
+      n.lfc && !n.system ? projectedNeedsSource(n.lfc, procedural) : hasExternalPointer(n),
+    )
+  ) {
+    external.push("external_pointer");
+  }
+  if (external.length > 0) return { hint: "hydrate_external_source", reasons: external };
+  if (input.notes.length === 0) return { hint: "sufficient_at_index", reasons: [] };
+  if (input.ambiguous) return { hint: "hydrate_local_notes", reasons: ["ambiguity"] };
 
   const primary = input.notes.find((n) => !n.system) ?? input.notes[0];
-  if (!primary) return "sufficient_at_index";
+  if (!primary) return { hint: "sufficient_at_index", reasons: [] };
   const hasExplicitSummary = Boolean(primary.summary && primary.summary.trim().length > 0);
   const isConcise = primary.content.trim().length <= SUFFICIENT_CONCISE_CONTENT_CHARS;
-  if (primary.ring === "core" && (hasExplicitSummary || primary.tier <= 1 || isConcise)) {
-    return "sufficient_at_index";
+  if (primary.ring !== "core") return { hint: "hydrate_local_notes", reasons: ["non_core"] };
+  if (hasExplicitSummary || primary.tier <= 1 || isConcise) {
+    return { hint: "sufficient_at_index", reasons: [] };
   }
-  return "hydrate_local_notes";
+  return { hint: "hydrate_local_notes", reasons: ["long_note"] };
+}
+
+/** Hint only; see explainHydration for the reasons. */
+export function evaluateHydrationHint(input: HydrationHintInput): HydrationHint {
+  return explainHydration(input).hint;
+}
+
+/** Upstream nodes fetched per external hydration, at most (ADR-0006 LFC-4 exit: 1 to 2). */
+export const MAX_EXTERNAL_TARGETS = 2;
+
+export interface ExternalHydrationTarget {
+  note_id: string;
+  external_ref_id: string | null;
+  source_uri: string | null;
+  /** Projected card kind (`process`, `step`, ...) or null for other external notes. */
+  kind: string | null;
+  procedural: boolean;
+  /** Why this node was picked. */
+  reason: "procedural_detail_required" | "contradictions" | "external_pointer";
+  /** True when zgres can fetch it through a configured federation source (projected cards). */
+  federable: boolean;
+}
+
+/** Pointer handoff (ADR-0006 D4 mode 1): what the host agent fetches itself. */
+export interface ExternalHandoff {
+  mode: "pointer";
+  reasons: HydrationReason[];
+  targets: ExternalHydrationTarget[];
+  external_ref_ids: string[];
+  source_uris: string[];
+  conflict_note_ids: string[];
+}
+
+function pointsUpstream(n: Pick<RecallNote, "external_ref_id" | "source_uri" | "system">) {
+  return hasExternalPointer(n);
+}
+
+/**
+ * Picks at most `max` upstream nodes to hydrate, in recall rank order
+ * (`notes` is already ranked): for a procedural query the procedural cards
+ * first, then pointer-carrying notes on either side of a contradiction, then
+ * any remaining note that cannot stand in for its source. Returns null when
+ * the hint is not `hydrate_external_source`.
+ */
+export function buildExternalHandoff(input: {
+  notes: readonly HintNote[];
+  hint: HydrationHint;
+  reasons: readonly HydrationReason[];
+  /** Contradiction pairs inside the subgraph, as [source, target] note ids. */
+  contradictionPairs?: readonly (readonly [string, string])[];
+  proceduralDetailRequired?: boolean;
+  max?: number;
+}): ExternalHandoff | null {
+  if (input.hint !== "hydrate_external_source") return null;
+  const max = Math.max(1, Math.min(input.max ?? MAX_EXTERNAL_TARGETS, MAX_EXTERNAL_TARGETS));
+  const own = input.notes.filter((n) => !n.system);
+  const byId = new Map(own.map((n) => [n.id, n]));
+
+  const conflict = new Set<string>();
+  for (const [a, b] of input.contradictionPairs ?? []) {
+    if (byId.has(a)) conflict.add(a);
+    if (byId.has(b)) conflict.add(b);
+  }
+  for (const n of own) {
+    if (n.relation_type !== "contradicts") continue;
+    conflict.add(n.id);
+    const parent = (n as RecallNote).parent_id;
+    if (parent && byId.has(parent)) conflict.add(parent);
+  }
+  const conflictNoteIds = own.filter((n) => conflict.has(n.id)).map((n) => n.id);
+
+  const picked: ExternalHydrationTarget[] = [];
+  const take = (n: HintNote, reason: ExternalHydrationTarget["reason"]) => {
+    if (picked.length >= max || picked.some((p) => p.note_id === n.id)) return;
+    if (!pointsUpstream(n)) return;
+    picked.push({
+      note_id: n.id,
+      external_ref_id: n.external_ref_id ?? null,
+      source_uri: n.source_uri ?? null,
+      kind: n.lfc?.kind ?? null,
+      procedural: Boolean(n.lfc?.procedural),
+      reason,
+      federable: Boolean(n.lfc?.source_id && n.lfc.node_id),
+    });
+  };
+  const procedural = Boolean(input.proceduralDetailRequired);
+  if (procedural) for (const n of own) if (n.lfc?.procedural) take(n, "procedural_detail_required");
+  for (const id of conflictNoteIds) take(byId.get(id) as HintNote, "contradictions");
+  for (const n of own) {
+    const needs = n.lfc ? projectedNeedsSource(n.lfc, procedural) : true;
+    if (needs) take(n, "external_pointer");
+  }
+
+  return {
+    mode: "pointer",
+    reasons: [...input.reasons],
+    targets: picked,
+    external_ref_ids: picked.map((t) => t.external_ref_id).filter((x): x is string => Boolean(x)),
+    source_uris: picked.map((t) => t.source_uri).filter((x): x is string => Boolean(x)),
+    conflict_note_ids: conflictNoteIds,
+  };
 }
 
 export interface HydratableNote {

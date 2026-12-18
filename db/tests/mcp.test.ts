@@ -79,6 +79,7 @@ test("MCP memory profile: tool list, ingest, recall, graph, sleep and audit", { 
       "tool_governance_list_audit",
       "tool_graph_neighborhood",
       "tool_memory_hydrate",
+      "tool_memory_hydrate_external",
       "tool_memory_ingest",
       "tool_memory_recall",
       "tool_sleep_cycle_status",

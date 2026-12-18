@@ -123,6 +123,8 @@ services:
       ZG_API_KEYS: ${ZG_API_KEYS:-}
       ZG_EMBED_URL: http://llm-embed:8080
       ZG_CHAT_URL: http://llm-chat:8080
+      # LFC-4: upstream MCP hosts the federation proxy may call (empty = off).
+      ZG_FEDERATION_ALLOWED_HOSTS: ${ZG_FEDERATION_ALLOWED_HOSTS:-}
       ZG_SME_ENABLED: ${ZG_SME_ENABLED:-false}
       ZG_CORS_ORIGINS: ${ZG_CORS_ORIGINS:-}
       HOST: 0.0.0.0
@@ -141,6 +143,8 @@ services:
       ZG_API_KEYS: ${ZG_API_KEYS:-}
       ZG_EMBED_URL: http://llm-embed:8080
       ZG_CHAT_URL: http://llm-chat:8080
+      # LFC-4: upstream MCP hosts the federation proxy may call (empty = off).
+      ZG_FEDERATION_ALLOWED_HOSTS: ${ZG_FEDERATION_ALLOWED_HOSTS:-}
       HOST: 0.0.0.0
       PORT: "8788"
     ports:

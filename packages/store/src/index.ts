@@ -1,6 +1,7 @@
 export * from "./conflicts.ts";
 export * from "./dashboards.ts";
 export * from "./escalation.ts";
+export * from "./external-hydration.ts";
 export * from "./governance.ts";
 export * from "./import-review.ts";
 export * from "./ingest.ts";
