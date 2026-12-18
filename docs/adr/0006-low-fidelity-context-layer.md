@@ -98,7 +98,7 @@ Built: migration `0030_lfc3_external_projection.sql`, `packages/core/src/project
 9. **Audit.** Every sync that changes or holds something writes one hash-chained `governance_audit_log` row (`lfc:projection_sync`, target `external_graph_sources`) with the counts and up to 50 changed node ids.
 10. **Entry points.** `POST /api/v1/projections/sync` (`{graph, fetch_url?, sync_interval_min?, force?}`; owner/admin JWT or admin-scoped API key; body limit 6 MiB) and `GET /api/v1/projections` (any member). Worker: sources with `fetch_url` are re-fetched when due (`zg_projection_due_sources`), https only, host must be on `ZG_PROJECTION_ALLOWED_HOSTS` (empty disables it), `redirect: "error"`, 15 s timeout, 5 MiB cap, and the export must name the same `system`/`graph_id` as the source or it is refused before any write. Live MCP pulls from an upstream server stay in LFC-4 (federation proxy with egress consent).
 
-## LFC-4 implementation decisions (2026-12-17, branch `lfc-4-external-hydration`)
+## LFC-4 implementation decisions (2026-12-17, merged to `main`)
 
 Built: migration `0031_lfc4_external_hydration.sql`, hint/handoff logic in `packages/core/src/recall.ts`, `packages/store/src/external-hydration.ts`, `packages/api/src/external-hydration.ts`, `POST /v1/memories/hydrate-external`, `tool_memory_hydrate_external`, `PUT /api/v1/projections/:id/federation`, exit test `db/tests/lfc4_external_hydration.test.ts`.
 
@@ -113,7 +113,7 @@ Built: migration `0031_lfc4_external_hydration.sql`, hint/handoff logic in `pack
 9. **The read-only public demo never federates.** The route is refused by the read-only hook (403) and the runner refuses every node with `read_only` (recall `federate` on the demo returns refusals, 0 calls).
 
 
-## LFC-5 implementation decisions (2026-12-17, branch `lfc-5-token-savings`)
+## LFC-5 implementation decisions (2026-12-17, merged to `main`)
 
 Built: `bench/token-savings.ts` (`pnpm bench:tokens`, CI step), `packages/core/src/token-savings.ts` (percentile/distribution/reduction/`scoreRules`, unit-tested), migration `0032_lfc5_context_efficiency.sql`, `packages/store/src/context-efficiency.ts`, `GET /v1/metrics/context-efficiency`, the Tier 1 rule rail in `packages/store/src/recall.ts`, exit test `db/tests/lfc5_context_efficiency.test.ts`, evidence `docs/bench/LFC.md`.
 
