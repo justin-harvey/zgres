@@ -463,6 +463,7 @@ async function main() {
       graph_f1: number;
       graph_recall: number;
       traversed_nodes: number;
+      graph_notes: number;
     }> = [];
 
     for (const q of dataset.queries) {
@@ -485,7 +486,9 @@ async function main() {
         { tenant, actor: "bench:multihop" },
         { query: q.question, maxHops: 3, maxForks: 3 },
       );
-      graphLatencies.push(performance.now() - tGraph);
+      // recall() embeds the query itself; the flat path reuses qVec, so exclude
+      // embed time to compare retrieval latency on equal terms.
+      graphLatencies.push(performance.now() - tGraph - (graphRes.trace.embed_ms ?? 0));
       const graphIds = new Set(graphRes.notes.map((n) => n.id));
       const graphScore = f1Score(graphIds, requiredIds);
 
@@ -497,6 +500,7 @@ async function main() {
         graph_f1: Number(graphScore.f1.toFixed(4)),
         graph_recall: Number(graphScore.recall.toFixed(4)),
         traversed_nodes: graphRes.trace.traversed_nodes,
+        graph_notes: graphIds.size,
       });
     }
 
