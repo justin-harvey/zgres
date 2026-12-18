@@ -507,14 +507,37 @@ function orb(id) {
 // Overview
 // ---------------------------------------------------------------------------
 
+// CC-6 follow-up (c): one-line "last night" summary linking to #morning.
+// Hidden when the server has no Morning diff API (before CC-6) or no runs.
+function renderLastNight(el, d) {
+  if (!el) return;
+  const t = d?.totals;
+  if (!t || !t.runs) {
+    el.classList.add("hidden");
+    return;
+  }
+  const moved =
+    (t.exterior_to_connective || 0) + (t.connective_to_core || 0) + (t.core_to_connective || 0);
+  const parts = [
+    `${t.runs} sleep run${t.runs === 1 ? "" : "s"}`,
+    `${moved} ring move${moved === 1 ? "" : "s"}`,
+    t.runs_failed ? `${t.runs_failed} failed` : "",
+    d.review_opened ? `${d.review_opened} new for review` : "",
+  ].filter(Boolean);
+  el.innerHTML = `Last 24 hours: ${esc(parts.join(", "))}. <a href="#morning">See the Morning diff</a>`;
+  el.classList.remove("hidden");
+}
+
 async function showOverview() {
-  const [health, graph, pending, metrics] = await Promise.all([
+  const [health, graph, pending, metrics, , morning] = await Promise.all([
     checkHealth(),
     loadGraph(500).catch(() => null),
     loadEscalations("pending").catch(() => []),
     api("GET", "/api/v1/metrics/deflection?timeframe=7d").catch(() => null),
     loadCompaction().catch(() => null),
+    api("GET", "/api/v1/dashboards/morning-diff?since_hours=24").catch(() => null),
   ]);
+  renderLastNight($("overview-lastnight"), morning);
   const wiki = await api("GET", "/api/v1/wiki").catch(() => ({ documents: [] }));
   const rings = graph?.rings || { core: 0, active: 0, perimeter: 0 };
   const total = rings.core + rings.active + rings.perimeter;
