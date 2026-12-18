@@ -3,46 +3,40 @@
  *
  * Compares Zettel-Gres hybrid search + recursive multi-hop graph traversal
  * against a Flat RAG baseline (hybrid top-K anchors only, 0 graph hops) on a
- * MuSiQue / 2WikiMultiHopQA-style bridge-entity benchmark (or a custom JSON
- * dataset via `--dataset path.json`).
+ * MuSiQue / 2WikiMultiHopQA-style bridge-entity benchmark (or a custom JSON /
+ * MuSiQue JSONL dataset via `--dataset path`).
  *
  * Usage:
- *   DATABASE_URL=... node bench/multihop-eval.ts [--json out.json] [--dataset file.json]
+ *   DATABASE_URL=... node bench/multihop-eval.ts [options]
+ *     --dataset <file.json|musique.jsonl>  Custom EvalDataset JSON or MuSiQue JSONL
+ *     --edges <entity|oracle>              MuSiQue edge mode (default: entity)
+ *     --limit <N>                          MuSiQue max queries, balanced across hops (default: 60)
+ *     --hops <2,3,4>                       MuSiQue hop counts to include (default: 2,3,4)
+ *     --max-hops <N>                       Traversal maxHops (default: 3)
+ *     --max-forks <N>                      Traversal maxForks (default: 3)
+ *     --anchors <N>                        Anchor count for both flat & graph (default: 3)
+ *     --seed-ratio <R>                     Override TRAVERSAL_SEED_MIN_RATIO
+ *     --batch-size <N>                     Embedding batch size (default: 4)
+ *     --embed-cache <file.json>            Read/write doc embedding cache keyed by model+content
+ *     --export-dataset <out.json>          Save converted EvalDataset JSON
+ *     --json <out.json>                    Write summary JSON to file
+ *     --debug                              Print per-note trace to stderr
  *
  * Uses Qwen3-Embedding when ZG_EMBED_URL is set, or StubEmbedder in CI.
  */
-import { randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
-import { embedderFromEnv, toVectorLiteral } from "@zgres/llm";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { embedderFromEnv, embedQuery, toVectorLiteral } from "@zgres/llm";
 import { hybridSearch, poolTx, recall } from "@zgres/store";
 import pg from "pg";
-
-interface EvalDoc {
-  key: string;
-  content: string;
-  ring?: "core" | "connective" | "exterior";
-}
-
-interface EvalEdge {
-  from: string;
-  to: string;
-  relation: "depends_on" | "extends" | "exemplifies";
-  weight?: number;
-}
-
-interface EvalQuery {
-  id: string;
-  kind: "direct" | "two_hop" | "three_hop";
-  question: string;
-  required_keys: string[];
-}
-
-interface EvalDataset {
-  name: string;
-  docs: EvalDoc[];
-  edges: EvalEdge[];
-  queries: EvalQuery[];
-}
+import {
+  type EvalDataset,
+  type EvalDoc,
+  type EvalEdge,
+  type EvalQuery,
+  loadEvalDataset,
+  type MusiqueEdgeMode,
+} from "./musique-loader.ts";
 
 function buildDefaultDataset(): EvalDataset {
   const docs: EvalDoc[] = [
@@ -403,21 +397,47 @@ function percentile(values: number[], p: number): number {
   return Number((sorted[idx] ?? 0).toFixed(2));
 }
 
+function argValue(args: string[], flag: string): string | undefined {
+  const idx = args.indexOf(flag);
+  return idx >= 0 ? args[idx + 1] : undefined;
+}
+
 async function main() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is required");
 
   const args = process.argv.slice(2);
-  const jsonIdx = args.indexOf("--json");
-  const jsonOut = jsonIdx >= 0 ? args[jsonIdx + 1] : undefined;
+  const jsonOut = argValue(args, "--json");
+  const exportDatasetOut = argValue(args, "--export-dataset");
   const debug = args.includes("--debug");
-  const seedIdx = args.indexOf("--seed-ratio");
-  const seedMinRatio = seedIdx >= 0 ? Number(args[seedIdx + 1]) : undefined;
-  const dsIdx = args.indexOf("--dataset");
-  const dataset: EvalDataset =
-    dsIdx >= 0 && args[dsIdx + 1]
-      ? (JSON.parse(readFileSync(args[dsIdx + 1]!, "utf8")) as EvalDataset)
-      : buildDefaultDataset();
+  const seedRaw = argValue(args, "--seed-ratio");
+  const seedMinRatio = seedRaw !== undefined ? Number(seedRaw) : undefined;
+  const maxHops = Number(argValue(args, "--max-hops") ?? 3);
+  const maxForks = Number(argValue(args, "--max-forks") ?? 3);
+  const anchors = Number(argValue(args, "--anchors") ?? 3);
+  const batchSize = Math.max(1, Number(argValue(args, "--batch-size") ?? 4));
+  const embedCachePath = argValue(args, "--embed-cache");
+  const limitRaw = argValue(args, "--limit");
+  const limit = limitRaw !== undefined ? Number(limitRaw) : undefined;
+  const hopsRaw = argValue(args, "--hops");
+  const hops = hopsRaw
+    ? hopsRaw
+        .split(",")
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isFinite(n) && n > 0)
+    : undefined;
+  const edgesRaw = argValue(args, "--edges");
+  const edgesMode =
+    edgesRaw === "entity" || edgesRaw === "oracle" ? (edgesRaw as MusiqueEdgeMode) : undefined;
+
+  const dsPath = argValue(args, "--dataset");
+  const dataset: EvalDataset = dsPath
+    ? loadEvalDataset(dsPath, { limit, hops, edges: edgesMode })
+    : buildDefaultDataset();
+
+  if (exportDatasetOut) {
+    writeFileSync(exportDatasetOut, `${JSON.stringify(dataset, null, 2)}\n`);
+  }
 
   const pool = new pg.Pool({ connectionString: url, max: 4 });
   const tx = poolTx(pool);
@@ -425,9 +445,42 @@ async function main() {
   const tenant = randomUUID();
 
   try {
-    // 1. Seed corpus and edges in isolated tenant
+    // 1. Seed corpus and edges in isolated tenant (batched, with optional disk cache)
     const keyToId = new Map<string, string>();
-    const vecs = await embedder.embed(dataset.docs.map((d) => d.content));
+    const cache: Record<string, number[]> =
+      embedCachePath && existsSync(embedCachePath)
+        ? (JSON.parse(readFileSync(embedCachePath, "utf8")) as Record<string, number[]>)
+        : {};
+    const cacheKey = (text: string) =>
+      `${embedder.model}:${createHash("sha1").update(text).digest("hex").slice(0, 16)}`;
+    const vecs: Array<number[] | undefined> = dataset.docs.map((d) => cache[cacheKey(d.content)]);
+    const missingIdx: number[] = [];
+    for (let i = 0; i < vecs.length; i++) {
+      if (!vecs[i]) missingIdx.push(i);
+    }
+    let cacheDirty = false;
+    for (let i = 0; i < missingIdx.length; i += batchSize) {
+      const idxSlice = missingIdx.slice(i, i + batchSize);
+      const texts = idxSlice.map((idx) => dataset.docs[idx]!.content);
+      const batchVecs = await embedder.embed(texts);
+      for (let j = 0; j < idxSlice.length; j++) {
+        const docIdx = idxSlice[j]!;
+        const vec = batchVecs[j]!;
+        vecs[docIdx] = vec;
+        if (embedCachePath) {
+          cache[cacheKey(dataset.docs[docIdx]!.content)] = vec;
+          cacheDirty = true;
+        }
+      }
+      if (missingIdx.length > 100 && (i + idxSlice.length) % (batchSize * 10) === 0) {
+        console.error(
+          `[bench:multihop] embedded ${Math.min(i + idxSlice.length, missingIdx.length)}/${missingIdx.length} docs`,
+        );
+      }
+    }
+    if (embedCachePath && cacheDirty) {
+      writeFileSync(embedCachePath, JSON.stringify(cache));
+    }
     await tx({ tenant, actor: "bench:multihop" }, async (db) => {
       for (let i = 0; i < dataset.docs.length; i++) {
         const doc = dataset.docs[i]!;
@@ -471,23 +524,23 @@ async function main() {
 
     for (const q of dataset.queries) {
       const requiredIds = new Set(q.required_keys.map((k) => keyToId.get(k)!).filter(Boolean));
-      const [qVec] = await embedder.embed([q.question]);
+      const qVec = await embedQuery(embedder, q.question);
 
-      // Flat RAG: top-3 hybrid anchors only, no graph traversal
+      // Flat RAG: top-K hybrid anchors only, no graph traversal
       const tFlat = performance.now();
       const flatAnchors = await tx({ tenant, actor: "bench:multihop" }, (db) =>
-        hybridSearch(db, qVec ?? null, q.question, { anchors: 3 }),
+        hybridSearch(db, qVec ?? null, q.question, { anchors }),
       );
       flatLatencies.push(performance.now() - tFlat);
       const flatIds = new Set(flatAnchors.map((a) => a.id));
       const flatScore = f1Score(flatIds, requiredIds);
 
-      // Zettel-Gres: full hybrid + multi-hop traversal (max_hops=3, max_forks=3)
+      // Zettel-Gres: full hybrid + multi-hop traversal
       const tGraph = performance.now();
       const graphRes = await recall(
         { tx, embedder },
         { tenant, actor: "bench:multihop" },
-        { query: q.question, maxHops: 3, maxForks: 3, seedMinRatio },
+        { query: q.question, anchors, maxHops, maxForks, seedMinRatio },
       );
       // recall() embeds the query itself; the flat path reuses qVec, so exclude
       // embed time to compare retrieval latency on equal terms.
@@ -544,10 +597,40 @@ async function main() {
       flatMultiF1 > 0 ? Number((((graphMultiF1 - flatMultiF1) / flatMultiF1) * 100).toFixed(2)) : 0;
     const absoluteMultiDeltaPct = Number(((graphMultiF1 - flatMultiF1) * 100).toFixed(2));
 
+    const byKind: Record<
+      string,
+      {
+        queries: number;
+        flat_rag_f1: number;
+        zgres_graph_f1: number;
+        flat_rag_recall: number;
+        zgres_graph_recall: number;
+        relative_f1_lift_pct: number;
+        avg_graph_notes: number;
+      }
+    > = {};
+    for (const kind of ["direct", "two_hop", "three_hop", "four_hop"]) {
+      const slice = results.filter((r) => r.kind === kind);
+      if (slice.length === 0) continue;
+      const fF1 = avg(slice.map((r) => r.flat_f1));
+      const gF1 = avg(slice.map((r) => r.graph_f1));
+      byKind[kind] = {
+        queries: slice.length,
+        flat_rag_f1: fF1,
+        zgres_graph_f1: gF1,
+        flat_rag_recall: avg(slice.map((r) => r.flat_recall)),
+        zgres_graph_recall: avg(slice.map((r) => r.graph_recall)),
+        relative_f1_lift_pct: fF1 > 0 ? Number((((gF1 - fF1) / fF1) * 100).toFixed(2)) : 0,
+        avg_graph_notes: Number(avg(slice.map((r) => r.graph_notes)).toFixed(2)),
+      };
+    }
+
     const summary = {
       dataset: dataset.name,
+      ...(dataset.meta ? { dataset_meta: dataset.meta } : {}),
       embedder: embedder.model,
       tenant_id: tenant,
+      params: { anchors, max_hops: maxHops, max_forks: maxForks, seed_min_ratio: seedMinRatio },
       queries_total: results.length,
       multihop_queries: multiOnly.length,
       overall: {
@@ -568,6 +651,7 @@ async function main() {
         relative_f1_lift_pct: relativeMultiLiftPct,
         meets_20pct_lift_gate: relativeMultiLiftPct >= 20,
       },
+      by_kind: byKind,
       per_query: results,
     };
 
