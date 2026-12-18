@@ -264,6 +264,11 @@ describe("SME-6 Control Center HTTP server and proxy", () => {
       assert.equal(proxiedAuth, "Bearer dev-default-token");
       const metrics = (await apiRes.json()) as { deflection_rate: number };
       assert.equal(metrics.deflection_rate, 0.9);
+
+      // LFC-5 follow-up (e): the context-efficiency tile's route is proxied too.
+      const ceRes = await fetch(`${running.url}/v1/metrics/context-efficiency?days=7`);
+      assert.equal(ceRes.status, 200);
+      assert.equal(proxiedUrl, "http://upstream.test:8787/v1/metrics/context-efficiency?days=7");
     } finally {
       await running.close();
     }
