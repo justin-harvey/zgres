@@ -314,7 +314,12 @@ test("LFC-3 REST: /api/v1/projections sync + list, admin-only", { skip }, () =>
     const projected = data.nodes.filter((n) => n.external_ref_id?.startsWith(PREFIX));
     assert.ok(projected.length > 0, JSON.stringify(data.nodes));
     assert.ok(projected.every((n) => n.source_uri?.startsWith("https://process.example.test/")));
-    assert.equal(data.hydration_hint, "hydrate_external_source");
+    // A non-procedural question over a decision card is answered from the local
+    // card. Only strong anchors seed the walk (TRAVERSAL_SEED_MIN_RATIO), so it
+    // no longer reaches 3 hops and trips the max_hops external hint by accident.
+    const reasons = (data as { hydration_reasons?: string[] }).hydration_reasons ?? [];
+    assert.equal(data.hydration_hint, "hydrate_local_notes", JSON.stringify(data));
+    assert.ok(!reasons.includes("max_hops"), JSON.stringify(reasons));
     await app.close();
   }),
 );

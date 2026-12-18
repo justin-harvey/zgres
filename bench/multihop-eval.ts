@@ -410,6 +410,9 @@ async function main() {
   const args = process.argv.slice(2);
   const jsonIdx = args.indexOf("--json");
   const jsonOut = jsonIdx >= 0 ? args[jsonIdx + 1] : undefined;
+  const debug = args.includes("--debug");
+  const seedIdx = args.indexOf("--seed-ratio");
+  const seedMinRatio = seedIdx >= 0 ? Number(args[seedIdx + 1]) : undefined;
   const dsIdx = args.indexOf("--dataset");
   const dataset: EvalDataset =
     dsIdx >= 0 && args[dsIdx + 1]
@@ -484,13 +487,36 @@ async function main() {
       const graphRes = await recall(
         { tx, embedder },
         { tenant, actor: "bench:multihop" },
-        { query: q.question, maxHops: 3, maxForks: 3 },
+        { query: q.question, maxHops: 3, maxForks: 3, seedMinRatio },
       );
       // recall() embeds the query itself; the flat path reuses qVec, so exclude
       // embed time to compare retrieval latency on equal terms.
       graphLatencies.push(performance.now() - tGraph - (graphRes.trace.embed_ms ?? 0));
       const graphIds = new Set(graphRes.notes.map((n) => n.id));
       const graphScore = f1Score(graphIds, requiredIds);
+
+      if (debug) {
+        // Per-note detail on stderr: how each returned note got in, and how
+        // close it sits to the question, to tune traversal precision.
+        const idToKey = new Map([...keyToId].map(([k, id]) => [id, k]));
+        const cos = await tx({ tenant, actor: "bench:multihop" }, async (db) => {
+          const { rows } = await db.query<{ id: string; cos: number }>(
+            `SELECT id, 1 - (embedding <=> $2::vector) AS cos
+               FROM atomic_notes WHERE id = ANY($1::uuid[])`,
+            [[...graphIds], toVectorLiteral(qVec ?? [])],
+          );
+          return new Map(rows.map((r) => [r.id, Number(r.cos)]));
+        });
+        const rrf = new Map(graphRes.anchors.map((a) => [a.id, a.rrf_score]));
+        console.error(`\n${q.id} [${q.kind}] ${q.question}`);
+        for (const n of graphRes.notes) {
+          const tag = requiredIds.has(n.id) ? "REQ" : "   ";
+          const parent = n.parent_id ? (idToKey.get(n.parent_id) ?? "?") : "-";
+          console.error(
+            `  ${tag} ${String(idToKey.get(n.id) ?? n.id).padEnd(10)} d=${n.depth} w=${n.weight.toFixed(3)} rrf=${(rrf.get(n.id) ?? 0).toFixed(4)} cos=${(cos.get(n.id) ?? 0).toFixed(3)} from=${parent}`,
+          );
+        }
+      }
 
       results.push({
         id: q.id,

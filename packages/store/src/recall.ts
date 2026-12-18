@@ -31,6 +31,7 @@ import {
   RRF_K,
   SYSTEM_TENANT_ID,
   TOKEN_BUDGET,
+  TRAVERSAL_SEED_MIN_RATIO,
   TRAVERSAL_WEIGHT_FLOOR,
   type Violation,
 } from "@zgres/core";
@@ -110,6 +111,18 @@ export interface WalkOptions {
   maxForks?: number;
   /** Cap on distinct notes returned, best first. */
   limit?: number;
+  /** Seeds the walk may expand from; unset = every seed. Others are returned at depth 0 only. */
+  expandIds?: readonly string[];
+}
+
+/** Anchors strong enough to seed the walk (TRAVERSAL_SEED_MIN_RATIO). */
+export function walkSeeds(
+  anchors: readonly { id: string; rrf_score: number }[],
+  minRatio: number = TRAVERSAL_SEED_MIN_RATIO,
+): string[] {
+  const top = Math.max(0, ...anchors.map((a) => a.rrf_score));
+  if (top <= 0 || minRatio <= 0) return anchors.map((a) => a.id);
+  return anchors.filter((a) => a.rrf_score >= top * minRatio).map((a) => a.id);
 }
 
 const clampInt = (v: number | undefined, b: { min: number; max: number; default: number }) =>
@@ -149,6 +162,7 @@ export async function traverse(
          JOIN memory_edges e ON e.source_note_id = w.note_id
          JOIN atomic_notes t ON t.id = e.target_note_id
          WHERE w.depth < $2
+           AND (w.depth > 0 OR $7::uuid[] IS NULL OR w.note_id = ANY($7::uuid[]))
            AND t.status = 'active'
            AND t.id <> ALL (w.path)
            AND e.relation_type <> 'superseded_by'
@@ -170,6 +184,7 @@ export async function traverse(
       HOP_ATTENUATION,
       TRAVERSAL_WEIGHT_FLOOR,
       opts.limit ?? 500,
+      opts.expandIds ?? null,
     ],
   );
   return rows.map((r) => ({ ...r, depth: Number(r.depth), weight: Number(r.weight) }));
@@ -309,6 +324,11 @@ export interface RecallParams {
    * = off. The API turns it on for fidelity "index" (ADR-0006 LFC-5 decision 2).
    */
   ruleRail?: number;
+  /**
+   * Override of TRAVERSAL_SEED_MIN_RATIO (0..1): anchors below this share of
+   * the top anchor's RRF score are returned but not expanded. Bench/tuning only.
+   */
+  seedMinRatio?: number;
 }
 
 export const RULE_RAIL_MAX = 3;
@@ -602,7 +622,11 @@ export async function recall(
     const walked = await traverse(
       db,
       anchors.map((a) => a.id),
-      { maxHops: params.maxHops, maxForks: params.maxForks },
+      {
+        maxHops: params.maxHops,
+        maxForks: params.maxForks,
+        expandIds: walkSeeds(anchors, params.seedMinRatio),
+      },
     );
     const walkedIds = walked.map((w) => w.note_id);
     const rail = params.ruleRail
