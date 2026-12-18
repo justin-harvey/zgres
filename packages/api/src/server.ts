@@ -25,6 +25,8 @@ import {
 import type { BackfillSourceFactory } from "@zgres/sme";
 import {
   AuditResolveError,
+  CONTEXT_EFFICIENCY_MAX_DAYS,
+  contextEfficiencySummary,
   DEFAULT_SLEEP_JOBS,
   getSleepRun,
   ingestNote,
@@ -179,6 +181,10 @@ export const SleepTriggerRequest = z.strictObject({
   incremental: z.literal(true).optional(),
   batch_limit: z.number().int().min(1).max(10_000).optional(),
   confidence_threshold: z.number().min(0).max(1).optional(),
+});
+
+export const ContextEfficiencyQuery = z.strictObject({
+  days: z.coerce.number().int().min(1).max(CONTEXT_EFFICIENCY_MAX_DAYS).default(7),
 });
 
 export const AuditListQuery = z.strictObject({
@@ -509,6 +515,31 @@ export function buildServer(deps: ServerDeps, opts: FastifyServerOptions = {}): 
       return reply.code(503).send({ error: "sleep_unavailable" });
     }
   });
+
+  // LFC-5: token telemetry summary for the caller's tenant (ADR-0006 LFC-5).
+  app.get<{ Querystring: Record<string, string> }>(
+    "/v1/metrics/context-efficiency",
+    async (req, reply) => {
+      const resolved = await resolveCaller(deps, req);
+      if (!resolved.ok)
+        return reply.code(resolved.status).send({
+          error: resolved.error,
+          ...(resolved.message ? { message: resolved.message } : {}),
+        });
+      const { caller } = resolved;
+      const q = ContextEfficiencyQuery.safeParse(req.query);
+      if (!q.success) return reply.code(400).send(invalid(q.error));
+      try {
+        return await deps.tx(
+          { tenant: caller.tenant, actor: caller.actor, role: deps.dbRole },
+          (db) => contextEfficiencySummary(db, { days: q.data.days }),
+        );
+      } catch (err) {
+        req.log.error({ err }, "context efficiency read failed");
+        return reply.code(503).send({ error: "metrics_unavailable" });
+      }
+    },
+  );
 
   app.get<{ Querystring: Record<string, string> }>("/v1/governance/audit", async (req, reply) => {
     const resolved = await resolveCaller(deps, req);
