@@ -186,6 +186,25 @@ describe("SME-6 SmeApiClient", () => {
     await client.runCompaction({ force_full: true });
     await client.getDeflectionMetrics("30d");
     await client.ingestEvent({ text: "What is the refund cap?", event_type: "direct_query" });
+    await client.listProjections();
+    await client.syncProjection({
+      graph: {
+        schema: "zgres.process_graph.v1",
+        system: "acme",
+        graph_id: "g1",
+        nodes: [],
+        edges: [],
+      },
+      force: true,
+    });
+    await client.updateProjectionFederation("00000000-0000-4000-8000-000000000099", {
+      url: "https://upstream.example/mcp",
+      tool: "get_node",
+      secret_name: "upstream_mcp_token",
+      timeout_ms: 8000,
+      enabled: true,
+      external_egress_consent: true,
+    });
 
     await assert.rejects(
       () => client.getWikiDocument("missing"),
@@ -203,6 +222,15 @@ describe("SME-6 SmeApiClient", () => {
     assert.equal(seen[2]?.url, "http://127.0.0.1:8787/api/v1/escalations/esc-1/resolve");
     assert.equal(seen[6]?.url, "http://127.0.0.1:8787/api/v1/metrics/deflection?timeframe=30d");
     assert.equal(seen[7]?.url, "http://127.0.0.1:8787/api/v1/events/ingest");
+    assert.equal(seen[8]?.method, "GET");
+    assert.equal(seen[8]?.url, "http://127.0.0.1:8787/api/v1/projections");
+    assert.equal(seen[9]?.method, "POST");
+    assert.equal(seen[9]?.url, "http://127.0.0.1:8787/api/v1/projections/sync");
+    assert.equal(seen[10]?.method, "PUT");
+    assert.equal(
+      seen[10]?.url,
+      "http://127.0.0.1:8787/api/v1/projections/00000000-0000-4000-8000-000000000099/federation",
+    );
   });
 });
 
@@ -248,6 +276,9 @@ describe("SME-6 Control Center HTTP server and proxy", () => {
       assert.match(html, /id="view-compaction"/);
       assert.match(html, /id="view-metrics"/);
       assert.match(html, /id="view-simulator"/);
+      assert.match(html, /id="tab-projections"/);
+      assert.match(html, /id="panel-projections"/);
+      assert.match(html, /id="proj-sync-form"/);
 
       const cssRes = await fetch(`${running.url}/styles.css`);
       assert.equal(cssRes.status, 200);
@@ -269,6 +300,25 @@ describe("SME-6 Control Center HTTP server and proxy", () => {
       const ceRes = await fetch(`${running.url}/v1/metrics/context-efficiency?days=7`);
       assert.equal(ceRes.status, 200);
       assert.equal(proxiedUrl, "http://upstream.test:8787/v1/metrics/context-efficiency?days=7");
+
+      // LFC-3/LFC-4 follow-ups: projection list and federation config routes proxy cleanly.
+      const projRes = await fetch(`${running.url}/api/v1/projections`);
+      assert.equal(projRes.status, 200);
+      assert.equal(proxiedUrl, "http://upstream.test:8787/api/v1/projections");
+
+      const fedRes = await fetch(
+        `${running.url}/api/v1/projections/00000000-0000-4000-8000-000000000099/federation`,
+        {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ enabled: false }),
+        },
+      );
+      assert.equal(fedRes.status, 200);
+      assert.equal(
+        proxiedUrl,
+        "http://upstream.test:8787/api/v1/projections/00000000-0000-4000-8000-000000000099/federation",
+      );
     } finally {
       await running.close();
     }

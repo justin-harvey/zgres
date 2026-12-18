@@ -198,6 +198,9 @@
             <button class="btn" type="button" role="tab" id="tab-conflicts" data-review-tab="conflicts" aria-selected="false">
               Conflicts <span id="tab-conf-count" class="count hidden"></span>
             </button>
+            <button class="btn" type="button" role="tab" id="tab-projections" data-review-tab="projections" aria-selected="false">
+              Projections <span id="tab-proj-count" class="count hidden"></span>
+            </button>
           </div>
 
           <!-- Escalations panel -->
@@ -240,6 +243,45 @@
           <div id="panel-conflicts" class="hidden">
             <p class="muted small">Memory holds two active notes that disagree. Nothing is picked for you. Keep one, write a reconciled version, or split them when both are true in different cases. The other version is superseded, never deleted, and the choice is audited. Resolving does not lock a rule; do that from Proposals.</p>
             <div id="conf-list"></div>
+          </div>
+
+          <!-- External context-graph projections & federation (LFC-3 / LFC-4) -->
+          <div id="panel-projections" class="hidden">
+            <p class="muted small">
+              External process graphs (<code>zgres.process_graph.v1</code>) project into bounded cards here.
+              Locked or verified cards are never overwritten automatically; they are held for review.
+              Optional federation lets <code>zgres</code> fetch 1 to 2 targeted upstream nodes on demand without storing upstream text.
+            </p>
+            <div class="toolbar">
+              <button class="btn sm" type="button" id="proj-refresh">Refresh</button>
+              <a class="btn sm ghost" href="#audit">Audit history</a>
+            </div>
+            <details class="advanced" id="proj-sync-details">
+              <summary>Project a graph export (JSON)</summary>
+              <form id="proj-sync-form" class="form-grid" style="margin-top:8px">
+                <label class="full">Load JSON file (optional)
+                  <input id="proj-sync-file" type="file" accept=".json,application/json" data-write />
+                </label>
+                <label class="full">Process graph JSON (<code>zgres.process_graph.v1</code>)
+                  <textarea id="proj-sync-json" rows="6" placeholder='{"schema":"zgres.process_graph.v1","system":"...","graph_id":"...","nodes":[],"edges":[]}' required data-write></textarea>
+                </label>
+                <label>Scheduled fetch URL (https, optional)
+                  <input id="proj-sync-url" type="url" maxlength="2048" placeholder="https://upstream.example/graph.json" data-write />
+                </label>
+                <label>Sync interval (minutes, 5–10080)
+                  <input id="proj-sync-interval" type="number" min="5" max="10080" placeholder="60" data-write />
+                </label>
+                <label class="full inline">
+                  <input id="proj-sync-force" type="checkbox" data-write /> Force re-diff even if the whole-graph hash is unchanged
+                </label>
+                <div class="full toolbar">
+                  <button class="btn pri sm" type="submit" id="proj-sync-submit" data-write>Project graph</button>
+                  <span id="proj-sync-out" class="small"></span>
+                </div>
+              </form>
+            </details>
+            <div id="proj-held-box" class="hidden"></div>
+            <div id="proj-list"></div>
           </div>
         </section>
 

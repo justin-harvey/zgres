@@ -29,6 +29,9 @@ import type {
   EscalationStatus,
   EscalationsListResponse,
   EscalationTestResult,
+  ExternalGraphSourceRecord,
+  FederationConfigInput,
+  FederationConfigRecord,
   GroundTruthLiveStatus,
   ImportDocumentRequest,
   ImportDocumentResponse,
@@ -43,6 +46,8 @@ import type {
   PlatformConnectionRecord,
   PlatformConnectionsListResponse,
   ProfileSettingsResponse,
+  ProjectionSyncRequest,
+  ProjectionSyncResponse,
   ProposalStatus,
   ReplyInterviewRequest,
   ReplyInterviewResponse,
@@ -522,5 +527,27 @@ export class SmeApiClient {
     return this.request("DELETE", `/api/v1/connections/${encodeURIComponent(id)}`, {
       remove_notes: removeNotes,
     });
+  }
+
+  /** LFC-3: list external context-graph projection sources and their last sync status. */
+  async listProjections(): Promise<{ sources: ExternalGraphSourceRecord[] }> {
+    return this.request("GET", "/api/v1/projections");
+  }
+
+  /** LFC-3: project a validated `zgres.process_graph.v1` JSON export. */
+  async syncProjection(body: ProjectionSyncRequest): Promise<ProjectionSyncResponse> {
+    return this.request("POST", "/api/v1/projections/sync", body);
+  }
+
+  /** LFC-4: update governed MCP federation proxy settings for one projection source. */
+  async updateProjectionFederation(
+    sourceId: string,
+    body: FederationConfigInput,
+  ): Promise<FederationConfigRecord> {
+    return this.request(
+      "PUT",
+      `/api/v1/projections/${encodeURIComponent(sourceId)}/federation`,
+      body,
+    );
   }
 }
