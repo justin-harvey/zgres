@@ -426,6 +426,42 @@ function cosine(a: number[], b: number[]): number {
   return na && nb ? dot / Math.sqrt(na * nb) : 0;
 }
 
+/**
+ * LFC-5 follow-up (g): seed-stable ids. Bench-only, on the throwaway bench DB:
+ * every `DEFAULT gen_random_uuid()` column draws from a counter instead, so a
+ * run with the same inputs gets the same note/edge/tag ids, the same id-order
+ * tie-breaks, and a byte-reproducible report. Production schemas are untouched.
+ */
+async function seedStableIds(url: string): Promise<void> {
+  const c = new pg.Client({ connectionString: url });
+  await c.connect();
+  try {
+    await c.query(`
+      CREATE SEQUENCE public.zg_bench_uuid_seq;
+      CREATE FUNCTION public.zg_bench_uuid() RETURNS uuid
+        LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public AS
+        $f$ SELECT ('00000000-0000-4000-8000-' || lpad(to_hex(nextval('public.zg_bench_uuid_seq')), 12, '0'))::uuid $f$;
+      GRANT EXECUTE ON FUNCTION public.zg_bench_uuid() TO PUBLIC;
+      DO $d$
+      DECLARE r record;
+      BEGIN
+        FOR r IN
+          SELECT n.nspname, cl.relname, a.attname
+            FROM pg_attrdef d
+            JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+            JOIN pg_class cl ON cl.oid = d.adrelid
+            JOIN pg_namespace n ON n.oid = cl.relnamespace
+           WHERE pg_get_expr(d.adbin, d.adrelid) = 'gen_random_uuid()'
+        LOOP
+          EXECUTE format('ALTER TABLE %I.%I ALTER COLUMN %I SET DEFAULT public.zg_bench_uuid()',
+                         r.nspname, r.relname, r.attname);
+        END LOOP;
+      END $d$;`);
+  } finally {
+    await c.end();
+  }
+}
+
 async function admin<T>(pool: pg.Pool, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
   const c = await pool.connect();
   try {
@@ -478,6 +514,7 @@ async function main(): Promise<number> {
   await adminClient.query(`CREATE DATABASE ${DB}`);
   await adminClient.end();
   await migrate(dbUrl);
+  await seedStableIds(dbUrl);
 
   const pool = new pg.Pool({ connectionString: dbUrl, max: 6 });
   const api = poolTx(pool, { role: "zg_api" });
@@ -915,7 +952,11 @@ async function main(): Promise<number> {
     };
 
     const out = {
-      generated_at: new Date().toISOString(),
+      // SOURCE_DATE_EPOCH (seconds) pins the timestamp for byte-identical reports.
+      generated_at: (process.env.SOURCE_DATE_EPOCH
+        ? new Date(Number(process.env.SOURCE_DATE_EPOCH) * 1000)
+        : new Date()
+      ).toISOString(),
       models: { embedder: embedder.model, chat: chat.model },
       index_token_budget: values["index-budget"] ? Number(values["index-budget"]) : "default",
       corpus: {
