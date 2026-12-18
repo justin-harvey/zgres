@@ -7,7 +7,9 @@
       "!.tsbuild",
       "!.netlify",
       "!netlify/functions/api.mjs",
-      "!node_modules"
+      "!node_modules",
+      "!docs/mockups",
+      "!packages/control-center/public/demo-replay.json"
     ]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
