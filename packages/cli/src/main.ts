@@ -13,7 +13,12 @@
  *   zg audit list     <tenant> [--status open|resolved|all] [--limit N]
  *   zg audit resolve  <tenant> <audit_id> --action approve_mutation|reject_mutation|acknowledge
  *                     --reason "..." --actor <you> --yes
- *   zg audit verify   (checks the global hash chain)
+ *   zg audit verify     (checks the global hash chain and RFC 9162 Merkle checkpoints)
+ *   zg audit checkpoint --actor <you> --yes
+ *
+ * Ring health & governance dashboard (M7/M8):
+ *   zg rings status     <tenant>
+ *   zg dashboard show   <tenant>
  *
  * Approved sleep verdicts that touch Tier 0/1 notes (never applied automatically):
  *   zg verdicts list  <tenant> [--status approved|review|all]
@@ -58,6 +63,7 @@ import pg from "pg";
 import {
   type AdminCtx,
   anchorPromote,
+  auditCheckpoint,
   auditList,
   auditResolve,
   auditVerify,
@@ -74,9 +80,11 @@ import {
   escalationShow,
   escalationTest,
   floorStatus,
+  governanceDashboard,
   ingestParked,
   ingestRequeue,
   noteVerify,
+  ringsStatus,
   tagList,
   tagUnalias,
   verdictApply,
@@ -175,6 +183,17 @@ try {
       if (!r.intact) process.exitCode = 1;
       break;
     }
+    case "audit checkpoint":
+      needActor();
+      write();
+      show(await auditCheckpoint(ctx));
+      break;
+    case "rings status":
+      show(await ringsStatus(ctx, arg(0, "tenant")));
+      break;
+    case "dashboard show":
+      process.stdout.write(await governanceDashboard(ctx, arg(0, "tenant")));
+      break;
     case "verdicts list":
       show(await verdictList(ctx, arg(0, "tenant"), flag("status") ?? "approved"));
       break;

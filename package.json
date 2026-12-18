@@ -28,6 +28,8 @@
     "sleep:tenant": "node scripts/sleep-tenant.ts",
     "bench:sleep": "node bench/sleep-cycle.ts",
     "bench:tokens": "node bench/token-savings.ts",
+    "bench:multihop": "node bench/multihop-eval.ts",
+    "bench:drift": "node bench/drift-suite.ts",
     "zg": "node packages/cli/src/main.ts",
     "mcp": "node packages/mcp/src/main.ts",
     "ui": "node packages/control-center/src/main.ts",
