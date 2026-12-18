@@ -26,14 +26,6 @@ import pg from "pg";
 
 const SYSTEM_TENANT = "00000000-0000-0000-0000-000000000000";
 
-const { values } = parseArgs({
-  options: {
-    json: { type: "string" },
-    only: { type: "string" },
-    "max-hops": { type: "string" },
-  },
-});
-
 /** Facts keyed so queries can name the notes they need. */
 export const CORPUS: Record<string, { content: string; tags: string[] }> = {
   // Chain A, three hops: ledger -> kestrel -> dc-north -> Oslo.
@@ -231,6 +223,14 @@ export function parseSse(text: string): Array<[string, unknown]> {
 }
 
 async function main(): Promise<void> {
+  // Parsed here, not at module load, so other benches can import CORPUS / QUERIES.
+  const { values } = parseArgs({
+    options: {
+      json: { type: "string" },
+      only: { type: "string" },
+      "max-hops": { type: "string" },
+    },
+  });
   const dbUrl = process.env.DATABASE_URL;
   if (!dbUrl) throw new Error("DATABASE_URL is required");
   const maxHops = values["max-hops"] ? Number(values["max-hops"]) : undefined;

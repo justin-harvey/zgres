@@ -1,0 +1,545 @@
+/**
+ * M8: ring migration under real citations (M7 open item "ring stability on
+ * real models"; BACKLOG "SmolLM3 calibration").
+ *
+ * The M7 exit test (db/tests/rings.test.ts) feeds the rings job a seeded
+ * simulation: the same 15 notes are cited every cycle. Here the citations
+ * come from the real pipeline instead: POST /v1/memories/ingest for the
+ * recall-live corpus, then each cycle a skewed question mix through
+ * POST /v1/memories/recall (hot questions every cycle, warm every 2nd, cold
+ * every 4th), the touch worker (applyPendingTouches, doc 02 Query C), and the
+ * `contradictions` + `rings` sleep jobs in their default order. contradictions
+ * must run first: an uncited answer raises an `anchor:cite_retrieved_nodes`
+ * friction flag on a context note, and an unprocessed flag blocks that note's
+ * promotion to core until contradictions closes it. With ZG_CHAT_URL set the citations are whatever SmolLM3
+ * emits; without it the stub chat cites the first three context notes.
+ *
+ * Recall never reads the ring, so the per-cycle signals the rings job reads
+ * (touch_count, cited_count, last_cited_at, edge weights) do not depend on
+ * earlier ring moves. The bench snapshots them after every cycle and then
+ * replays them through the same SQL rings job under other thresholds
+ * (--sweep), which calibrates ring_core_min_citations and
+ * ring_connective_min_touches without asking the model again.
+ *
+ * Writes to system_config (thresholds, and the ground-truth floor unless
+ * --floor): run it on a scratch database only.
+ *
+ * Usage:
+ *   DATABASE_URL=<superuser, scratch db> [ZG_EMBED_URL=... ZG_CHAT_URL=...] \
+ *     node bench/ring-calibration.ts [--cycles 8] [--json out.json] [--floor] [--no-sweep]
+ */
+import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { parseArgs } from "node:util";
+import { bearerAuth, buildServer, newApiKey, parseApiKeys } from "@zgres/api";
+import { chatFromEnv, embedderFromEnv } from "@zgres/llm";
+import { applyPendingTouches, poolTx, runSleepRun, type TxRunner } from "@zgres/store";
+import pg from "pg";
+import { type BenchQuery, CORPUS, parseSse, QUERIES } from "./recall-live.ts";
+
+type Ring = "core" | "connective" | "exterior";
+
+/** How often each recall-live question is asked: 1 = every cycle, 2 = every 2nd, ... */
+const EVERY: Record<string, number> = {
+  "How long are audit logs retained?": 1,
+  "Who signs off on a 2,000 dollar vendor payment?": 1,
+  "In which city does the ledger service run?": 1,
+  kestrel: 2,
+  "What number do I call when the event ingest pipeline breaks?": 2,
+  "Which Node.js version does the mobile API use?": 2,
+  "What do I do when the nightly report export falls over?": 4,
+  "Which data center runs the ledger service?": 4,
+  "What is the boiling point of mercury?": 2,
+  "Who won the 1998 football world cup?": 2,
+};
+
+const SWEEP_CITES = [1, 2, 3, 4, 5];
+const SWEEP_TOUCHES = [2, 3];
+const SWEEP_EDGES = [1, 0];
+const DEFAULT_CITES = 5;
+const DEFAULT_TOUCHES = 3;
+const DEFAULT_EDGES = 1;
+
+interface NoteSignal {
+  touch_count: number;
+  cited_count: number;
+  last_cited_at: string | null;
+}
+
+interface CycleSnapshot {
+  notes: Map<string, NoteSignal>;
+  edges: Map<string, number>;
+}
+
+interface RingCounts {
+  core: number;
+  connective: number;
+  exterior: number;
+}
+
+interface CycleRow extends RingCounts {
+  cycle: number;
+  queries: number;
+  answered: number;
+  answered_with_citation: number;
+  citations: number;
+  promoted_out: number;
+  promoted_core: number;
+  demoted: number;
+  held_floor: number;
+  held_capacity: number;
+}
+
+const num = (v: unknown) => (typeof v === "number" ? v : 0);
+
+async function setConfig(pool: pg.Pool, key: string, value: number): Promise<void> {
+  const r = await pool.query("UPDATE system_config SET value_numeric = $2 WHERE key = $1", [
+    key,
+    value,
+  ]);
+  if (r.rowCount !== 1) throw new Error(`system_config key ${key} not found`);
+}
+
+async function getConfig(pool: pg.Pool, key: string): Promise<number> {
+  const r = await pool.query<{ v: string }>(
+    "SELECT value_numeric::text AS v FROM system_config WHERE key = $1",
+    [key],
+  );
+  if (!r.rows[0]) throw new Error(`system_config key ${key} not found`);
+  return Number(r.rows[0].v);
+}
+
+async function ringsOf(pool: pg.Pool, tenant: string): Promise<Map<string, Ring>> {
+  const r = await pool.query<{ id: string; ring: Ring }>(
+    "SELECT id::text, ring FROM atomic_notes WHERE tenant_id = $1 AND status = 'active'",
+    [tenant],
+  );
+  return new Map(r.rows.map((x) => [x.id, x.ring]));
+}
+
+function countRings(rings: Map<string, Ring>): RingCounts {
+  const c: RingCounts = { core: 0, connective: 0, exterior: 0 };
+  for (const r of rings.values()) c[r]++;
+  return c;
+}
+
+async function snapshot(pool: pg.Pool, tenant: string): Promise<CycleSnapshot> {
+  const n = await pool.query<NoteSignal & { id: string }>(
+    `SELECT id::text, touch_count, cited_count, last_cited_at::text AS last_cited_at
+       FROM atomic_notes WHERE tenant_id = $1`,
+    [tenant],
+  );
+  const e = await pool.query<{ id: string; w: string }>(
+    "SELECT id::text, hebbian_weight::text AS w FROM memory_edges WHERE tenant_id = $1",
+    [tenant],
+  );
+  return {
+    notes: new Map(
+      n.rows.map((r) => [
+        r.id,
+        { touch_count: r.touch_count, cited_count: r.cited_count, last_cited_at: r.last_cited_at },
+      ]),
+    ),
+    edges: new Map(e.rows.map((r) => [r.id, Number(r.w)])),
+  };
+}
+
+async function runRings(workerTx: TxRunner, tenant: string): Promise<Record<string, unknown>> {
+  const r = await runSleepRun(
+    { tx: workerTx, teachers: {} },
+    { tenant, actor: "bench:rings" },
+    null,
+    { trigger: "manual", jobs: ["contradictions", "rings"] },
+  );
+  return (r.stats.rings ?? {}) as Record<string, unknown>;
+}
+
+/** Puts the tenant's notes and edges back to a recorded state (superuser). */
+async function restore(
+  pool: pg.Pool,
+  tenant: string,
+  snap: CycleSnapshot,
+  rings?: Map<string, Ring>,
+): Promise<void> {
+  const ids = [...snap.notes.keys()];
+  const sig = ids.map((id) => snap.notes.get(id) as NoteSignal);
+  await pool.query(
+    `UPDATE atomic_notes n SET touch_count = s.t, cited_count = s.c, last_cited_at = s.l::timestamptz
+       FROM unnest($2::uuid[], $3::int[], $4::int[], $5::text[]) AS s(id, t, c, l)
+      WHERE n.id = s.id AND n.tenant_id = $1`,
+    [
+      tenant,
+      ids,
+      sig.map((s) => s.touch_count),
+      sig.map((s) => s.cited_count),
+      sig.map((s) => s.last_cited_at),
+    ],
+  );
+  if (rings) {
+    const rIds = [...rings.keys()];
+    await pool.query(
+      `UPDATE atomic_notes n SET ring = s.r::memory_ring
+         FROM unnest($2::uuid[], $3::text[]) AS s(id, r)
+        WHERE n.id = s.id AND n.tenant_id = $1 AND n.ring IS DISTINCT FROM s.r::memory_ring`,
+      [tenant, rIds, rIds.map((id) => rings.get(id))],
+    );
+  }
+  // Edges that did not exist yet at this cycle sit at the weight floor (below any ring floor).
+  const all = await pool.query<{ id: string }>(
+    "SELECT id::text FROM memory_edges WHERE tenant_id = $1",
+    [tenant],
+  );
+  const eIds = all.rows.map((r) => r.id);
+  await pool.query(
+    `UPDATE memory_edges e SET hebbian_weight = s.w
+       FROM unnest($2::uuid[], $3::numeric[]) AS s(id, w)
+      WHERE e.id = s.id AND e.tenant_id = $1`,
+    [tenant, eIds, eIds.map((id) => snap.edges.get(id) ?? 0.05)],
+  );
+}
+
+interface Outcome {
+  min_edges: number;
+  min_citations: number;
+  min_touches: number;
+  final: RingCounts;
+  first_core_cycle: number | null;
+  core_keys: string[];
+  core_precision: number;
+  hot_in_core: number;
+  moves_last_3_cycles: number;
+  per_cycle: RingCounts[];
+}
+
+function score(
+  rings: Map<string, Ring>,
+  keyOf: Map<string, string>,
+  needed: Set<string>,
+  hot: Set<string>,
+) {
+  const coreKeys = [...rings.entries()]
+    .filter(([, r]) => r === "core")
+    .map(([id]) => keyOf.get(id) ?? id)
+    .sort();
+  const useful = coreKeys.filter((k) => needed.has(k)).length;
+  return {
+    core_keys: coreKeys,
+    core_precision: coreKeys.length ? Number((useful / coreKeys.length).toFixed(3)) : 0,
+    hot_in_core: coreKeys.filter((k) => hot.has(k)).length,
+  };
+}
+
+function moves(a: Map<string, Ring>, b: Map<string, Ring>): number {
+  let n = 0;
+  for (const [id, r] of b) if (a.get(id) !== r) n++;
+  return n;
+}
+
+async function main(): Promise<void> {
+  const { values } = parseArgs({
+    options: {
+      cycles: { type: "string" },
+      json: { type: "string" },
+      floor: { type: "boolean" },
+      "no-sweep": { type: "boolean" },
+    },
+  });
+  const dbUrl = process.env.DATABASE_URL;
+  if (!dbUrl) throw new Error("DATABASE_URL is required (superuser, scratch database)");
+  const cycles = Number(values.cycles ?? 8);
+
+  const pool = new pg.Pool({ connectionString: dbUrl, max: 4 });
+  const workerTx = poolTx(pool, { role: "zg_worker" });
+  const embedder = embedderFromEnv();
+  const chat = chatFromEnv();
+  const tenant = randomUUID();
+  const { token, entry } = newApiKey(tenant, "ring-calibration");
+  const app = buildServer(
+    {
+      tx: poolTx(pool),
+      embedder,
+      chat,
+      maxAnswerTokens: 256,
+      authenticate: bearerAuth(parseApiKeys(entry)),
+      dbRole: "zg_api",
+    },
+    { logger: false },
+  );
+  const auth = { authorization: `Bearer ${token}` };
+
+  const saved = {
+    floor: await getConfig(pool, "human_ground_truth_floor"),
+    cites: await getConfig(pool, "ring_core_min_citations"),
+    touches: await getConfig(pool, "ring_connective_min_touches"),
+    edges: await getConfig(pool, "ring_connective_min_edges"),
+  };
+  try {
+    if (!values.floor) await setConfig(pool, "human_ground_truth_floor", 0);
+    await setConfig(pool, "ring_core_min_citations", DEFAULT_CITES);
+    await setConfig(pool, "ring_connective_min_touches", DEFAULT_TOUCHES);
+    await setConfig(pool, "ring_connective_min_edges", DEFAULT_EDGES);
+
+    console.error(`tenant ${tenant}  embedder ${embedder.model}  chat ${chat.model}`);
+    const keyOf = new Map<string, string>();
+    let ingestEdges = 0;
+    for (const [key, note] of Object.entries(CORPUS)) {
+      const r = await app.inject({
+        method: "POST",
+        url: "/v1/memories/ingest",
+        headers: auth,
+        payload: { content: note.content, initial_tags: note.tags },
+      });
+      if (r.statusCode !== 201) throw new Error(`ingest ${key}: ${r.statusCode} ${r.body}`);
+      const j = r.json() as { note_id: string; edges_created: unknown[] };
+      keyOf.set(j.note_id, key);
+      ingestEdges += j.edges_created.length;
+    }
+    const initialRings = await ringsOf(pool, tenant);
+    const novelty = await pool.query<{ id: string; nd: string | null }>(
+      "SELECT id::text, novelty_delta::text AS nd FROM atomic_notes WHERE tenant_id = $1",
+      [tenant],
+    );
+    const noveltyOf = new Map(novelty.rows.map((r) => [r.id, r.nd === null ? null : Number(r.nd)]));
+    const coreNovelty = 1 - (await getConfig(pool, "core_likeness_threshold"));
+    console.error(
+      `ingested ${keyOf.size} notes, ${ingestEdges} edges, rings`,
+      countRings(initialRings),
+    );
+
+    const active = QUERIES.filter((q) => EVERY[q.query]);
+    const needed = new Set(active.flatMap((q) => q.needs));
+    const hot = new Set(active.filter((q) => EVERY[q.query] === 1).flatMap((q) => q.needs));
+
+    // Per note: retrieved (in context) and cited counts, from the recall stream.
+    const retrievedBy = new Map<string, number>();
+    const citedBy = new Map<string, number>();
+    const live: CycleRow[] = [];
+    const snaps: CycleSnapshot[] = [];
+    const liveRings: Map<string, Ring>[] = [initialRings];
+    const queryLog: Array<{
+      cycle: number;
+      kind: string;
+      query: string;
+      context: string[];
+      cited: string[];
+      finish: string;
+      ms: number;
+    }> = [];
+
+    for (let cycle = 1; cycle <= cycles; cycle++) {
+      const due: BenchQuery[] = active.filter(
+        (q) => (cycle - 1) % (EVERY[q.query] as number) === 0,
+      );
+      const row: CycleRow = {
+        cycle,
+        queries: due.length,
+        answered: 0,
+        answered_with_citation: 0,
+        citations: 0,
+        promoted_out: 0,
+        promoted_core: 0,
+        demoted: 0,
+        held_floor: 0,
+        held_capacity: 0,
+        core: 0,
+        connective: 0,
+        exterior: 0,
+      };
+      for (const q of due) {
+        const t0 = performance.now();
+        const r = await app.inject({
+          method: "POST",
+          url: "/v1/memories/recall",
+          headers: auth,
+          payload: { query: q.query },
+        });
+        const done = (parseSse(r.body).find(([e]) => e === "complete")?.[1] ?? {}) as {
+          context_note_ids?: string[];
+          citation_ids?: string[];
+          finish_reason?: string;
+        };
+        const ctx = (done.context_note_ids ?? []).filter((id) => keyOf.has(id));
+        const cited = (done.citation_ids ?? []).filter((id) => keyOf.has(id));
+        const finish = done.finish_reason ?? "unknown";
+        if (finish !== "no_context") {
+          row.answered++;
+          if ((done.citation_ids ?? []).length > 0) row.answered_with_citation++;
+        }
+        row.citations += cited.length;
+        for (const id of ctx) retrievedBy.set(id, (retrievedBy.get(id) ?? 0) + 1);
+        for (const id of cited) citedBy.set(id, (citedBy.get(id) ?? 0) + 1);
+        const ms = Math.round(performance.now() - t0);
+        queryLog.push({
+          cycle,
+          kind: q.kind,
+          query: q.query,
+          context: ctx.map((id) => keyOf.get(id) as string),
+          cited: cited.map((id) => keyOf.get(id) as string),
+          finish,
+          ms,
+        });
+        console.error(
+          `c${cycle} [${q.kind}] ${finish} ctx=${ctx.length} cited=${cited.map((id) => keyOf.get(id)).join(",") || "-"} ${ms}ms`,
+        );
+      }
+      const touches = await applyPendingTouches({ tx: workerTx }, { actor: "bench:rings" });
+      if (touches.failed > 0) throw new Error(`touch worker failed: ${JSON.stringify(touches)}`);
+      snaps.push(await snapshot(pool, tenant));
+      const st = await runRings(workerTx, tenant);
+      row.promoted_out = num(st.exterior_to_connective);
+      row.promoted_core = num(st.connective_to_core);
+      row.demoted = num(st.core_to_connective);
+      row.held_floor = num(st.promotion_floor_held);
+      row.held_capacity = num(st.promotion_capacity_held);
+      const rings = await ringsOf(pool, tenant);
+      liveRings.push(rings);
+      Object.assign(row, countRings(rings));
+      live.push(row);
+      console.error(
+        `cycle ${cycle}: rings ${JSON.stringify(countRings(rings))} stats ${JSON.stringify(st)}`,
+      );
+    }
+
+    const finalRings = liveRings[liveRings.length - 1] as Map<string, Ring>;
+    const finalSnap = snaps[snaps.length - 1] as CycleSnapshot;
+    const perNote = [...keyOf.entries()]
+      .map(([id, key]) => ({
+        key,
+        needed: needed.has(key),
+        hot: hot.has(key),
+        retrieved: retrievedBy.get(id) ?? 0,
+        cited_in_stream: citedBy.get(id) ?? 0,
+        touch_count: finalSnap.notes.get(id)?.touch_count ?? 0,
+        cited_count: finalSnap.notes.get(id)?.cited_count ?? 0,
+        novelty_delta: noveltyOf.get(id) ?? null,
+        novelty_ok: (noveltyOf.get(id) ?? 0) >= coreNovelty,
+        linking_edges_ge_floor: 0,
+        ring: finalRings.get(id) ?? "inactive",
+      }))
+      .sort((a, b) => b.cited_count - a.cited_count || b.touch_count - a.touch_count);
+    const strongEdges = await pool.query<{ id: string; n: number }>(
+      `SELECT n.id::text, count(e.id)::int AS n FROM atomic_notes n
+         LEFT JOIN memory_edges e ON (e.source_note_id = n.id OR e.target_note_id = n.id)
+          AND e.hebbian_weight >= $2
+          AND e.relation_type NOT IN ('contradicts', 'superseded_by', 'duplicate_of')
+        WHERE n.tenant_id = $1 GROUP BY n.id`,
+      [tenant, await getConfig(pool, "ring_edge_floor_weight")],
+    );
+    const strongOf = new Map(strongEdges.rows.map((r) => [keyOf.get(r.id), r.n]));
+    for (const p of perNote) p.linking_edges_ge_floor = strongOf.get(p.key) ?? 0;
+
+    const liveScore = score(finalRings, keyOf, needed, hot);
+    const lastMoves = liveRings
+      .slice(-4)
+      .reduce((s, r, i, arr) => (i === 0 ? 0 : s + moves(arr[i - 1] as Map<string, Ring>, r)), 0);
+    const answered = live.reduce((s, r) => s + r.answered, 0);
+    const answeredCited = live.reduce((s, r) => s + r.answered_with_citation, 0);
+
+    // Replay the recorded signals through the rings job under other thresholds.
+    const sweep: Outcome[] = [];
+    if (!values["no-sweep"]) {
+      for (const minEdges of SWEEP_EDGES)
+        for (const minTouches of SWEEP_TOUCHES) {
+          for (const minCites of SWEEP_CITES) {
+            await setConfig(pool, "ring_connective_min_edges", minEdges);
+            await setConfig(pool, "ring_core_min_citations", minCites);
+            await setConfig(pool, "ring_connective_min_touches", minTouches);
+            await restore(
+              pool,
+              tenant,
+              { notes: finalSnap.notes, edges: finalSnap.edges },
+              initialRings,
+            );
+            const perCycle: RingCounts[] = [];
+            const ringHistory: Map<string, Ring>[] = [initialRings];
+            let firstCore: number | null = null;
+            for (let i = 0; i < snaps.length; i++) {
+              await restore(pool, tenant, snaps[i] as CycleSnapshot);
+              await runRings(workerTx, tenant);
+              const r = await ringsOf(pool, tenant);
+              ringHistory.push(r);
+              const c = countRings(r);
+              perCycle.push(c);
+              if (firstCore === null && c.core > 0) firstCore = i + 1;
+            }
+            const fin = ringHistory[ringHistory.length - 1] as Map<string, Ring>;
+            const last = ringHistory
+              .slice(-4)
+              .reduce(
+                (s, r, i, arr) => (i === 0 ? 0 : s + moves(arr[i - 1] as Map<string, Ring>, r)),
+                0,
+              );
+            sweep.push({
+              min_edges: minEdges,
+              min_citations: minCites,
+              min_touches: minTouches,
+              final: countRings(fin),
+              first_core_cycle: firstCore,
+              ...score(fin, keyOf, needed, hot),
+              moves_last_3_cycles: last,
+              per_cycle: perCycle,
+            });
+          }
+        }
+    }
+
+    const summary = {
+      tenant,
+      embedder: embedder.model,
+      chat: chat.model,
+      cycles,
+      floor: values.floor ? "on" : "off",
+      notes: keyOf.size,
+      ingest_edges: ingestEdges,
+      needed_notes: needed.size,
+      hot_notes: hot.size,
+      core_capacity: Math.floor(keyOf.size * (await getConfig(pool, "core_capacity_alert_pct"))),
+      novelty_gate: coreNovelty,
+      queries: queryLog.length,
+      answered,
+      answered_with_citation: answeredCited,
+      citation_rate: answered ? Number((answeredCited / answered).toFixed(3)) : 0,
+      citations_per_answer: answered
+        ? Number((live.reduce((s, r) => s + r.citations, 0) / answered).toFixed(2))
+        : 0,
+      live: {
+        min_citations: DEFAULT_CITES,
+        min_touches: DEFAULT_TOUCHES,
+        min_edges: DEFAULT_EDGES,
+        final: countRings(finalRings),
+        first_core_cycle: live.find((r) => r.core > 0)?.cycle ?? null,
+        ...liveScore,
+        moves_last_3_cycles: lastMoves,
+      },
+    };
+    console.log(JSON.stringify(summary, null, 2));
+    console.log("\ncycle  q  answered  cited  ext  conn  core  +conn  +core  held(floor/cap)");
+    for (const r of live)
+      console.log(
+        `${String(r.cycle).padStart(5)} ${String(r.queries).padStart(2)} ${String(r.answered).padStart(9)} ${String(r.answered_with_citation).padStart(6)} ${String(r.exterior).padStart(4)} ${String(r.connective).padStart(5)} ${String(r.core).padStart(5)} ${String(r.promoted_out).padStart(6)} ${String(r.promoted_core).padStart(6)}  ${r.held_floor}/${r.held_capacity}`,
+      );
+    if (sweep.length) {
+      console.log(
+        "\nedges touches cites  ext conn core  first_core  precision  hot_in_core  moves_last3  core",
+      );
+      for (const s of sweep)
+        console.log(
+          `${String(s.min_edges).padStart(5)} ${String(s.min_touches).padStart(7)} ${String(s.min_citations).padStart(5)}  ${String(s.final.exterior).padStart(3)} ${String(s.final.connective).padStart(4)} ${String(s.final.core).padStart(4)}  ${String(s.first_core_cycle ?? "-").padStart(10)}  ${String(s.core_precision).padStart(9)}  ${String(s.hot_in_core).padStart(11)}  ${String(s.moves_last_3_cycles).padStart(11)}  ${s.core_keys.join(",")}`,
+        );
+    }
+    if (values.json)
+      await writeFile(
+        values.json,
+        `${JSON.stringify({ summary, cycles: live, per_note: perNote, sweep, queries: queryLog }, null, 2)}\n`,
+      );
+  } finally {
+    await setConfig(pool, "human_ground_truth_floor", saved.floor);
+    await setConfig(pool, "ring_core_min_citations", saved.cites);
+    await setConfig(pool, "ring_connective_min_touches", saved.touches);
+    await setConfig(pool, "ring_connective_min_edges", saved.edges);
+    await app.close();
+    await pool.end();
+  }
+}
+
+if (import.meta.main) await main();
