@@ -89,17 +89,21 @@ async function graph(s: Session, tenant: string, weights: number[], candidate: n
 const spread = (lo: number, hi: number, n: number) =>
   Array.from({ length: n }, (_, i) => Math.round((lo + ((hi - lo) * i) / (n - 1)) * 10000) / 10000);
 
-test("adaptive floor: off by default, the fixed floor applies as before", { skip }, () =>
+test("adaptive floor: on by default; an owner can turn it off for one tenant", { skip }, () =>
   inTx(async (s) => {
     await floorOff(s);
-    const c = await graph(s, TENANT_A, spread(0.24, 0.34, 24), 0.34);
-    const r = await rings(s, TENANT_A);
+    const a = await graph(s, TENANT_A, spread(0.24, 0.34, 24), 0.34);
+    const b = await graph(s, TENANT_B, spread(0.24, 0.34, 24), 0.34);
+    await set(s, TENANT_B, "ring_floor_adaptive", 0);
+    const ra = await rings(s, TENANT_A);
+    const rb = await rings(s, TENANT_B);
+    assert.deepEqual([ra.floor.mode, ra.floor.effective], ["adaptive", 0.35]);
     assert.deepEqual(
-      [r.floor.mode, r.floor.reason, r.floor.effective],
+      [rb.floor.mode, rb.floor.reason, rb.floor.effective],
       ["fixed", "adaptive_off", 0.4],
     );
-    assert.equal(r.promoted, 0);
-    assert.equal(await ringOf(s, c), "exterior");
+    assert.equal(await ringOf(s, a), "exterior");
+    assert.equal(await ringOf(s, b), "exterior");
   }),
 );
 
@@ -132,10 +136,6 @@ test("adaptive floor: a sparse graph's floor steps down to its p75 and rings mov
     assert.equal(Number(r2.floor.previous), 0.35);
     assert.deepEqual([r2.floor.effective, r2.floor.reason, r2.promoted], [0.3183, "at_target", 1]);
     assert.equal(await ringOf(s, c), "connective");
-
-    // Tenant B has not opted in.
-    await graph(s, TENANT_B, spread(0.24, 0.34, 24), 0.34);
-    assert.equal((await rings(s, TENANT_B)).floor.mode, "fixed");
   }),
 );
 

@@ -26,11 +26,12 @@
  *
  * Usage:
  *   DATABASE_URL=<superuser, scratch db> [ZG_EMBED_URL=... ZG_CHAT_URL=...] \
- *     node bench/ring-calibration.ts [--cycles 8] [--json out.json] [--floor] [--no-sweep] [--adaptive]
+ *     node bench/ring-calibration.ts [--cycles 8] [--json out.json] [--floor] [--no-sweep] [--fixed]
  *
- * --adaptive turns on the adaptive ring edge floor (ADR-0001 D28) for the
- * live cycles; pair it with --no-sweep (replays would read the live runs'
- * floor history).
+ * The adaptive ring edge floor (ADR-0001 D28) is on by default (0037);
+ * --fixed turns it off for the run (the fixed ring_edge_floor_weight). With
+ * the adaptive floor, pair the run with --no-sweep (replays would read the
+ * live runs' floor history).
  */
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
@@ -248,7 +249,7 @@ async function main(): Promise<void> {
       json: { type: "string" },
       floor: { type: "boolean" },
       "no-sweep": { type: "boolean" },
-      adaptive: { type: "boolean" },
+      fixed: { type: "boolean" },
     },
   });
   const dbUrl = process.env.DATABASE_URL;
@@ -286,7 +287,7 @@ async function main(): Promise<void> {
     await setConfig(pool, "ring_core_min_citations", DEFAULT_CITES);
     await setConfig(pool, "ring_connective_min_touches", DEFAULT_TOUCHES);
     await setConfig(pool, "ring_connective_min_edges", DEFAULT_EDGES);
-    await setConfig(pool, "ring_floor_adaptive", values.adaptive ? 1 : 0);
+    if (values.fixed) await setConfig(pool, "ring_floor_adaptive", 0);
 
     console.error(`tenant ${tenant}  embedder ${embedder.model}  chat ${chat.model}`);
     const keyOf = new Map<string, string>();
@@ -506,7 +507,7 @@ async function main(): Promise<void> {
       chat: chat.model,
       cycles,
       floor: values.floor ? "on" : "off",
-      edge_floor: values.adaptive ? "adaptive" : "fixed",
+      edge_floor: values.fixed ? "fixed" : "adaptive (install default)",
       edge_floor_by_cycle: live.map((r) => r.edge_floor),
       notes: keyOf.size,
       ingest_edges: ingestEdges,
