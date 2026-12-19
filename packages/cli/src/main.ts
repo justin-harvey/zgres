@@ -18,6 +18,7 @@
  *
  * Ring health & governance dashboard (M7/M8):
  *   zg rings status     <tenant>
+ *   zg rings floor      <tenant>   (edge floor the next run would use: fixed, or adaptive and why)
  *   zg dashboard show   <tenant>
  *
  * Approved sleep verdicts that touch Tier 0/1 notes (never applied automatically):
@@ -43,6 +44,12 @@
  * Parked ingest jobs:
  *   zg ingest parked  <tenant>
  *   zg ingest requeue <tenant> [--note <note_id>] --actor <you> --yes
+ *
+ * Per-tenant config overrides (ADR-0001 D27; ring thresholds, bounded, audited):
+ *   zg config show    <tenant>   (install value, override and bounds for each key)
+ *   zg config set     <tenant> <key> <value> --reason "..." --actor <you> --yes
+ *   zg config reset   <tenant> <key> --reason "..." --actor <you> --yes
+ *   Takes effect at the tenant's next sleep run; the run records the values in stats.rings.config.
  *
  * Per-tenant escalation model (ADR-0004 ESC-2, ESC-3):
  *   zg escalation show          <tenant>
@@ -70,6 +77,9 @@ import {
   axiomList,
   axiomUpsert,
   CliError,
+  configReset,
+  configSet,
+  configShow,
   type EscalationMode,
   type EscalationPolicyEndpointKind,
   escalationConsent,
@@ -84,6 +94,8 @@ import {
   ingestParked,
   ingestRequeue,
   noteVerify,
+  parseConfigValue,
+  ringsFloor,
   ringsStatus,
   tagList,
   tagUnalias,
@@ -191,6 +203,9 @@ try {
     case "rings status":
       show(await ringsStatus(ctx, arg(0, "tenant")));
       break;
+    case "rings floor":
+      show(await ringsFloor(ctx, arg(0, "tenant")));
+      break;
     case "dashboard show":
       process.stdout.write(await governanceDashboard(ctx, arg(0, "tenant")));
       break;
@@ -249,6 +264,21 @@ try {
       needActor();
       write();
       show(await ingestRequeue(ctx, arg(0, "tenant"), flag("note")));
+      break;
+    case "config show":
+      show(await configShow(ctx, arg(0, "tenant")));
+      break;
+    case "config set": {
+      needActor();
+      write();
+      const value = parseConfigValue(pos[2]);
+      show(await configSet(ctx, arg(0, "tenant"), arg(1, "key"), value, flag("reason")));
+      break;
+    }
+    case "config reset":
+      needActor();
+      write();
+      show(await configReset(ctx, arg(0, "tenant"), arg(1, "key"), flag("reason")));
       break;
     case "escalation show":
       show(await escalationShow(ctx, arg(0, "tenant")));

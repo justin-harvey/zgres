@@ -214,6 +214,17 @@ export async function ringsStatus(a: AdminCtx, tenant: string) {
   };
 }
 
+/**
+ * The ring edge floor the tenant's next rings run would use, and how it was
+ * chosen (fixed, or adaptive from the edge-weight percentile; ADR-0001 D28).
+ */
+export async function ringsFloor(a: AdminCtx, tenant: string) {
+  return asAdmin(a, tenant, async (db) => {
+    const { rows } = await db.query<{ r: Record<string, unknown> }>("SELECT zg_ring_floor() AS r");
+    return rows[0]?.r;
+  });
+}
+
 /** Formats a compact terminal dashboard of audit, ring, floor, and checkpoint health. */
 export async function governanceDashboard(a: AdminCtx, tenant: string): Promise<string> {
   if (!UUID_RE.test(tenant)) throw new CliError("tenant must be a uuid");
@@ -443,6 +454,87 @@ export async function ingestRequeue(a: AdminCtx, tenant: string, noteId?: string
       noteId?.toLowerCase() ?? null,
     ]);
     return { requeued: rows[0]?.n ?? 0 };
+  });
+}
+
+// --- Per-tenant config overrides (migration 0035, ADR-0001 D27) -------------
+
+export interface TenantConfigRow {
+  key: string;
+  install_value: number | null;
+  override_value: number | null;
+  effective_value: number | null;
+  source: "tenant" | "install";
+  min_value: number;
+  max_value: number;
+  integer_only: boolean;
+  set_by: string | null;
+  reason: string | null;
+  updated_at: string | null;
+}
+
+const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+
+/** Every key a tenant may override, with the install value, override and bounds. */
+export async function configShow(a: AdminCtx, tenant: string): Promise<TenantConfigRow[]> {
+  return asAdmin(a, tenant, async (db) => {
+    const { rows } = await db.query<Record<string, unknown>>(
+      "SELECT key, install_value, override_value, effective_value, source, min_value, max_value, integer_only, set_by, reason, updated_at::text FROM zg_tenant_config()",
+    );
+    return rows.map((r) => ({
+      key: r.key as string,
+      install_value: num(r.install_value),
+      override_value: num(r.override_value),
+      effective_value: num(r.effective_value),
+      source: r.source as "tenant" | "install",
+      min_value: Number(r.min_value),
+      max_value: Number(r.max_value),
+      integer_only: r.integer_only as boolean,
+      set_by: (r.set_by as string | null) ?? null,
+      reason: (r.reason as string | null) ?? null,
+      updated_at: (r.updated_at as string | null) ?? null,
+    }));
+  });
+}
+
+/** Parses a config value; bounds and whole-number rules are the database's. */
+export function parseConfigValue(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === "") throw new CliError("config set: missing <value>");
+  const v = Number(raw);
+  if (!Number.isFinite(v)) throw new CliError(`config set: <value> must be a number, got ${raw}`);
+  return v;
+}
+
+export async function configSet(
+  a: AdminCtx,
+  tenant: string,
+  key: string,
+  value: number,
+  reason: string | undefined,
+) {
+  const why = requireReason(reason);
+  return asAdmin(a, tenant, async (db) => {
+    const { rows } = await db.query<{ r: unknown }>(
+      "SELECT zg_admin_set_config($1, $2::numeric, $3) AS r",
+      [key, String(value), why],
+    );
+    return rows[0]?.r;
+  });
+}
+
+export async function configReset(
+  a: AdminCtx,
+  tenant: string,
+  key: string,
+  reason: string | undefined,
+) {
+  const why = requireReason(reason);
+  return asAdmin(a, tenant, async (db) => {
+    const { rows } = await db.query<{ r: unknown }>("SELECT zg_admin_reset_config($1, $2) AS r", [
+      key,
+      why,
+    ]);
+    return rows[0]?.r;
   });
 }
 

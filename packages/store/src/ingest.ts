@@ -314,7 +314,7 @@ export async function enrichInTx(
   const cfg = await config(db);
   const threshold = cfg.get("core_likeness_threshold") ?? DEFAULT_CORE_LIKENESS_THRESHOLD;
   const k = cfg.get("ingest_knn_k") ?? 5;
-  const minSim = cfg.get("ingest_edge_min_similarity") ?? 0.6;
+  const minSim = cfg.get("ingest_edge_min_similarity") ?? 0.48;
   const vec = toVectorLiteral(vector);
   await db.query("SET LOCAL hnsw.iterative_scan = relaxed_order");
 

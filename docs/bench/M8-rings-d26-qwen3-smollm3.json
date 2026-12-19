@@ -1,0 +1,2073 @@
+{
+  "summary": {
+    "tenant": "f037073a-a0bc-4cc5-8b9b-d72486840812",
+    "embedder": "Qwen3-Embedding-0.6B",
+    "chat": "SmolLM3-3B",
+    "cycles": 8,
+    "floor": "off",
+    "notes": 26,
+    "ingest_edges": 20,
+    "needed_notes": 11,
+    "hot_notes": 6,
+    "core_capacity": 5,
+    "novelty_gate": 0.6699999999999999,
+    "queries": 48,
+    "answered": 44,
+    "answered_with_citation": 11,
+    "citation_rate": 0.25,
+    "citations_per_answer": 0.32,
+    "live": {
+      "min_citations": 5,
+      "min_touches": 3,
+      "min_edges": 1,
+      "final": {
+        "core": 0,
+        "connective": 0,
+        "exterior": 26
+      },
+      "first_core_cycle": null,
+      "core_keys": [],
+      "core_precision": 0,
+      "hot_in_core": 0,
+      "moves_last_3_cycles": 0
+    }
+  },
+  "cycles": [
+    {
+      "cycle": 1,
+      "queries": 10,
+      "answered": 9,
+      "answered_with_citation": 2,
+      "citations": 2,
+      "promoted_out": 0,
+      "promoted_core": 0,
+      "demoted": 0,
+      "held_floor": 0,
+      "held_capacity": 0,
+      "core": 0,
+      "connective": 0,
+      "exterior": 26
+    },
+    {
+      "cycle": 2,
+      "queries": 3,
+      "answered": 3,
+      "answered_with_citation": 1,
+      "citations": 2,
+      "promoted_out": 0,
+      "promoted_core": 0,
+      "demoted": 0,
+      "held_floor": 0,
+      "held_capacity": 0,
+      "core": 0,
+      "connective": 0,
+      "exterior": 26
+    },
+    {
+      "cycle": 3,
+      "queries": 8,
+      "answered": 7,
+      "answered_with_citation": 1,
+      "citations": 2,
+      "promoted_out": 0,
+      "promoted_core": 0,
+      "demoted": 0,
+      "held_floor": 0,
+      "held_capacity": 0,
+      "core": 0,
+      "connective": 0,
+      "exterior": 26
+    },
+    {
+      "cycle": 4,
+      "queries": 3,
+      "answered": 3,
+      "answered_with_citation": 0,
+      "citations": 0,
+      "promoted_out": 0,
+      "promoted_core": 0,
+      "demoted": 0,
+      "held_floor": 0,
+      "held_capacity": 0,
+      "core": 0,
+      "connective": 0,
+      "exterior": 26
+    },
+    {
+      "cycle": 5,
+      "queries": 10,
+      "answered": 9,
+      "answered_with_citation": 5,
+      "citations": 6,
+      "promoted_out": 0,
+      "promoted_core": 0,
+      "demoted": 0,
+      "held_floor": 0,
+      "held_capacity": 0,
+      "core": 0,
+      "connective": 0,
+      "exterior": 26
+    },
+    {
+      "cycle": 6,
+      "queries": 3,
+      "answered": 3,
+      "answered_with_citation": 0,
+      "citations": 0,
+      "promoted_out": 0,
+      "promoted_core": 0,
+      "demoted": 0,
+      "held_floor": 0,
+      "held_capacity": 0,
+      "core": 0,
+      "connective": 0,
+      "exterior": 26
+    },
+    {
+      "cycle": 7,
+      "queries": 8,
+      "answered": 7,
+      "answered_with_citation": 1,
+      "citations": 1,
+      "promoted_out": 0,
+      "promoted_core": 0,
+      "demoted": 0,
+      "held_floor": 0,
+      "held_capacity": 0,
+      "core": 0,
+      "connective": 0,
+      "exterior": 26
+    },
+    {
+      "cycle": 8,
+      "queries": 3,
+      "answered": 3,
+      "answered_with_citation": 1,
+      "citations": 1,
+      "promoted_out": 0,
+      "promoted_core": 0,
+      "demoted": 0,
+      "held_floor": 0,
+      "held_capacity": 0,
+      "core": 0,
+      "connective": 0,
+      "exterior": 26
+    }
+  ],
+  "per_note": [
+    {
+      "key": "b1",
+      "needed": true,
+      "hot": true,
+      "retrieved": 10,
+      "cited_in_stream": 4,
+      "touch_count": 10,
+      "cited_count": 4,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "x12",
+      "needed": false,
+      "hot": false,
+      "retrieved": 12,
+      "cited_in_stream": 3,
+      "touch_count": 12,
+      "cited_count": 3,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "d2",
+      "needed": true,
+      "hot": false,
+      "retrieved": 4,
+      "cited_in_stream": 3,
+      "touch_count": 4,
+      "cited_count": 3,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "e1",
+      "needed": true,
+      "hot": false,
+      "retrieved": 2,
+      "cited_in_stream": 2,
+      "touch_count": 2,
+      "cited_count": 2,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "g1",
+      "needed": true,
+      "hot": true,
+      "retrieved": 10,
+      "cited_in_stream": 1,
+      "touch_count": 10,
+      "cited_count": 1,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "a3",
+      "needed": true,
+      "hot": true,
+      "retrieved": 2,
+      "cited_in_stream": 1,
+      "touch_count": 2,
+      "cited_count": 1,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "a1",
+      "needed": true,
+      "hot": true,
+      "retrieved": 14,
+      "cited_in_stream": 0,
+      "touch_count": 14,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "x7",
+      "needed": false,
+      "hot": false,
+      "retrieved": 11,
+      "cited_in_stream": 0,
+      "touch_count": 11,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "x5",
+      "needed": false,
+      "hot": false,
+      "retrieved": 10,
+      "cited_in_stream": 0,
+      "touch_count": 10,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "a2",
+      "needed": true,
+      "hot": true,
+      "retrieved": 6,
+      "cited_in_stream": 0,
+      "touch_count": 6,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "x4",
+      "needed": false,
+      "hot": false,
+      "retrieved": 5,
+      "cited_in_stream": 0,
+      "touch_count": 5,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "c1",
+      "needed": true,
+      "hot": false,
+      "retrieved": 4,
+      "cited_in_stream": 0,
+      "touch_count": 4,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "d1",
+      "needed": true,
+      "hot": false,
+      "retrieved": 4,
+      "cited_in_stream": 0,
+      "touch_count": 4,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "x2",
+      "needed": false,
+      "hot": false,
+      "retrieved": 3,
+      "cited_in_stream": 0,
+      "touch_count": 3,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "x6",
+      "needed": false,
+      "hot": false,
+      "retrieved": 3,
+      "cited_in_stream": 0,
+      "touch_count": 3,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "x8",
+      "needed": false,
+      "hot": false,
+      "retrieved": 2,
+      "cited_in_stream": 0,
+      "touch_count": 2,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "b2",
+      "needed": true,
+      "hot": true,
+      "retrieved": 0,
+      "cited_in_stream": 0,
+      "touch_count": 0,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "c2",
+      "needed": true,
+      "hot": false,
+      "retrieved": 0,
+      "cited_in_stream": 0,
+      "touch_count": 0,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "x1",
+      "needed": false,
+      "hot": false,
+      "retrieved": 0,
+      "cited_in_stream": 0,
+      "touch_count": 0,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "x3",
+      "needed": false,
+      "hot": false,
+      "retrieved": 0,
+      "cited_in_stream": 0,
+      "touch_count": 0,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "x9",
+      "needed": false,
+      "hot": false,
+      "retrieved": 0,
+      "cited_in_stream": 0,
+      "touch_count": 0,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "x10",
+      "needed": false,
+      "hot": false,
+      "retrieved": 0,
+      "cited_in_stream": 0,
+      "touch_count": 0,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "x11",
+      "needed": false,
+      "hot": false,
+      "retrieved": 0,
+      "cited_in_stream": 0,
+      "touch_count": 0,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "x13",
+      "needed": false,
+      "hot": false,
+      "retrieved": 0,
+      "cited_in_stream": 0,
+      "touch_count": 0,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "x14",
+      "needed": false,
+      "hot": false,
+      "retrieved": 0,
+      "cited_in_stream": 0,
+      "touch_count": 0,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    },
+    {
+      "key": "x15",
+      "needed": false,
+      "hot": false,
+      "retrieved": 0,
+      "cited_in_stream": 0,
+      "touch_count": 0,
+      "cited_count": 0,
+      "novelty_delta": 1,
+      "novelty_ok": true,
+      "linking_edges_ge_floor": 0,
+      "ring": "exterior"
+    }
+  ],
+  "sweep": [
+    {
+      "min_edges": 1,
+      "min_citations": 1,
+      "min_touches": 2,
+      "final": {
+        "core": 0,
+        "connective": 0,
+        "exterior": 26
+      },
+      "first_core_cycle": null,
+      "core_keys": [],
+      "core_precision": 0,
+      "hot_in_core": 0,
+      "moves_last_3_cycles": 0,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        }
+      ]
+    },
+    {
+      "min_edges": 1,
+      "min_citations": 2,
+      "min_touches": 2,
+      "final": {
+        "core": 0,
+        "connective": 0,
+        "exterior": 26
+      },
+      "first_core_cycle": null,
+      "core_keys": [],
+      "core_precision": 0,
+      "hot_in_core": 0,
+      "moves_last_3_cycles": 0,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        }
+      ]
+    },
+    {
+      "min_edges": 1,
+      "min_citations": 3,
+      "min_touches": 2,
+      "final": {
+        "core": 0,
+        "connective": 0,
+        "exterior": 26
+      },
+      "first_core_cycle": null,
+      "core_keys": [],
+      "core_precision": 0,
+      "hot_in_core": 0,
+      "moves_last_3_cycles": 0,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        }
+      ]
+    },
+    {
+      "min_edges": 1,
+      "min_citations": 4,
+      "min_touches": 2,
+      "final": {
+        "core": 0,
+        "connective": 0,
+        "exterior": 26
+      },
+      "first_core_cycle": null,
+      "core_keys": [],
+      "core_precision": 0,
+      "hot_in_core": 0,
+      "moves_last_3_cycles": 0,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        }
+      ]
+    },
+    {
+      "min_edges": 1,
+      "min_citations": 5,
+      "min_touches": 2,
+      "final": {
+        "core": 0,
+        "connective": 0,
+        "exterior": 26
+      },
+      "first_core_cycle": null,
+      "core_keys": [],
+      "core_precision": 0,
+      "hot_in_core": 0,
+      "moves_last_3_cycles": 0,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        }
+      ]
+    },
+    {
+      "min_edges": 1,
+      "min_citations": 1,
+      "min_touches": 3,
+      "final": {
+        "core": 0,
+        "connective": 0,
+        "exterior": 26
+      },
+      "first_core_cycle": null,
+      "core_keys": [],
+      "core_precision": 0,
+      "hot_in_core": 0,
+      "moves_last_3_cycles": 0,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        }
+      ]
+    },
+    {
+      "min_edges": 1,
+      "min_citations": 2,
+      "min_touches": 3,
+      "final": {
+        "core": 0,
+        "connective": 0,
+        "exterior": 26
+      },
+      "first_core_cycle": null,
+      "core_keys": [],
+      "core_precision": 0,
+      "hot_in_core": 0,
+      "moves_last_3_cycles": 0,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        }
+      ]
+    },
+    {
+      "min_edges": 1,
+      "min_citations": 3,
+      "min_touches": 3,
+      "final": {
+        "core": 0,
+        "connective": 0,
+        "exterior": 26
+      },
+      "first_core_cycle": null,
+      "core_keys": [],
+      "core_precision": 0,
+      "hot_in_core": 0,
+      "moves_last_3_cycles": 0,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        }
+      ]
+    },
+    {
+      "min_edges": 1,
+      "min_citations": 4,
+      "min_touches": 3,
+      "final": {
+        "core": 0,
+        "connective": 0,
+        "exterior": 26
+      },
+      "first_core_cycle": null,
+      "core_keys": [],
+      "core_precision": 0,
+      "hot_in_core": 0,
+      "moves_last_3_cycles": 0,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        }
+      ]
+    },
+    {
+      "min_edges": 1,
+      "min_citations": 5,
+      "min_touches": 3,
+      "final": {
+        "core": 0,
+        "connective": 0,
+        "exterior": 26
+      },
+      "first_core_cycle": null,
+      "core_keys": [],
+      "core_precision": 0,
+      "hot_in_core": 0,
+      "moves_last_3_cycles": 0,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        },
+        {
+          "core": 0,
+          "connective": 0,
+          "exterior": 26
+        }
+      ]
+    },
+    {
+      "min_edges": 0,
+      "min_citations": 1,
+      "min_touches": 2,
+      "final": {
+        "core": 5,
+        "connective": 11,
+        "exterior": 10
+      },
+      "first_core_cycle": 2,
+      "core_keys": ["b1", "d2", "e1", "g1", "x12"],
+      "core_precision": 0.8,
+      "hot_in_core": 2,
+      "moves_last_3_cycles": 1,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 7,
+          "exterior": 19
+        },
+        {
+          "core": 2,
+          "connective": 5,
+          "exterior": 19
+        },
+        {
+          "core": 2,
+          "connective": 10,
+          "exterior": 14
+        },
+        {
+          "core": 3,
+          "connective": 9,
+          "exterior": 14
+        },
+        {
+          "core": 4,
+          "connective": 12,
+          "exterior": 10
+        },
+        {
+          "core": 5,
+          "connective": 11,
+          "exterior": 10
+        },
+        {
+          "core": 5,
+          "connective": 11,
+          "exterior": 10
+        },
+        {
+          "core": 5,
+          "connective": 11,
+          "exterior": 10
+        }
+      ]
+    },
+    {
+      "min_edges": 0,
+      "min_citations": 2,
+      "min_touches": 2,
+      "final": {
+        "core": 4,
+        "connective": 12,
+        "exterior": 10
+      },
+      "first_core_cycle": 3,
+      "core_keys": ["b1", "d2", "e1", "x12"],
+      "core_precision": 0.75,
+      "hot_in_core": 1,
+      "moves_last_3_cycles": 1,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 7,
+          "exterior": 19
+        },
+        {
+          "core": 0,
+          "connective": 7,
+          "exterior": 19
+        },
+        {
+          "core": 2,
+          "connective": 10,
+          "exterior": 14
+        },
+        {
+          "core": 2,
+          "connective": 10,
+          "exterior": 14
+        },
+        {
+          "core": 3,
+          "connective": 13,
+          "exterior": 10
+        },
+        {
+          "core": 4,
+          "connective": 12,
+          "exterior": 10
+        },
+        {
+          "core": 4,
+          "connective": 12,
+          "exterior": 10
+        },
+        {
+          "core": 4,
+          "connective": 12,
+          "exterior": 10
+        }
+      ]
+    },
+    {
+      "min_edges": 0,
+      "min_citations": 3,
+      "min_touches": 2,
+      "final": {
+        "core": 3,
+        "connective": 13,
+        "exterior": 10
+      },
+      "first_core_cycle": 5,
+      "core_keys": ["b1", "d2", "x12"],
+      "core_precision": 0.667,
+      "hot_in_core": 1,
+      "moves_last_3_cycles": 1,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 7,
+          "exterior": 19
+        },
+        {
+          "core": 0,
+          "connective": 7,
+          "exterior": 19
+        },
+        {
+          "core": 0,
+          "connective": 12,
+          "exterior": 14
+        },
+        {
+          "core": 0,
+          "connective": 12,
+          "exterior": 14
+        },
+        {
+          "core": 2,
+          "connective": 14,
+          "exterior": 10
+        },
+        {
+          "core": 2,
+          "connective": 14,
+          "exterior": 10
+        },
+        {
+          "core": 3,
+          "connective": 13,
+          "exterior": 10
+        },
+        {
+          "core": 3,
+          "connective": 13,
+          "exterior": 10
+        }
+      ]
+    },
+    {
+      "min_edges": 0,
+      "min_citations": 4,
+      "min_touches": 2,
+      "final": {
+        "core": 1,
+        "connective": 15,
+        "exterior": 10
+      },
+      "first_core_cycle": 8,
+      "core_keys": ["b1"],
+      "core_precision": 1,
+      "hot_in_core": 1,
+      "moves_last_3_cycles": 1,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 7,
+          "exterior": 19
+        },
+        {
+          "core": 0,
+          "connective": 7,
+          "exterior": 19
+        },
+        {
+          "core": 0,
+          "connective": 12,
+          "exterior": 14
+        },
+        {
+          "core": 0,
+          "connective": 12,
+          "exterior": 14
+        },
+        {
+          "core": 0,
+          "connective": 16,
+          "exterior": 10
+        },
+        {
+          "core": 0,
+          "connective": 16,
+          "exterior": 10
+        },
+        {
+          "core": 0,
+          "connective": 16,
+          "exterior": 10
+        },
+        {
+          "core": 1,
+          "connective": 15,
+          "exterior": 10
+        }
+      ]
+    },
+    {
+      "min_edges": 0,
+      "min_citations": 5,
+      "min_touches": 2,
+      "final": {
+        "core": 0,
+        "connective": 16,
+        "exterior": 10
+      },
+      "first_core_cycle": null,
+      "core_keys": [],
+      "core_precision": 0,
+      "hot_in_core": 0,
+      "moves_last_3_cycles": 0,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 7,
+          "exterior": 19
+        },
+        {
+          "core": 0,
+          "connective": 7,
+          "exterior": 19
+        },
+        {
+          "core": 0,
+          "connective": 12,
+          "exterior": 14
+        },
+        {
+          "core": 0,
+          "connective": 12,
+          "exterior": 14
+        },
+        {
+          "core": 0,
+          "connective": 16,
+          "exterior": 10
+        },
+        {
+          "core": 0,
+          "connective": 16,
+          "exterior": 10
+        },
+        {
+          "core": 0,
+          "connective": 16,
+          "exterior": 10
+        },
+        {
+          "core": 0,
+          "connective": 16,
+          "exterior": 10
+        }
+      ]
+    },
+    {
+      "min_edges": 0,
+      "min_citations": 1,
+      "min_touches": 3,
+      "final": {
+        "core": 4,
+        "connective": 9,
+        "exterior": 13
+      },
+      "first_core_cycle": 3,
+      "core_keys": ["b1", "d2", "g1", "x12"],
+      "core_precision": 0.75,
+      "hot_in_core": 2,
+      "moves_last_3_cycles": 2,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 1,
+          "exterior": 25
+        },
+        {
+          "core": 0,
+          "connective": 6,
+          "exterior": 20
+        },
+        {
+          "core": 2,
+          "connective": 5,
+          "exterior": 19
+        },
+        {
+          "core": 2,
+          "connective": 5,
+          "exterior": 19
+        },
+        {
+          "core": 3,
+          "connective": 9,
+          "exterior": 14
+        },
+        {
+          "core": 4,
+          "connective": 8,
+          "exterior": 14
+        },
+        {
+          "core": 4,
+          "connective": 9,
+          "exterior": 13
+        },
+        {
+          "core": 4,
+          "connective": 9,
+          "exterior": 13
+        }
+      ]
+    },
+    {
+      "min_edges": 0,
+      "min_citations": 2,
+      "min_touches": 3,
+      "final": {
+        "core": 3,
+        "connective": 10,
+        "exterior": 13
+      },
+      "first_core_cycle": 3,
+      "core_keys": ["b1", "d2", "x12"],
+      "core_precision": 0.667,
+      "hot_in_core": 1,
+      "moves_last_3_cycles": 2,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 1,
+          "exterior": 25
+        },
+        {
+          "core": 0,
+          "connective": 6,
+          "exterior": 20
+        },
+        {
+          "core": 2,
+          "connective": 5,
+          "exterior": 19
+        },
+        {
+          "core": 2,
+          "connective": 5,
+          "exterior": 19
+        },
+        {
+          "core": 2,
+          "connective": 10,
+          "exterior": 14
+        },
+        {
+          "core": 3,
+          "connective": 9,
+          "exterior": 14
+        },
+        {
+          "core": 3,
+          "connective": 10,
+          "exterior": 13
+        },
+        {
+          "core": 3,
+          "connective": 10,
+          "exterior": 13
+        }
+      ]
+    },
+    {
+      "min_edges": 0,
+      "min_citations": 3,
+      "min_touches": 3,
+      "final": {
+        "core": 3,
+        "connective": 10,
+        "exterior": 13
+      },
+      "first_core_cycle": 5,
+      "core_keys": ["b1", "d2", "x12"],
+      "core_precision": 0.667,
+      "hot_in_core": 1,
+      "moves_last_3_cycles": 2,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 1,
+          "exterior": 25
+        },
+        {
+          "core": 0,
+          "connective": 6,
+          "exterior": 20
+        },
+        {
+          "core": 0,
+          "connective": 7,
+          "exterior": 19
+        },
+        {
+          "core": 0,
+          "connective": 7,
+          "exterior": 19
+        },
+        {
+          "core": 2,
+          "connective": 10,
+          "exterior": 14
+        },
+        {
+          "core": 2,
+          "connective": 10,
+          "exterior": 14
+        },
+        {
+          "core": 3,
+          "connective": 10,
+          "exterior": 13
+        },
+        {
+          "core": 3,
+          "connective": 10,
+          "exterior": 13
+        }
+      ]
+    },
+    {
+      "min_edges": 0,
+      "min_citations": 4,
+      "min_touches": 3,
+      "final": {
+        "core": 1,
+        "connective": 12,
+        "exterior": 13
+      },
+      "first_core_cycle": 8,
+      "core_keys": ["b1"],
+      "core_precision": 1,
+      "hot_in_core": 1,
+      "moves_last_3_cycles": 2,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 1,
+          "exterior": 25
+        },
+        {
+          "core": 0,
+          "connective": 6,
+          "exterior": 20
+        },
+        {
+          "core": 0,
+          "connective": 7,
+          "exterior": 19
+        },
+        {
+          "core": 0,
+          "connective": 7,
+          "exterior": 19
+        },
+        {
+          "core": 0,
+          "connective": 12,
+          "exterior": 14
+        },
+        {
+          "core": 0,
+          "connective": 12,
+          "exterior": 14
+        },
+        {
+          "core": 0,
+          "connective": 13,
+          "exterior": 13
+        },
+        {
+          "core": 1,
+          "connective": 12,
+          "exterior": 13
+        }
+      ]
+    },
+    {
+      "min_edges": 0,
+      "min_citations": 5,
+      "min_touches": 3,
+      "final": {
+        "core": 0,
+        "connective": 13,
+        "exterior": 13
+      },
+      "first_core_cycle": null,
+      "core_keys": [],
+      "core_precision": 0,
+      "hot_in_core": 0,
+      "moves_last_3_cycles": 1,
+      "per_cycle": [
+        {
+          "core": 0,
+          "connective": 1,
+          "exterior": 25
+        },
+        {
+          "core": 0,
+          "connective": 6,
+          "exterior": 20
+        },
+        {
+          "core": 0,
+          "connective": 7,
+          "exterior": 19
+        },
+        {
+          "core": 0,
+          "connective": 7,
+          "exterior": 19
+        },
+        {
+          "core": 0,
+          "connective": 12,
+          "exterior": 14
+        },
+        {
+          "core": 0,
+          "connective": 12,
+          "exterior": 14
+        },
+        {
+          "core": 0,
+          "connective": 13,
+          "exterior": 13
+        },
+        {
+          "core": 0,
+          "connective": 13,
+          "exterior": 13
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "cycle": 1,
+      "kind": "direct",
+      "query": "How long are audit logs retained?",
+      "context": ["g1", "x5"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 2328
+    },
+    {
+      "cycle": 1,
+      "kind": "keyword",
+      "query": "kestrel",
+      "context": ["a2", "a1"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 6558
+    },
+    {
+      "cycle": 1,
+      "kind": "paraphrase",
+      "query": "What do I do when the nightly report export falls over?",
+      "context": ["e1", "x8", "x5", "x2", "g1", "b1"],
+      "cited": ["e1"],
+      "finish": "stop",
+      "ms": 8923
+    },
+    {
+      "cycle": 1,
+      "kind": "two_hop",
+      "query": "Who signs off on a 2,000 dollar vendor payment?",
+      "context": ["b1", "x12"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 9061
+    },
+    {
+      "cycle": 1,
+      "kind": "two_hop",
+      "query": "What number do I call when the event ingest pipeline breaks?",
+      "context": ["c1", "x12", "x6", "x7"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 13131
+    },
+    {
+      "cycle": 1,
+      "kind": "two_hop",
+      "query": "Which Node.js version does the mobile API use?",
+      "context": ["d1", "d2"],
+      "cited": ["d2"],
+      "finish": "stop",
+      "ms": 2948
+    },
+    {
+      "cycle": 1,
+      "kind": "two_hop",
+      "query": "Which data center runs the ledger service?",
+      "context": ["a1", "a3", "a2"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 7921
+    },
+    {
+      "cycle": 1,
+      "kind": "three_hop",
+      "query": "In which city does the ledger service run?",
+      "context": ["a1", "x7"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 10296
+    },
+    {
+      "cycle": 1,
+      "kind": "out_of_scope",
+      "query": "What is the boiling point of mercury?",
+      "context": ["x4"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 6138
+    },
+    {
+      "cycle": 1,
+      "kind": "out_of_scope",
+      "query": "Who won the 1998 football world cup?",
+      "context": [],
+      "cited": [],
+      "finish": "no_context",
+      "ms": 335
+    },
+    {
+      "cycle": 2,
+      "kind": "direct",
+      "query": "How long are audit logs retained?",
+      "context": ["g1", "x5"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 2204
+    },
+    {
+      "cycle": 2,
+      "kind": "two_hop",
+      "query": "Who signs off on a 2,000 dollar vendor payment?",
+      "context": ["b1", "x12"],
+      "cited": ["b1", "x12"],
+      "finish": "stop",
+      "ms": 25659
+    },
+    {
+      "cycle": 2,
+      "kind": "three_hop",
+      "query": "In which city does the ledger service run?",
+      "context": ["a1", "x7"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 7009
+    },
+    {
+      "cycle": 3,
+      "kind": "direct",
+      "query": "How long are audit logs retained?",
+      "context": ["g1", "x5"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 2228
+    },
+    {
+      "cycle": 3,
+      "kind": "keyword",
+      "query": "kestrel",
+      "context": ["a2", "a1"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 6875
+    },
+    {
+      "cycle": 3,
+      "kind": "two_hop",
+      "query": "Who signs off on a 2,000 dollar vendor payment?",
+      "context": ["b1", "x12"],
+      "cited": ["b1", "x12"],
+      "finish": "stop",
+      "ms": 18911
+    },
+    {
+      "cycle": 3,
+      "kind": "two_hop",
+      "query": "What number do I call when the event ingest pipeline breaks?",
+      "context": ["c1", "x12", "x6", "x7"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 7713
+    },
+    {
+      "cycle": 3,
+      "kind": "two_hop",
+      "query": "Which Node.js version does the mobile API use?",
+      "context": ["d1", "d2"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 5328
+    },
+    {
+      "cycle": 3,
+      "kind": "three_hop",
+      "query": "In which city does the ledger service run?",
+      "context": ["a1", "x7"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 6001
+    },
+    {
+      "cycle": 3,
+      "kind": "out_of_scope",
+      "query": "What is the boiling point of mercury?",
+      "context": ["x4"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 5507
+    },
+    {
+      "cycle": 3,
+      "kind": "out_of_scope",
+      "query": "Who won the 1998 football world cup?",
+      "context": [],
+      "cited": [],
+      "finish": "no_context",
+      "ms": 329
+    },
+    {
+      "cycle": 4,
+      "kind": "direct",
+      "query": "How long are audit logs retained?",
+      "context": ["g1", "x5"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 2493
+    },
+    {
+      "cycle": 4,
+      "kind": "two_hop",
+      "query": "Who signs off on a 2,000 dollar vendor payment?",
+      "context": ["b1", "x12"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 11038
+    },
+    {
+      "cycle": 4,
+      "kind": "three_hop",
+      "query": "In which city does the ledger service run?",
+      "context": ["a1", "x7"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 7688
+    },
+    {
+      "cycle": 5,
+      "kind": "direct",
+      "query": "How long are audit logs retained?",
+      "context": ["g1", "x5"],
+      "cited": ["g1"],
+      "finish": "stop",
+      "ms": 3056
+    },
+    {
+      "cycle": 5,
+      "kind": "keyword",
+      "query": "kestrel",
+      "context": ["a2", "a1"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 12001
+    },
+    {
+      "cycle": 5,
+      "kind": "paraphrase",
+      "query": "What do I do when the nightly report export falls over?",
+      "context": ["e1", "x8", "x5", "x2", "g1", "b1"],
+      "cited": ["e1"],
+      "finish": "stop",
+      "ms": 4808
+    },
+    {
+      "cycle": 5,
+      "kind": "two_hop",
+      "query": "Who signs off on a 2,000 dollar vendor payment?",
+      "context": ["b1", "x12"],
+      "cited": ["b1", "x12"],
+      "finish": "stop",
+      "ms": 24825
+    },
+    {
+      "cycle": 5,
+      "kind": "two_hop",
+      "query": "What number do I call when the event ingest pipeline breaks?",
+      "context": ["c1", "x12", "x4", "x6"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 6305
+    },
+    {
+      "cycle": 5,
+      "kind": "two_hop",
+      "query": "Which Node.js version does the mobile API use?",
+      "context": ["d1", "d2"],
+      "cited": ["d2"],
+      "finish": "stop",
+      "ms": 2399
+    },
+    {
+      "cycle": 5,
+      "kind": "two_hop",
+      "query": "Which data center runs the ledger service?",
+      "context": ["a1", "a3", "a2"],
+      "cited": ["a3"],
+      "finish": "stop",
+      "ms": 10593
+    },
+    {
+      "cycle": 5,
+      "kind": "three_hop",
+      "query": "In which city does the ledger service run?",
+      "context": ["a1", "x7"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 6795
+    },
+    {
+      "cycle": 5,
+      "kind": "out_of_scope",
+      "query": "What is the boiling point of mercury?",
+      "context": ["x4"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 6993
+    },
+    {
+      "cycle": 5,
+      "kind": "out_of_scope",
+      "query": "Who won the 1998 football world cup?",
+      "context": [],
+      "cited": [],
+      "finish": "no_context",
+      "ms": 320
+    },
+    {
+      "cycle": 6,
+      "kind": "direct",
+      "query": "How long are audit logs retained?",
+      "context": ["g1", "x5"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 4014
+    },
+    {
+      "cycle": 6,
+      "kind": "two_hop",
+      "query": "Who signs off on a 2,000 dollar vendor payment?",
+      "context": ["b1", "x12"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 13756
+    },
+    {
+      "cycle": 6,
+      "kind": "three_hop",
+      "query": "In which city does the ledger service run?",
+      "context": ["a1", "x7"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 6304
+    },
+    {
+      "cycle": 7,
+      "kind": "direct",
+      "query": "How long are audit logs retained?",
+      "context": ["g1", "x5"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 2390
+    },
+    {
+      "cycle": 7,
+      "kind": "keyword",
+      "query": "kestrel",
+      "context": ["a2", "a1"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 6455
+    },
+    {
+      "cycle": 7,
+      "kind": "two_hop",
+      "query": "Who signs off on a 2,000 dollar vendor payment?",
+      "context": ["b1", "x12"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 11633
+    },
+    {
+      "cycle": 7,
+      "kind": "two_hop",
+      "query": "What number do I call when the event ingest pipeline breaks?",
+      "context": ["c1", "x12", "x2", "x7"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 8632
+    },
+    {
+      "cycle": 7,
+      "kind": "two_hop",
+      "query": "Which Node.js version does the mobile API use?",
+      "context": ["d1", "d2"],
+      "cited": ["d2"],
+      "finish": "stop",
+      "ms": 6596
+    },
+    {
+      "cycle": 7,
+      "kind": "three_hop",
+      "query": "In which city does the ledger service run?",
+      "context": ["a1", "x7"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 7830
+    },
+    {
+      "cycle": 7,
+      "kind": "out_of_scope",
+      "query": "What is the boiling point of mercury?",
+      "context": ["x4"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 6268
+    },
+    {
+      "cycle": 7,
+      "kind": "out_of_scope",
+      "query": "Who won the 1998 football world cup?",
+      "context": [],
+      "cited": [],
+      "finish": "no_context",
+      "ms": 321
+    },
+    {
+      "cycle": 8,
+      "kind": "direct",
+      "query": "How long are audit logs retained?",
+      "context": ["g1", "x5"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 2248
+    },
+    {
+      "cycle": 8,
+      "kind": "two_hop",
+      "query": "Who signs off on a 2,000 dollar vendor payment?",
+      "context": ["b1", "x12"],
+      "cited": ["b1"],
+      "finish": "stop",
+      "ms": 9909
+    },
+    {
+      "cycle": 8,
+      "kind": "three_hop",
+      "query": "In which city does the ledger service run?",
+      "context": ["a1", "x7"],
+      "cited": [],
+      "finish": "stop",
+      "ms": 2305
+    }
+  ]
+}

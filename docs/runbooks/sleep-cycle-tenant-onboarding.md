@@ -206,6 +206,28 @@ If an alias is wrong (two tags that only look alike), undo it. The tag is then n
 pnpm zg tag unalias <tenant> <tag_id> --reason "author is not auth" --actor <you> --yes
 ```
 
+## Step 11 (optional): tune this tenant's ring thresholds (M8)
+
+The ring thresholds (`ring_edge_floor_weight` and the other `ring_*` promotion keys) default to the install's `system_config` values. If `zg rings status` shows a tenant whose exterior never moves, for example a small knowledge base whose edges sit under the 0.40 floor, override them for that tenant only (ADR-0001 D27). Values are bounded, need a human admin session and a reason, and every change is audited:
+
+```bash
+pnpm zg config show  <tenant>                        # install value, override and bounds per key
+pnpm zg config set   <tenant> ring_edge_floor_weight 0.25 --reason "edges start at 0.24-0.34" --actor <you> --yes
+pnpm zg config reset <tenant> ring_edge_floor_weight --reason "back to install default" --actor <you> --yes
+```
+
+The change applies from the tenant's next sleep run. Each run records the values it used, and which were overrides, in `sleep_runs.stats.rings.config`.
+
+By default the floor follows the tenant's own graph (ADR-0001 D28): the 75th percentile of its linking-edge weights, kept within `ring_floor_min` and `ring_floor_max` (0.20 and 0.50), moving at most 0.05 per run, and only once the tenant has 20 linking edges (below that the fixed `ring_edge_floor_weight` applies). Preview it, or turn it off for a tenant that should use a fixed number:
+
+```bash
+pnpm zg rings floor <tenant>                         # the floor the next run would use, and why
+pnpm zg config set <tenant> ring_floor_adaptive 0 --reason "use the fixed floor here" --actor <you> --yes
+pnpm zg config set <tenant> ring_floor_max 0.45 --reason "cap for this tenant" --actor <you> --yes   # optional
+```
+
+Each run records how it chose the floor in `sleep_runs.stats.rings.floor`.
+
 ## Reproducing this for a new deployment
 
 The same sequence, start to finish, for a new organization on a fresh database:
