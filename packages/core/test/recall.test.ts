@@ -309,6 +309,8 @@ test("evaluateHydrationHint returns deterministic hints across core, local, and 
     }),
     "hydrate_external_source",
   );
+  // LFC-5 follow-up (a): max_hops == 3 alone no longer routes upstream; the
+  // depth-3 frontier must hold a lossy/procedural projected card.
   assert.equal(
     evaluateHydrationHint({
       notes: [coreHit],
@@ -316,7 +318,7 @@ test("evaluateHydrationHint returns deterministic hints across core, local, and 
       maxDepth: 3,
       ambiguous: false,
     }),
-    "hydrate_external_source",
+    evaluateHydrationHint({ notes: [coreHit], contradictions: 0, maxDepth: 0, ambiguous: false }),
   );
   assert.equal(
     evaluateHydrationHint({
