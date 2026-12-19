@@ -62,6 +62,7 @@ import {
   resolveTenantSecret,
   resumeRecall,
   type TenantEscalationPolicyRecord,
+  walkPathIds,
 } from "@zgres/store";
 import type { Caller } from "./auth.ts";
 import { runExternalHydrate } from "./external-hydration.ts";
@@ -1055,6 +1056,7 @@ export async function runRecall(
   const touchId = touch ? await touch : null;
   const citedEdges = ctxEdges.filter((n) => cited.has(n.id)).map((n) => n.edge_id as string);
   const uncitedEdges = ctxEdges.filter((n) => !cited.has(n.id)).map((n) => n.edge_id as string);
+  const pathNodeIds = walkPathIds(found.notes, cited, contextIds);
   const events: RecallSystemEvent[] = [];
   if (escalated) {
     events.push({
@@ -1092,6 +1094,7 @@ export async function runRecall(
                 cited_node_ids: citationIds,
                 cited_edge_ids: citedEdges,
                 uncited_edge_ids: uncitedEdges,
+                path_node_ids: pathNodeIds,
                 contradiction_detected: contradictionSurfaced,
               },
             }
