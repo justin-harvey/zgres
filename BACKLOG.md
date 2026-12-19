@@ -2,18 +2,53 @@
 
 Living list of open items. Milestone scope lives in `BUILD-PLAN.md`; this file tracks open engineering work across milestones.
 
-## ▶ NEXT SESSION PICKUP
-- **Updated:** 2026-12-18 (late) · **Branch:** `main` @ `8843bb0` + this backlog commit, pushed. M0 to M8, SME-0 to SME-6, CC-1 to CC-6, ADR-0006 LFC-1 to LFC-5, the MuSiQue loader and the SmolLM3 ring calibration are all merged to `main`. Handoff: `docs/handoffs/HANDOFF-2026-12-18-ring-floor.md`.
+## ▶ NEXT SESSION PICKUP (priority order)
+- **Updated:** 2026-12-19 · **Branch:** `main` @ `9e47a07`, pushed, clean. M0 to M8, SME-0 to SME-6, CC-1 to CC-6, LFC-1 to LFC-5, the MuSiQue loader, the SmolLM3 ring calibration and the LFC-5 (a) `max_hops` fix are all on `main`. Handoffs: `docs/handoffs/HANDOFF-2026-12-18-ring-floor.md` (rings) and `HANDOFF-2026-12-19-priorities.md` (this list).
+- **Last verified gates (2026-12-18, `9e47a07`):** typecheck, lint 0 errors, 185/185 unit, 156/156 DB (fresh scratch database), `bench:tokens` gate 92.9% stub / 91.0% Qwen3.
+- **How to test:** `psql` is not on the host; create a scratch DB with `docker exec zgres-zettel-db-1 psql -U postgres -c "CREATE DATABASE <name>"`, then `pnpm db:migrate` and `pnpm test:db` with `DATABASE_URL` from `~/zgres/deploy/.env` (port 55432). Never migrate the dev DB `zettel_gres` without Justin's OK (P0).
+
+### P0. Unblock the demo (needs Justin)
+1. **Migrate databases to 0037.** Dev DB `zettel_gres` is below 0034 (`pnpm db:migrate`). Demo Supabase `zgres-demo` is at **0024**, so the live Netlify deploy runs `main` against an old schema; migrate it through the management API (needs a token), re-seed if needed. 0037 turns the adaptive ring floor on for every tenant on that database.
+2. **Route the newer endpoints in the Netlify function** after the demo migration: `/api/v1/review/conflicts*` (CC-4), `/v1/metrics/context-efficiency` (LFC-5 f), LFC/M8 routes.
+
+### P1. Before `v1.0.0` (agent-doable, no decision needed)
+3. **Core ring is empty under SmolLM3 (citation-gated).** Count notes on a cited answer's walk path (anchor to cited note) as a weaker citation in the touch worker (Query C), behind a config key; re-run `pnpm bench:rings` (M8.md 2b to 2d). Distractors such as x12 must stay out of core; `ring_core_min_citations` stays 5.
+4. **Re-check the adaptive floor and `ring_floor_min_sample` 20 on MuSiQue.** The 26-note bench sat exactly at 20 edges and 3 of 7 promotions were distractors. Needs a `--dataset` path in `bench:rings` (reuse `bench/musique-loader.ts`).
+5. **Multi-hop precision on dense graphs** (entity graph -10.1% F1 vs oracle +48.8%, 9 to 16 notes returned): (a) traversed-note cap or path-score + query-similarity reranker after `traverse()` in `packages/store/src/recall.ts`; (b) narrower entity linking / edge pruning, using `--embed-cache /tmp/musique-qwen3-cache.json` (~1 min a run); (c) `ANALYZE atomic_notes` after bulk seeding in `bench/multihop-eval.ts`.
+
+### P2. Calibration before real tenants (agent-doable with a labelled set)
+6. **SME router `final_score` can exceed 1**, so the 0.85 confidence gate has no fixed meaning (Recall quality section). Define its range or gate on cosine.
+7. **Clean-up clustering 0.33 is too loose on Qwen3** (merged 11 of 44 distinct notes; Flow D perimeter-vs-perimeter). Calibrate before any real tenant runs clean-up.
+8. **Likeness floor + `core_likeness_threshold`** (Carried forward from M2) and **`RECALL_MIN_SIMILARITY` 0.45** (from M3): build the labelled pair set (`bench/likeness-calibration.ts`), make both `system_config` keys.
+
+### P3. Decisions for Justin
+9. Relax ADR-0005 "never auto-pick" for the local Qwen contradiction judge (Tier 2 unverified only, confidence >= ~0.85, else suggest). Step 1 (shadow only) can be built without the decision.
+10. Constitution notes crowd the 3 anchors (9 of 24 slots): gate them separately or raise their similarity bar.
+11. New tenants start paused under the 15% floor: onboarding verification pass, or change `ground_truth_min_cluster_size` 10 / waiver 7 days.
+12. GHCR images on every `main` push or tags only (tags today).
+13. Anthropic credentials on the worker host (live Claude teacher never run end to end).
+
+### P4. Ready-to-build follow-ups (pick any; details in their sections below)
+- CC-6 (b) audit hash-chain verify route + button; CC-4 (a) in-session interview contradiction catch, (c) `external_ref_id` inheritance on reconciled/scoped notes.
+- M7 open: Job 6 parallel-path compression, Job 3 hub tag split, recall/ingest alias resolution.
+- LFC-5 (b) compact index wire / lower index budget, (c) rule-rail precision, (d) rail in `full`/`summary`, (g) confirm bench byte-identical across runs.
+- LFC-4 (b) upstream argument mapping, (c) MCP client byte cap, (d) English-only procedural intent, (f) per-tenant upstream call cap.
+- CC-5 (a) hosted OAuth install, (b) Discord Gateway relay, (c) ClickUp webhook auto-register, (d) tie live-captured notes to connection, (e) backfill in the worker, (f) real Slack smoke test.
+- Qwen judge Step 1 (shadow): Qwen3 chat container + labelled contradiction set.
+
+### P5. Hardening and ops debt (before internet exposure or real load)
+- MCP auth is API keys only: OAuth 2.1 / JWT for `zettel-mcp` (the API has JWT since CC-1) before exposing it.
+- Supabase profile never run on a live project (dry-run `docs/runbooks/supabase.md`).
+- Safety: no semantic verifier (`anchor:api_contract_stability`); `axiom:no_harm` is four phrases.
+- Ops: worker healthcheck, branch protection on `main`, API-keys table with revocation, image size, quick start timing, fold `sleep:tenant` into `zg`, MCP progress notifications.
+- Performance: BM25/IDF lexical rank, lexical on large tenants, touch worker under saturation, audit-chain lock contention under load, floor evaluation cost on 100k notes, CPU TTFT, token estimate via `/tokenize`, re-embedding path after a model change, re-run `bench/sleep-cycle.ts` with a verified share.
+
+## Recent history (2026-12-18, detail for the priorities above)
+- **LFC-5 (a) `max_hops` fix (2026-12-18, `9e47a07`, pushed):** the first cut (`c6e7ba5`, `lossy || procedural`) was a no-op on the bench (every procedural card is lossy); now uses `projectedNeedsSource`. External hints 14 -> 5 (stub) / 19 -> 7 (Qwen3), upstream calls unchanged; `docs/bench/LFC.md` finding 1.
 - **Landed (ring calibration, merged `8843bb0`):** migrations 0034 (D26 ingest edges at cosine >= 0.48), 0035 (D27 per-tenant config overrides: allow-list with bounds, human-admin only, every change on the audit chain; `pnpm zg config show|set|reset`), 0036 + 0037 (D28 adaptive ring edge floor, ON by default: p75 of the tenant's linking-edge weights, clamped [0.20, 0.50], <= 0.05 per run, fixed floor under 20 edges; `pnpm zg rings floor <tenant>`; runs record `stats.rings.floor` and `stats.rings.config`). Real-model evidence M8.md 2d: 7 exterior to connective moves in 8 cycles vs 0 with the fixed floor; core still 0.
-- **TODO after the ring merge (pick up here):**
-  1. **Migrate databases to 0037 (needs Justin's OK; demo needs a Supabase management-API token).** Local dev DB `zettel_gres` (docker `zgres-zettel-db-1`, port 55432) is not at 0034 yet: `pnpm db:migrate` with `DATABASE_URL` from `deploy/.env`. Demo Supabase `zgres-demo` is at 0024 (lacks 0025-0037), so the Netlify deploy of `main` runs new code against the old schema; migrate it the way 0024 was applied (management API), then re-seed if needed. Note 0037 turns the adaptive floor on for every tenant on that database.
-  2. **Core under SmolLM3 is empty (citation-gated).** Connective -> core needs `atomic_notes.cited_count` >= 5, and SmolLM3 cites about 32-39% of answers and almost never the chain notes behind multi-hop answers (a1 retrieved 14x, cited 0x). Proposal: count notes on the cited answer's walk path (the path from an anchor to a cited note) as a weaker citation signal in the touch worker (Query C), behind a config key, and re-run `pnpm bench:rings` (M8.md 2b to 2d) watching core precision (distractors such as x12 must stay out; `ring_core_min_citations` 5 stays).
-  3. **Re-check the adaptive floor and `ring_floor_min_sample` 20 on the MuSiQue set** before `v1.0.0`. The 26-note bench corpus produced exactly 20 linking edges, so it sat right at the threshold; on a larger, denser graph confirm the p75 floor stays selective (3 of 7 promoted notes were distractors on the small corpus) and that 20 is a sensible minimum. Use `bench/musique-loader.ts` data through `bench:rings` (needs a `--dataset` path there) or a MuSiQue-seeded tenant.
 - **Landed earlier this session:** `lfc-control-center-projections` (`da3aa4f`, merged `cd2eab6`): Review queue **Projections** tab (LFC-3 follow-up b: sources list, last sync summary, held-card review callout from open `lfc:projection_sync` audit rows, JSON graph projection form) + per-source LFC-4 federation settings editor (LFC-4 follow-up a) in `packages/control-center` and `packages/store/src/projection.ts`. Earlier today on `main`: `cc6-c-overview-last-night` (`2278c3b`) and `lfc5-e-context-efficiency-tile` (`8908eef`).
 - **Verified gates (2026-12-18, tree with the LFC-5 (a) `max_hops` fix):** `pnpm typecheck` passed, `pnpm lint` passed (0 errors), `pnpm test` 185/185, `pnpm test:db` 156/156 on a fresh scratch database, `pnpm bench:tokens` gate passes on stub (92.9%) and Qwen3-Embedding (91.0%).
 - **Earlier gates (2026-12-18, merged tree `8843bb0`):** `pnpm typecheck` passed, `pnpm lint` passed (0 errors), `pnpm test` 184/184 unit tests passed (including 5/5 in `bench/test/musique-loader.test.ts`), `pnpm test:db` 156/156 on a fresh database.
-- **Open decisions for Justin:** (1) LFC-5 follow-up (a) resolved and verified 2026-12-18 (frontier rule, see LFC-5 follow-ups); (2) relaxing ADR-0005 "never auto-pick" for the local Qwen judge (CC-4 proposal).
-- **Demo:** the live Netlify deploy serves `main`, but demo Supabase is still at `0024` (lacks 0025-0037); new LFC/M8 routes are not routed by the Netlify function. Migrating the demo needs Justin's OK and a management-API token.
 - **Real-model multi-hop + precision pass (2026-12-18, branch `m8-real-model-multihop`, merged to `main` 3e0ef95 2026-12-18):** on Qwen3 the walk lost precision (multi-hop -4.7% vs flat RAG) by expanding weak single-retriever anchors. Fix = ADR-0001 D25: only anchors >= 0.7 of the top RRF score seed the walk. Qwen3 multi-hop lift now +5.27%, 3-hop +33.2%, recall 100%; token bench still passes (93.0%). Also: bench latency excludes the query embed; `--debug` and `--seed-ratio` flags. Evidence `docs/bench/M8.md` 1b and 1c. Behaviour change: the `max_hops` external hint fires a little less (LFC-3 DB test updated).
 - **MuSiQue `--dataset` evaluation (2026-12-18, branch `m8-musique-dataset`, merged to `main` ecd68b7 2026-12-18):** added `bench/musique-loader.ts` + `bench/test/musique-loader.test.ts` (direct MuSiQue JSONL support in `pnpm bench:multihop -- --dataset`, non-oracle `entity` and `oracle` edge modes, `--limit`, `--hops`, `--max-hops`, `--max-forks`, `--batch-size`, `--embed-cache`, `by_kind` breakdown, `embedQuery()` parity for Flat RAG). On 60 balanced MuSiQue dev queries (718 paragraphs, Qwen3-Embedding-0.6B, fresh DB per run): `oracle` clean graph = **+48.80% F1 lift** (recall 0.414 -> 0.767, passes 20% gate across 2/3/4-hop); non-oracle `entity` graph = recall 0.413 -> 0.708 (+71.7% recall; 4-hop +25.39% F1 at 2x2), overall F1 -10.11% (2x2) to -31.93% (3x3) due to fan-out (9 to 16 notes returned). Evidence in `docs/bench/M8.md` 1d.
 - **SmolLM3 ring calibration (2026-12-18, branch `m8-smollm3-ring-calibration`, merged to `main` 2026-12-18):** `pnpm bench:rings` (`bench/ring-calibration.ts`) drives ring migration with real citations; evidence `docs/bench/M8.md` 2b. Finding: on Qwen3 + SmolLM3 **no note changes ring in 8 cycles** with the default D21 structural floor, because Qwen3 ingest leaves almost no edges (chain links at cosine 0.48 to 0.69 vs `ingest_edge_min_similarity` 0.60) and provisional edge weight is cosine / 2, under the 0.40 `ring_edge_floor_weight`. SmolLM3 cites 38.6% of answers (0/8 three-hop). `ring_core_min_citations` 5 holds (lower values let a mis-cited distractor into core).
@@ -23,10 +58,6 @@ Living list of open items. Milestone scope lives in `BUILD-PLAN.md`; this file t
   - **Built (2026-12-18): adaptive ring floor, ADR-0001 D28, migration 0036; ON by default since 0037 (Justin, 2026-12-18).** With `ring_floor_adaptive` 1 the edge floor follows the p75 of the tenant's linking-edge weights, clamped to [0.20, 0.50], at most 0.05 per run, fixed floor under 20 edges; all keys per-tenant (D27); `pnpm zg rings floor <tenant>` previews it; runs record `stats.rings.floor`. Real-model evidence M8.md 2d: 7 exterior to connective in 8 cycles (4 needed, 3 distractors) vs 0 fixed; core still 0 (citation-gated).
   - **Decided (Justin):** adaptive on by default, `ring_floor_min_sample` starts at 20; both configurable per tenant (D27). **Still open:** re-check both on the MuSiQue set (the bench corpus sat exactly at 20 edges). Core under SmolLM3 still needs the walk-path citation idea below.
   - **Also open:** citation-driven core misses chain notes under SmolLM3 (a1 retrieved 14x, cited 0x); consider counting notes on the cited answer's walk path.
-- **Next concrete steps:**
-  1. **Multi-hop precision on noisy/dense graphs (close the `-10.1%` entity vs `+48.8%` oracle gap before `v1.0.0`):** (a) add a traversed-note cap / top-K budget or path-score + query-similarity reranker after `traverse()` in `packages/store/src/recall.ts` so dense graphs do not return 9 to 20 notes; (b) test narrower entity-linking / sleep-cycle edge pruning (e.g., higher edge-weight floor or directional title-mention-only edges) using `--embed-cache /tmp/musique-qwen3-cache.json` (~1 min per run); (c) run `ANALYZE atomic_notes` after bulk seeding in `bench/multihop-eval.ts` to verify HNSW/FTS latency on 700+ paragraph corpora.
-  2. **SmolLM3 calibration** before tagging `v1.0.0`: the ring half is done (D26 to D28 merged, rings move on real models); still open = core under SmolLM3 (citation-gated, walk-path citation idea above) and re-checking the adaptive floor and `min_sample` 20 on MuSiQue.
-  3. **Ready-to-build follow-ups:** CC-4 conflict follow-ups (a) in-session interview contradiction catch & (c) `external_ref_id` inheritance on reconciled/scoped notes (`packages/llm/src/interviewer.ts`, `packages/store/src/conflicts.ts`), CC-6 (b) audit hash-chain verify route/button, or M7 open items (Job 6 parallel-path compression, Job 3 hub tag split, alias resolution).
 
 ## Next up
 - **Done:** M0 to M7 and Multi-Channel SME (`SME-0` to `SME-6`) are merged to `main`, with `v0.1.0` published to GHCR (`ghcr.io/justin-harvey/zgres:0.1.0`, MIT) and a read-only demo at `https://z-gres.netlify.app`.
@@ -70,13 +101,13 @@ Living list of open items. Milestone scope lives in `BUILD-PLAN.md`; this file t
   Both models are already cached in the `models` volume.
 - **App profile:** `deploy/quickstart.sh` (or `docker compose -f deploy/docker-compose.yml --profile app up -d`) adds `zettel-migrate`, `zettel-api` (8787), `zettel-mcp` (8788) and `zettel-worker`, from the `zgres:local` image. The dev `deploy/.env` does not hold the app-profile values yet; the quick start writes them. Never `down -v`: it deletes the shared `zgres_models` volume.
 - **Databases:**
-  - The dev database is `zettel_gres`, migrated through 0031.
+  - The dev database is `zettel_gres`, migrated through 0031 (P0 item 1 takes it to 0037, with Justin's OK).
   - `zg_bench` (1.6 GB) holds the 100k-note bench corpus. Drop it when you don't need it; `pnpm bench:corpus` rebuilds it in about 2.5 minutes. The M4 touch bench changed its edge weights and touch counts and set `atomic_notes` fillfactor 85 there (experiment); rebuild it before comparing recall latency with M3.
 - **Environment for tests:** `DATABASE_URL=postgresql://postgres:<POSTGRES_PASSWORD from deploy/.env>@127.0.0.1:<ZG_DB_PORT>/zettel_gres`, then `pnpm test:db`.
 - **Real models:** set `ZG_EMBED_URL=http://127.0.0.1:8081` and `ZG_CHAT_URL=http://127.0.0.1:8082`. Without them the deterministic stubs are used.
 
 ## Recall quality (from `bench:recall-live`, 2026-12-16)
-- **Edges too sparse for multi-hop.** (Threshold lowered to 0.48 in D26 / migration 0034, 20 edges per 26 notes; see M8.md 2c.) Calibrate `ingest_edge_min_similarity` on Qwen3 (0.6 yields 1 edge per 26 notes), and/or add entity-overlap edges at ingest, and/or have the sleep cycle propose links. Re-run `pnpm bench:recall-live` after each change; target: two_hop and three_hop pass via `traversed_nodes > 0`.
+- **Edges too sparse for multi-hop (largely addressed by D26 to D28; remaining work is P1 item 5).** (Threshold lowered to 0.48 in D26 / migration 0034, 20 edges per 26 notes; see M8.md 2c.) Calibrate `ingest_edge_min_similarity` on Qwen3 (0.6 yields 1 edge per 26 notes), and/or add entity-overlap edges at ingest, and/or have the sleep cycle propose links. Re-run `pnpm bench:recall-live` after each change; target: two_hop and three_hop pass via `traversed_nodes > 0`.
 - **Constitution crowds the 3 anchors** (9 of 24 context slots). Decide (Justin): gate constitution notes separately from the anchor count, or raise their similarity bar. ADR-0001 D15 says recall sees them; it does not say they should compete for anchors.
 - **Citation rate** with SmolLM3 still about 1 in 3.
 
@@ -105,7 +136,7 @@ Living list of open items. Milestone scope lives in `BUILD-PLAN.md`; this file t
 - **Token estimate:** the context builder counts four characters per token, which undercounted a digit-heavy bench prompt by about 15% (docs/bench/M3.md). If SmolLM3 overruns its context on code-heavy or non-English notes, switch to llama.cpp's `/tokenize` for the final fit.
 - **CPU TTFT:** about 24 ms per prompt token on the i7-1255U, so a full 1,200-token context takes about 30 s to the first token (docs/bench/M3.md). Options: a GPU profile (M7), a smaller default `token_budget`, or reusing a cached prefix.
 - **SmolLM3 drops citations** on short answers. M4 measured it (docs/bench/M4.md) and discloses uncited answers under `anchor:cite_retrieved_nodes` rather than redrafting.
-- **Interactive routing** (`qualifying_question`, `route_sessions`) is M7; recall accepts the fields and runs non-interactively.
+- **Done in M7 (migration 0019):** interactive routing (`qualifying_question`, `route_sessions`).
 - **Lexical ranking has no rarity weighting:** `ts_rank_cd` scores a rare term (a project name) the same as a common one ("cycle"), so lexical ties are frequent. Consider an IDF-weighted rank or BM25 (for example via a `pg_search`-style extension) at M8.
 - **Lexical recall on large tenants:** the OR'd tsquery ranks every matching note before taking 50. Watch Query A latency as tenants grow; a common-word query on a big tenant is the worst case.
 
@@ -118,19 +149,19 @@ Living list of open items. Milestone scope lives in `BUILD-PLAN.md`; this file t
 
 ## Carried forward from M1
 - **M2 (DONE):** constitution embeddings fill via `pnpm db:embed-seed` (admin session); the API sets tenant and actor GUCs per request from the bearer key.
-- **M7:** `axiom:human_ground_truth_floor` (15% per cluster) is not enforced in SQL yet. It needs cluster membership.
+- **Done in M7 (migration 0015):** `axiom:human_ground_truth_floor` (15% per cluster) is enforced in SQL.
 - **Done in M5:** archive move copies notes and edges before deleting, into yearly partitions (2024 to 2031); audit resolution inserts a row with `resolves_audit_id`.
-- **M8:** the audit chain is global and serialised by an advisory lock taken on every audit insert. Measure contention under load, then add the Merkle checkpoint (ADR D12).
+- **M8:** the audit chain is global and serialised by an advisory lock taken on every audit insert. Merkle checkpoint done in M8 (0033); contention under load still not measured (P5).
 
 ## ADR-0002 (accepted at M5)
 - **Done in M5:** `sleep_verdicts`, `tenant_sleep_policy` (mode, consent, shadow/supervised, caps), `zg_teacher` + `teacher_agents` with SCRAM provisioning and revocation, masked candidates, validated verdicts, deterministic applier, `dry_run`, `zg_sleep_cron_tick` for pg_cron, `pnpm sleep:tenant`, runbook and agent prompt.
 - **Done in M6:** the `sleep-agent` MCP profile (contract, candidates, verdicts over the agent login); Supabase hardening (migration 0014, revoke instead of moving the schema, D18) and `docs/runbooks/supabase.md`; `pnpm zg verdicts apply` for approved Tier 0/1 verdicts.
-- **Open:** Supabase Auth JWT to tenant mapping (`app_metadata.zg_tenant_id`, JWKS verification) for the API and MCP. Not built; API keys only.
+- **Partly done (CC-1):** Supabase Auth JWT verification (HS256 + JWKS) and tenant membership on the API. **Open:** MCP is still API keys only (P5).
 
 ## Carried forward from M7 (so far)
 - **New tenants start paused.** No verified notes means every cluster is below the floor, so the sleep cycle consolidates nothing until an admin verifies about 15% (`zg note verify`) or approves the floor escalation. This is the axiom as written; decide whether onboarding should include a verification pass, or whether the default `ground_truth_min_cluster_size` (10) or the waiver window (7 days) should change.
 - **`bench/sleep-cycle.ts` not re-run under the floor.** Its tenants have no verified notes, so a re-run would measure a paused cycle. Seed a verified share (or set the floor to 0, and say so) before re-running for M8.
-- **Floor status over the API/MCP.** Run stats carry `ground_truth` (so `GET /v1/workers/sleep-cycle/{id}` and `tool_sleep_cycle_status` show it), but there is no route listing `ground_truth_clusters`; `zg floor status` is admin-only. Add a read route with the M8 audit dashboard.
+- **Done in M8:** floor status over the API (`GET /v1/governance/health`) alongside `zg floor status`.
 - **Floor evaluation cost.** The snapshot is a group-by over `note_tags` for the tenant, run twice a pass; not measured on the 100k bench corpus yet.
 
 ## Carried forward from M6
