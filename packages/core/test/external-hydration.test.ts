@@ -112,10 +112,57 @@ test("explainHydration: complete policy card answers at index, lossy one goes up
     "hydrate_external_source",
   );
   // contradictions and depth still win; reasons list all that apply
+  const deepStep = card("s3", "step", { depth: 3 });
   assert.deepEqual(
-    explainHydration({ notes: [complete], contradictions: 1, maxDepth: 3, ambiguous: true })
-      .reasons,
+    explainHydration({
+      notes: [complete, deepStep],
+      contradictions: 1,
+      maxDepth: 3,
+      ambiguous: true,
+    }).reasons,
     ["contradictions", "max_hops"],
+  );
+});
+
+test("max_hops routes upstream only when the depth-3 frontier holds a lossy/procedural card (LFC-5 a)", () => {
+  const complete = card("p1", "policy", { lfc: meta("policy", { lossy: false }) });
+  // depth 3 over plain local notes: nothing upstream to fetch
+  assert.deepEqual(
+    explainHydration({
+      notes: [note("a", { ring: "core", tier: 0 }), note("b", { depth: 3 })],
+      contradictions: 0,
+      maxDepth: 3,
+      ambiguous: false,
+    }),
+    { hint: "sufficient_at_index", reasons: [] },
+  );
+  // a complete policy card at depth 3 does not trigger max_hops
+  assert.ok(
+    !explainHydration({
+      notes: [{ ...complete, depth: 3 }],
+      contradictions: 0,
+      maxDepth: 3,
+      ambiguous: false,
+    }).reasons.includes("max_hops"),
+  );
+  // a lossy card shallower than the frontier does not count as max_hops
+  assert.deepEqual(
+    explainHydration({
+      notes: [card("s1", "step", { depth: 1 }), note("c", { depth: 3 })],
+      contradictions: 0,
+      maxDepth: 3,
+      ambiguous: false,
+    }).reasons,
+    ["non_core"],
+  );
+  // a lossy policy card at depth 3 does
+  assert.ok(
+    explainHydration({
+      notes: [card("p3", "policy", { depth: 3, lfc: meta("policy", { lossy: true }) })],
+      contradictions: 0,
+      maxDepth: 3,
+      ambiguous: false,
+    }).reasons.includes("max_hops"),
   );
 });
 
