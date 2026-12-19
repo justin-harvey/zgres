@@ -26,12 +26,22 @@
  *
  * Usage:
  *   DATABASE_URL=<superuser, scratch db> [ZG_EMBED_URL=... ZG_CHAT_URL=...] \
- *     node bench/ring-calibration.ts [--cycles 8] [--json out.json] [--floor] [--no-sweep] [--fixed]
+ *     node bench/ring-calibration.ts [--cycles 8] [--json out.json] [--floor] [--no-sweep]
+ *       [--fixed] [--path-weight 0.5] [--bypass 5] [--core-sweep]
  *
  * The adaptive ring edge floor (ADR-0001 D28) is on by default (0037);
- * --fixed turns it off for the run (the fixed ring_edge_floor_weight). With
- * the adaptive floor, pair the run with --no-sweep (replays would read the
- * live runs' floor history).
+ * --fixed turns it off for the run (the fixed ring_edge_floor_weight). Each
+ * replay first hides the tenant's earlier floor history (stats.rings.floor on
+ * its sleep_runs rows), so the adaptive floor steps down from the fixed floor
+ * again, as it did in the live run.
+ *
+ * Citation routes (ADR-0001 D29, migration 0038): the touch worker always
+ * records path_cited_count; --path-weight sets ring_core_path_citation_weight
+ * and --bypass sets ring_connective_cited_bypass for the live run (default:
+ * the install values, both 0 = off). --core-sweep replays the recorded
+ * signals over path weight 0 / 0.5 / 1 x bypass 0 / 3 / 5 x
+ * ring_core_min_citations 4 / 5, with the other exterior -> connective
+ * thresholds at their defaults.
  */
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
@@ -64,11 +74,16 @@ const SWEEP_EDGES = [1, 0];
 const DEFAULT_CITES = 5;
 const DEFAULT_TOUCHES = 3;
 const DEFAULT_EDGES = 1;
+const SWEEP_PATH_WEIGHTS = [0, 0.5, 1];
+const SWEEP_BYPASS = [0, 3, 5];
+const SWEEP_CORE_CITES = [4, 5];
 
 interface NoteSignal {
   touch_count: number;
   cited_count: number;
   last_cited_at: string | null;
+  path_cited_count: number;
+  last_path_cited_at: string | null;
 }
 
 interface CycleSnapshot {
@@ -132,7 +147,8 @@ function countRings(rings: Map<string, Ring>): RingCounts {
 
 async function snapshot(pool: pg.Pool, tenant: string): Promise<CycleSnapshot> {
   const n = await pool.query<NoteSignal & { id: string }>(
-    `SELECT id::text, touch_count, cited_count, last_cited_at::text AS last_cited_at
+    `SELECT id::text, touch_count, cited_count, last_cited_at::text AS last_cited_at,
+            path_cited_count, last_path_cited_at::text AS last_path_cited_at
        FROM atomic_notes WHERE tenant_id = $1`,
     [tenant],
   );
@@ -144,7 +160,13 @@ async function snapshot(pool: pg.Pool, tenant: string): Promise<CycleSnapshot> {
     notes: new Map(
       n.rows.map((r) => [
         r.id,
-        { touch_count: r.touch_count, cited_count: r.cited_count, last_cited_at: r.last_cited_at },
+        {
+          touch_count: r.touch_count,
+          cited_count: r.cited_count,
+          last_cited_at: r.last_cited_at,
+          path_cited_count: r.path_cited_count,
+          last_path_cited_at: r.last_path_cited_at,
+        },
       ]),
     ),
     edges: new Map(e.rows.map((r) => [r.id, Number(r.w)])),
@@ -171,8 +193,10 @@ async function restore(
   const ids = [...snap.notes.keys()];
   const sig = ids.map((id) => snap.notes.get(id) as NoteSignal);
   await pool.query(
-    `UPDATE atomic_notes n SET touch_count = s.t, cited_count = s.c, last_cited_at = s.l::timestamptz
-       FROM unnest($2::uuid[], $3::int[], $4::int[], $5::text[]) AS s(id, t, c, l)
+    `UPDATE atomic_notes n SET touch_count = s.t, cited_count = s.c, last_cited_at = s.l::timestamptz,
+            path_cited_count = s.p, last_path_cited_at = s.pl::timestamptz
+       FROM unnest($2::uuid[], $3::int[], $4::int[], $5::text[], $6::int[], $7::text[])
+            AS s(id, t, c, l, p, pl)
       WHERE n.id = s.id AND n.tenant_id = $1`,
     [
       tenant,
@@ -180,6 +204,8 @@ async function restore(
       sig.map((s) => s.touch_count),
       sig.map((s) => s.cited_count),
       sig.map((s) => s.last_cited_at),
+      sig.map((s) => s.path_cited_count),
+      sig.map((s) => s.last_path_cited_at),
     ],
   );
   if (rings) {
@@ -205,7 +231,18 @@ async function restore(
   );
 }
 
+/** Hides earlier rings runs' floor from zg_ring_floor, so a replay restarts from the fixed floor. */
+async function resetFloorHistory(pool: pg.Pool, tenant: string): Promise<void> {
+  await pool.query(
+    `UPDATE sleep_runs SET stats = stats #- '{rings,floor}'
+      WHERE tenant_id = $1 AND stats -> 'rings' ? 'floor'`,
+    [tenant],
+  );
+}
+
 interface Outcome {
+  path_weight: number;
+  bypass: number;
   min_edges: number;
   min_citations: number;
   min_touches: number;
@@ -250,6 +287,9 @@ async function main(): Promise<void> {
       floor: { type: "boolean" },
       "no-sweep": { type: "boolean" },
       fixed: { type: "boolean" },
+      "path-weight": { type: "string" },
+      bypass: { type: "string" },
+      "core-sweep": { type: "boolean" },
     },
   });
   const dbUrl = process.env.DATABASE_URL;
@@ -281,13 +321,20 @@ async function main(): Promise<void> {
     touches: await getConfig(pool, "ring_connective_min_touches"),
     edges: await getConfig(pool, "ring_connective_min_edges"),
     adaptive: await getConfig(pool, "ring_floor_adaptive"),
+    pathWeight: await getConfig(pool, "ring_core_path_citation_weight"),
+    bypass: await getConfig(pool, "ring_connective_cited_bypass"),
   };
+  const liveBypass = values.bypass === undefined ? saved.bypass : Number(values.bypass);
+  const livePathWeight =
+    values["path-weight"] === undefined ? saved.pathWeight : Number(values["path-weight"]);
   try {
     if (!values.floor) await setConfig(pool, "human_ground_truth_floor", 0);
     await setConfig(pool, "ring_core_min_citations", DEFAULT_CITES);
     await setConfig(pool, "ring_connective_min_touches", DEFAULT_TOUCHES);
     await setConfig(pool, "ring_connective_min_edges", DEFAULT_EDGES);
     if (values.fixed) await setConfig(pool, "ring_floor_adaptive", 0);
+    await setConfig(pool, "ring_core_path_citation_weight", livePathWeight);
+    await setConfig(pool, "ring_connective_cited_bypass", liveBypass);
 
     console.error(`tenant ${tenant}  embedder ${embedder.model}  chat ${chat.model}`);
     const keyOf = new Map<string, string>();
@@ -426,12 +473,18 @@ async function main(): Promise<void> {
         cited_in_stream: citedBy.get(id) ?? 0,
         touch_count: finalSnap.notes.get(id)?.touch_count ?? 0,
         cited_count: finalSnap.notes.get(id)?.cited_count ?? 0,
+        path_cited_count: finalSnap.notes.get(id)?.path_cited_count ?? 0,
         novelty_delta: noveltyOf.get(id) ?? null,
         novelty_ok: (noveltyOf.get(id) ?? 0) >= coreNovelty,
         linking_edges_ge_floor: 0,
         ring: finalRings.get(id) ?? "inactive",
       }))
-      .sort((a, b) => b.cited_count - a.cited_count || b.touch_count - a.touch_count);
+      .sort(
+        (a, b) =>
+          b.cited_count - a.cited_count ||
+          b.path_cited_count - a.path_cited_count ||
+          b.touch_count - a.touch_count,
+      );
     const strongEdges = await pool.query<{ id: string; n: number }>(
       `SELECT n.id::text, count(e.id)::int AS n FROM atomic_notes n
          LEFT JOIN memory_edges e ON (e.source_note_id = n.id OR e.target_note_id = n.id)
@@ -455,50 +508,78 @@ async function main(): Promise<void> {
 
     // Replay the recorded signals through the rings job under other thresholds.
     const sweep: Outcome[] = [];
+    const grid = values["core-sweep"]
+      ? SWEEP_PATH_WEIGHTS.flatMap((w) =>
+          SWEEP_BYPASS.flatMap((bypass) =>
+            SWEEP_CORE_CITES.map((cites) => ({
+              w,
+              bypass,
+              edges: DEFAULT_EDGES,
+              touches: DEFAULT_TOUCHES,
+              cites,
+            })),
+          ),
+        )
+      : SWEEP_EDGES.flatMap((edges) =>
+          SWEEP_TOUCHES.flatMap((touches) =>
+            SWEEP_CITES.map((cites) => ({
+              w: livePathWeight,
+              bypass: liveBypass,
+              edges,
+              touches,
+              cites,
+            })),
+          ),
+        );
     if (!values["no-sweep"]) {
-      for (const minEdges of SWEEP_EDGES)
-        for (const minTouches of SWEEP_TOUCHES) {
-          for (const minCites of SWEEP_CITES) {
-            await setConfig(pool, "ring_connective_min_edges", minEdges);
-            await setConfig(pool, "ring_core_min_citations", minCites);
-            await setConfig(pool, "ring_connective_min_touches", minTouches);
-            await restore(
-              pool,
-              tenant,
-              { notes: finalSnap.notes, edges: finalSnap.edges },
-              initialRings,
-            );
-            const perCycle: RingCounts[] = [];
-            const ringHistory: Map<string, Ring>[] = [initialRings];
-            let firstCore: number | null = null;
-            for (let i = 0; i < snaps.length; i++) {
-              await restore(pool, tenant, snaps[i] as CycleSnapshot);
-              await runRings(workerTx, tenant);
-              const r = await ringsOf(pool, tenant);
-              ringHistory.push(r);
-              const c = countRings(r);
-              perCycle.push(c);
-              if (firstCore === null && c.core > 0) firstCore = i + 1;
-            }
-            const fin = ringHistory[ringHistory.length - 1] as Map<string, Ring>;
-            const last = ringHistory
-              .slice(-4)
-              .reduce(
-                (s, r, i, arr) => (i === 0 ? 0 : s + moves(arr[i - 1] as Map<string, Ring>, r)),
-                0,
-              );
-            sweep.push({
-              min_edges: minEdges,
-              min_citations: minCites,
-              min_touches: minTouches,
-              final: countRings(fin),
-              first_core_cycle: firstCore,
-              ...score(fin, keyOf, needed, hot),
-              moves_last_3_cycles: last,
-              per_cycle: perCycle,
-            });
-          }
+      for (const g of grid) {
+        const minEdges = g.edges;
+        const minTouches = g.touches;
+        const minCites = g.cites;
+        await setConfig(pool, "ring_connective_min_edges", minEdges);
+        await setConfig(pool, "ring_core_min_citations", minCites);
+        await setConfig(pool, "ring_connective_min_touches", minTouches);
+        await setConfig(pool, "ring_core_path_citation_weight", g.w);
+        await setConfig(pool, "ring_connective_cited_bypass", g.bypass);
+        await resetFloorHistory(pool, tenant);
+        await restore(
+          pool,
+          tenant,
+          { notes: finalSnap.notes, edges: finalSnap.edges },
+          initialRings,
+        );
+        const perCycle: RingCounts[] = [];
+        const ringHistory: Map<string, Ring>[] = [initialRings];
+        let firstCore: number | null = null;
+        for (let i = 0; i < snaps.length; i++) {
+          await restore(pool, tenant, snaps[i] as CycleSnapshot);
+          await runRings(workerTx, tenant);
+          const r = await ringsOf(pool, tenant);
+          ringHistory.push(r);
+          const c = countRings(r);
+          perCycle.push(c);
+          if (firstCore === null && c.core > 0) firstCore = i + 1;
         }
+        const fin = ringHistory[ringHistory.length - 1] as Map<string, Ring>;
+        const last = ringHistory
+          .slice(-4)
+          .reduce(
+            (s, r, i, arr) => (i === 0 ? 0 : s + moves(arr[i - 1] as Map<string, Ring>, r)),
+            0,
+          );
+        sweep.push({
+          path_weight: g.w,
+          bypass: g.bypass,
+          min_edges: minEdges,
+          min_citations: minCites,
+          min_touches: minTouches,
+          final: countRings(fin),
+          first_core_cycle: firstCore,
+          ...score(fin, keyOf, needed, hot),
+          moves_last_3_cycles: last,
+          per_cycle: perCycle,
+        });
+      }
     }
 
     const summary = {
@@ -508,6 +589,8 @@ async function main(): Promise<void> {
       cycles,
       floor: values.floor ? "on" : "off",
       edge_floor: values.fixed ? "fixed" : "adaptive (install default)",
+      path_weight: livePathWeight,
+      cited_bypass: liveBypass,
       edge_floor_by_cycle: live.map((r) => r.edge_floor),
       notes: keyOf.size,
       ingest_edges: ingestEdges,
@@ -542,11 +625,11 @@ async function main(): Promise<void> {
       );
     if (sweep.length) {
       console.log(
-        "\nedges touches cites  ext conn core  first_core  precision  hot_in_core  moves_last3  core",
+        "\npath_w bypass edges touches cites  ext conn core  first_core  precision  hot_in_core  moves_last3  core",
       );
       for (const s of sweep)
         console.log(
-          `${String(s.min_edges).padStart(5)} ${String(s.min_touches).padStart(7)} ${String(s.min_citations).padStart(5)}  ${String(s.final.exterior).padStart(3)} ${String(s.final.connective).padStart(4)} ${String(s.final.core).padStart(4)}  ${String(s.first_core_cycle ?? "-").padStart(10)}  ${String(s.core_precision).padStart(9)}  ${String(s.hot_in_core).padStart(11)}  ${String(s.moves_last_3_cycles).padStart(11)}  ${s.core_keys.join(",")}`,
+          `${String(s.path_weight).padStart(6)} ${String(s.bypass).padStart(6)} ${String(s.min_edges).padStart(5)} ${String(s.min_touches).padStart(7)} ${String(s.min_citations).padStart(5)}  ${String(s.final.exterior).padStart(3)} ${String(s.final.connective).padStart(4)} ${String(s.final.core).padStart(4)}  ${String(s.first_core_cycle ?? "-").padStart(10)}  ${String(s.core_precision).padStart(9)}  ${String(s.hot_in_core).padStart(11)}  ${String(s.moves_last_3_cycles).padStart(11)}  ${s.core_keys.join(",")}`,
         );
     }
     if (values.json)
@@ -560,6 +643,8 @@ async function main(): Promise<void> {
     await setConfig(pool, "ring_connective_min_touches", saved.touches);
     await setConfig(pool, "ring_connective_min_edges", saved.edges);
     await setConfig(pool, "ring_floor_adaptive", saved.adaptive);
+    await setConfig(pool, "ring_core_path_citation_weight", saved.pathWeight);
+    await setConfig(pool, "ring_connective_cited_bypass", saved.bypass);
     await app.close();
     await pool.end();
   }

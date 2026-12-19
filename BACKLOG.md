@@ -3,16 +3,16 @@
 Living list of open items. Milestone scope lives in `BUILD-PLAN.md`; this file tracks open engineering work across milestones.
 
 ## ▶ NEXT SESSION PICKUP (priority order)
-- **Updated:** 2026-12-19 · **Branch:** `main` @ `9e47a07`, pushed, clean. M0 to M8, SME-0 to SME-6, CC-1 to CC-6, LFC-1 to LFC-5, the MuSiQue loader, the SmolLM3 ring calibration and the LFC-5 (a) `max_hops` fix are all on `main`. Handoffs: `docs/handoffs/HANDOFF-2026-12-18-ring-floor.md` (rings) and `HANDOFF-2026-12-19-priorities.md` (this list).
-- **Last verified gates (2026-12-18, `9e47a07`):** typecheck, lint 0 errors, 185/185 unit, 156/156 DB (fresh scratch database), `bench:tokens` gate 92.9% stub / 91.0% Qwen3.
+- **Updated:** 2026-12-19 · **Branch:** `main`, pushed. M0 to M8, SME-0 to SME-6, CC-1 to CC-6, LFC-1 to LFC-5, the MuSiQue loader, the SmolLM3 ring calibration, the LFC-5 (a) `max_hops` fix and P1 3 (migration 0038, ADR-0001 D29) are all on `main`. Handoffs: `docs/handoffs/HANDOFF-2026-12-19-core-citation-routes.md` (latest), `HANDOFF-2026-12-19-priorities.md` (this list), `HANDOFF-2026-12-18-ring-floor.md` (rings).
+- **Last verified gates (2026-12-19, migration 0038):** typecheck, lint 0 errors, 190/190 unit, 162/162 DB (fresh scratch database). `bench:tokens` last run 2026-12-18 (92.9% stub / 91.0% Qwen3); recall ranking is untouched by 0038.
 - **How to test:** `psql` is not on the host; create a scratch DB with `docker exec zgres-zettel-db-1 psql -U postgres -c "CREATE DATABASE <name>"`, then `pnpm db:migrate` and `pnpm test:db` with `DATABASE_URL` from `~/zgres/deploy/.env` (port 55432). Never migrate the dev DB `zettel_gres` without Justin's OK (P0).
 
 ### P0. Unblock the demo (needs Justin)
-1. **Migrate databases to 0037.** Dev DB `zettel_gres` is below 0034 (`pnpm db:migrate`). Demo Supabase `zgres-demo` is at **0024**, so the live Netlify deploy runs `main` against an old schema; migrate it through the management API (needs a token), re-seed if needed. 0037 turns the adaptive ring floor on for every tenant on that database.
+1. **Migrate databases to 0038.** Dev DB `zettel_gres` is below 0034 (`pnpm db:migrate`). Demo Supabase `zgres-demo` is at **0024**, so the live Netlify deploy runs `main` against an old schema; migrate it through the management API (needs a token), re-seed if needed. 0037 turns the adaptive ring floor on for every tenant on that database.
 2. **Route the newer endpoints in the Netlify function** after the demo migration: `/api/v1/review/conflicts*` (CC-4), `/v1/metrics/context-efficiency` (LFC-5 f), LFC/M8 routes.
 
 ### P1. Before `v1.0.0` (agent-doable, no decision needed)
-3. **Core ring is empty under SmolLM3 (citation-gated).** Count notes on a cited answer's walk path (anchor to cited note) as a weaker citation in the touch worker (Query C), behind a config key; re-run `pnpm bench:rings` (M8.md 2b to 2d). Distractors such as x12 must stay out of core; `ring_core_min_citations` stays 5.
+3. ~~**Core ring is empty under SmolLM3.**~~ **Done 2026-12-19** (migration 0038, ADR-0001 D29, M8.md 2e). Walk-path citations are built (recorded always, `ring_core_path_citation_weight` 0 = off) but **never fire on SmolLM3**: every citation is a depth-0 anchor (6 walks in 44 recalls, 0 walked notes cited). The real block was the exterior edge gate (b1 cited 7x, g1 5x, stuck exterior with no edge). Added `ring_connective_cited_bypass` (0 = off): at 3 or 5, core = b1, g1 (or b1) at precision 1.0, x12 never in core. Default value is decision 14 below. Still unreached: a1 and the other chain notes the model never cites.
 4. **Re-check the adaptive floor and `ring_floor_min_sample` 20 on MuSiQue.** The 26-note bench sat exactly at 20 edges and 3 of 7 promotions were distractors. Needs a `--dataset` path in `bench:rings` (reuse `bench/musique-loader.ts`).
 5. **Multi-hop precision on dense graphs** (entity graph -10.1% F1 vs oracle +48.8%, 9 to 16 notes returned): (a) traversed-note cap or path-score + query-similarity reranker after `traverse()` in `packages/store/src/recall.ts`; (b) narrower entity linking / edge pruning, using `--embed-cache /tmp/musique-qwen3-cache.json` (~1 min a run); (c) `ANALYZE atomic_notes` after bulk seeding in `bench/multihop-eval.ts`.
 
@@ -27,6 +27,7 @@ Living list of open items. Milestone scope lives in `BUILD-PLAN.md`; this file t
 11. New tenants start paused under the 15% floor: onboarding verification pass, or change `ground_truth_min_cluster_size` 10 / waiver 7 days.
 12. GHCR images on every `main` push or tags only (tags today).
 13. Anthropic credentials on the worker host (live Claude teacher never run end to end).
+14. **Cited bypass default (ADR-0001 D29, M8.md 2e).** Ship `ring_connective_cited_bypass` on by default (new migration, like 0037), and at 5 (= `ring_core_min_citations`: only a note that already qualifies for core skips the edge; core = b1 by cycle 7) or 3 (core = b1, g1 by cycle 5 or 6; the mis-cited x12 enters connective, not core)? Off today; per-tenant via `pnpm zg config set <tenant> ring_connective_cited_bypass 5 ...`. Recommendation: 5.
 
 ### P4. Ready-to-build follow-ups (pick any; details in their sections below)
 - CC-6 (b) audit hash-chain verify route + button; CC-4 (a) in-session interview contradiction catch, (c) `external_ref_id` inheritance on reconciled/scoped notes.
@@ -57,7 +58,7 @@ Living list of open items. Milestone scope lives in `BUILD-PLAN.md`; this file t
   - **Built (2026-12-18): per-tenant overrides, ADR-0001 D27, migration 0035.** An owner can now set (b) or (c) for one tenant without changing the install default: `pnpm zg config set <tenant> ring_edge_floor_weight 0.25 --reason "..." --actor <you> --yes` (bounded, human-admin only, every change audited on the hash chain; `config show` / `config reset`). Each run records the ring values it used in `sleep_runs.stats.rings.config`. The install default stays 0.40 until Justin picks one.
   - **Built (2026-12-18): adaptive ring floor, ADR-0001 D28, migration 0036; ON by default since 0037 (Justin, 2026-12-18).** With `ring_floor_adaptive` 1 the edge floor follows the p75 of the tenant's linking-edge weights, clamped to [0.20, 0.50], at most 0.05 per run, fixed floor under 20 edges; all keys per-tenant (D27); `pnpm zg rings floor <tenant>` previews it; runs record `stats.rings.floor`. Real-model evidence M8.md 2d: 7 exterior to connective in 8 cycles (4 needed, 3 distractors) vs 0 fixed; core still 0 (citation-gated).
   - **Decided (Justin):** adaptive on by default, `ring_floor_min_sample` starts at 20; both configurable per tenant (D27). **Still open:** re-check both on the MuSiQue set (the bench corpus sat exactly at 20 edges). Core under SmolLM3 still needs the walk-path citation idea below.
-  - **Also open:** citation-driven core misses chain notes under SmolLM3 (a1 retrieved 14x, cited 0x); consider counting notes on the cited answer's walk path.
+  - **Was open, now measured (D29, M8.md 2e):** the walk-path idea does not reach a1 on SmolLM3 (the model never cites a walked note); the cited bypass reaches the cited single-fact notes. Chain notes the model never cites stay out of core.
 
 ## Next up
 - **Done:** M0 to M7 and Multi-Channel SME (`SME-0` to `SME-6`) are merged to `main`, with `v0.1.0` published to GHCR (`ghcr.io/justin-harvey/zgres:0.1.0`, MIT) and a read-only demo at `https://z-gres.netlify.app`.

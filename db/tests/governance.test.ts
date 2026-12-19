@@ -181,6 +181,40 @@ test(
 );
 
 test(
+  "touches: the anchor behind a cited walked note is a path citation (ADR-0001 D29)",
+  { skip },
+  async () => {
+    await inTx(async (s) => {
+      const a = await note(s, "Wombatrelay forwards every packet to the gateway.");
+      const b = await note(s, "The gateway drops a packet after five retries.");
+      await edge(s, a, b, 0.8);
+      const r = await recall(
+        s,
+        new ScriptedChat(["The gateway drops a packet after five retries [2]."]),
+        "wombatrelay",
+      );
+      const ctx = r.done.context_note_ids as string[];
+      assert.deepEqual(ctx.slice(0, 2), [a, b]);
+      await s.as("zg_api", TENANT_A);
+      const row = await s.one<{ payload: Record<string, unknown> }>(
+        "SELECT payload FROM reconsolidation_queue WHERE id = $1",
+        [String(r.done.queue_touch_id)],
+      );
+      assert.deepEqual(row.payload.cited_node_ids, [b]);
+      assert.deepEqual(row.payload.path_node_ids, [a]);
+
+      await applyPendingTouches({ tx: savepointTx(s.client, { role: "zg_worker" }) });
+      await s.as("superuser");
+      const n = await s.one<{ c: number; p: number }>(
+        "SELECT cited_count AS c, path_cited_count AS p FROM atomic_notes WHERE id = $1",
+        [a],
+      );
+      assert.deepEqual(n, { c: 0, p: 1 });
+    });
+  },
+);
+
+test(
   "touches: published with the cited split, applied by the worker as Query C",
   { skip },
   async () => {
@@ -215,6 +249,8 @@ test(
       assert.deepEqual(row.payload.cited_node_ids, [a, b]);
       assert.deepEqual(row.payload.cited_edge_ids, [ab]);
       assert.deepEqual(row.payload.uncited_edge_ids, [ac]);
+      // The anchor a is cited itself, so nothing on b's walk path is a path citation.
+      assert.deepEqual(row.payload.path_node_ids, []);
 
       // An abandoned open row (crashed request) and one naming a constitution note.
       await s.as("superuser", TENANT_A);

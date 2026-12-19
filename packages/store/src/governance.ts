@@ -34,9 +34,53 @@ export interface TouchPayload {
   cited_node_ids?: string[];
   cited_edge_ids?: string[];
   uncited_edge_ids?: string[];
+  /**
+   * Context notes on the walk path from an anchor to a cited note, the
+   * anchor included and cited notes excluded (walkPathIds). The touch worker
+   * counts them as path citations (atomic_notes.path_cited_count, ADR-0001 D29).
+   */
+  path_node_ids?: string[];
   /** Edges that reached a context note, for an open row the worker finds abandoned. */
   edge_ids: string[];
   contradiction_detected?: boolean;
+}
+
+/** The walk fields walkPathIds reads from a recall note. */
+export interface WalkPathNote {
+  id: string;
+  parent_id?: string | null;
+  system?: boolean;
+}
+
+/**
+ * Notes on the walk path to each cited note (ADR-0001 D29): follow parent_id
+ * from every cited note back to its anchor and keep the context notes passed
+ * on the way, the anchor included. A cited note is never on the list (its
+ * citation already counts), a 0-hop cited anchor adds nothing, system notes
+ * are skipped (tenant sessions cannot write them), and a cycle in parent_id
+ * stops the climb. Sorted, so the payload is stable.
+ */
+export function walkPathIds(
+  notes: readonly WalkPathNote[],
+  citedIds: Iterable<string>,
+  contextIds: Iterable<string>,
+): string[] {
+  const byId = new Map(notes.map((n) => [n.id, n]));
+  const cited = new Set(citedIds);
+  const ctx = new Set(contextIds);
+  const onPath = new Set<string>();
+  for (const id of cited) {
+    if (!ctx.has(id)) continue;
+    const seen = new Set([id]);
+    let parent = byId.get(id)?.parent_id ?? null;
+    while (parent !== null && !seen.has(parent)) {
+      seen.add(parent);
+      const n = byId.get(parent);
+      if (n && ctx.has(parent) && !cited.has(parent) && !n.system) onPath.add(parent);
+      parent = n?.parent_id ?? null;
+    }
+  }
+  return [...onPath].sort();
 }
 
 /** Inserts the touch event once the first chunk is out; returns its queue id. */
@@ -280,6 +324,8 @@ interface TouchEvent {
   notes: string[];
   /** Context notes the answer cited, 0-hop entry hits included (node utility). */
   citedNotes: string[];
+  /** Context notes on the walk path to a cited note (ADR-0001 D29). */
+  pathNotes: string[];
 }
 
 /** Ids from a stored payload; anything that is not a uuid is dropped. */
@@ -295,6 +341,7 @@ function touchEvent(p: TouchPayload): Omit<TouchEvent, "id"> {
     uncited: final ? ids(p.uncited_edge_ids) : [],
     notes: ids(p.retrieved_node_ids),
     citedNotes: final ? ids(p.cited_node_ids) : [],
+    pathNotes: final ? ids(p.path_node_ids) : [],
   };
 }
 
@@ -320,6 +367,7 @@ export async function applyTouchBatch(db: Db, events: readonly TouchEvent[]): Pr
   const ignored = new Map<string, number>();
   const touches = new Map<string, number>();
   const noteCites = new Map<string, number>();
+  const pathCites = new Map<string, number>();
   const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
   for (const e of events) {
     const c = new Set(e.cited);
@@ -327,7 +375,10 @@ export async function applyTouchBatch(db: Db, events: readonly TouchEvent[]): Pr
     for (const id of new Set(e.uncited)) if (!c.has(id)) bump(ignored, id);
     const retrieved = new Set(e.notes);
     for (const id of retrieved) bump(touches, id);
-    for (const id of new Set(e.citedNotes)) if (retrieved.has(id)) bump(noteCites, id);
+    const citedNotes = new Set(e.citedNotes);
+    for (const id of citedNotes) if (retrieved.has(id)) bump(noteCites, id);
+    for (const id of new Set(e.pathNotes))
+      if (retrieved.has(id) && !citedNotes.has(id)) bump(pathCites, id);
   }
   const edgeIds = [...new Set([...cited.keys(), ...ignored.keys()])].sort();
   if (edgeIds.length) {
@@ -353,13 +404,16 @@ export async function applyTouchBatch(db: Db, events: readonly TouchEvent[]): Pr
        UPDATE atomic_notes n
        SET touch_count = n.touch_count + t.k, last_touched_at = clock_timestamp(),
            cited_count = n.cited_count + t.c,
-           last_cited_at = CASE WHEN t.c > 0 THEN clock_timestamp() ELSE n.last_cited_at END
-       FROM unnest($1::uuid[], $2::int[], $3::int[]) AS t(id, k, c), locked l
+           last_cited_at = CASE WHEN t.c > 0 THEN clock_timestamp() ELSE n.last_cited_at END,
+           path_cited_count = n.path_cited_count + t.p,
+           last_path_cited_at = CASE WHEN t.p > 0 THEN clock_timestamp() ELSE n.last_path_cited_at END
+       FROM unnest($1::uuid[], $2::int[], $3::int[], $4::int[]) AS t(id, k, c, p), locked l
        WHERE n.id = t.id AND l.id = t.id`,
       [
         noteIds,
         noteIds.map((id) => touches.get(id) ?? 0),
         noteIds.map((id) => noteCites.get(id) ?? 0),
+        noteIds.map((id) => pathCites.get(id) ?? 0),
       ],
     );
   }
