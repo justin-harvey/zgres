@@ -529,8 +529,8 @@ export function evaluateProceduralDetailRequired(
  * Deterministic progressive-hydration routing (ADR-0006 D2, refined in LFC-4):
  * - `hydrate_external_source` when procedural detail is required over a
  *   procedural projected card, the subgraph has contradictions, traversal went
- *   3 hops deep and that frontier holds a lossy or procedural projected card
- *   (LFC-5 follow-up a), or a matched note points upstream and cannot stand in for it
+ *   3 hops deep and that frontier holds a projected card that cannot stand in
+ *   for its source (LFC-5 follow-up a), or a matched note points upstream and cannot stand in for it
  *   (any non-projected external pointer; a lossy non-procedural projected card).
  * - `sufficient_at_index` for an empty result or a clear non-ambiguous `core`
  *   hit (explicit summary, Tier 0/1 rule, or concise body).
@@ -550,10 +550,16 @@ export function explainHydration(input: HydrationHintInput): {
   if (input.contradictions > 0) external.push("contradictions");
   // LFC-5 follow-up (a): depth alone is not a reason to go upstream. Only when
   // the depth-3 frontier holds a projected card that cannot stand in for its
-  // source (lossy or procedural) is there anything worth fetching.
+  // source is there anything worth fetching. "Cannot stand in" is the same test
+  // as `external_pointer` (projectedNeedsSource): a procedural card only when
+  // the query needs procedural detail, otherwise a lossy card. Every procedural
+  // card is lossy by construction, so a plain lossy/procedural check fired on
+  // nearly every walk over a process graph (bench: 18 of 24 queries, unchanged).
   if (
     input.maxDepth >= 3 &&
-    input.notes.some((n) => !n.system && n.depth >= 3 && n.lfc && (n.lfc.lossy || n.lfc.procedural))
+    input.notes.some(
+      (n) => !n.system && n.depth >= 3 && n.lfc && projectedNeedsSource(n.lfc, procedural),
+    )
   ) {
     external.push("max_hops");
   }

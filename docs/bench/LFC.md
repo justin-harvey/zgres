@@ -141,7 +141,14 @@ The endpoint measures against the local full context, because it cannot know the
 
 ## Findings for follow-up
 
-1. **The `max_hops` rule makes the hint noisy on chained process graphs.** On 21 of 24 queries the hint is `hydrate_external_source`, mostly with reason `max_hops`: the 25-step `next` chain makes almost every walk 3 hops deep. Only 4 queries had something federable to fetch. An agent that follows the hint literally gets pointer handoffs it does not need. The token cost is unaffected, because nothing is fetched. This is an LFC-2 rule, so it needs a decision before it changes. For example, `max_hops` could route upstream only when the depth-3 frontier holds a lossy or procedural card.
+1. **The `max_hops` rule made the hint noisy on chained process graphs (resolved 2026-12-18, LFC-5 follow-up a).** The 25-step `next` chain makes almost every walk 3 hops deep, so `max_hops` sent most queries upstream although only 4 had anything federable. Rule now: `max_hops` routes upstream only when a depth-3 note is a projected card that cannot stand in for its source, the same `projectedNeedsSource` test as `external_pointer` (a procedural card only when the query needs procedural detail, otherwise a lossy card). A first cut that counted any lossy or procedural card changed nothing, because every procedural card is lossy by construction. Measured on the same corpus, before -> after:
+
+   | Run | `hydrate_external_source` | `max_hops` fires | `max_hops` alone | upstream calls | LFC reduction | evidence |
+   |---|---:|---:|---:|---:|---:|---:|
+   | stub | 14 -> 5 | 12 -> 3 | 9 -> 0 | 8 -> 8 | 93.0% -> 92.9% | 23/23 -> 23/23 |
+   | Qwen3 | 19 -> 7 | 18 -> 4 | 12 -> 0 | 8 -> 8 | 91.2% -> 91.0% | 22/23 -> 22/23 |
+
+   The queries that move go to `hydrate_local_notes`; every upstream fetch the bench makes still happens. The telemetry `hint_rate` (0.92 to 0.96) does not move, because it counts local and external hints together.
 2. **The index `estimated_tokens` undercounts what an agent reads.** It counts stub text, not the JSON with UUIDs and field names. With `--index-budget 300`, the LFC p50 is 892 wire tokens. A smaller index budget (300) improved the reduction to 93.7% with full coverage on the stub run. A lower default for index recall, or a compact wire format, is worth a look.
 3. **The rule rail's precision** could improve with a minimum lexical rank or a semantic floor per rule, once real tenants' rule sets exist.
 

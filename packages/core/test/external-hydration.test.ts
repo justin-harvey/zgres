@@ -112,15 +112,15 @@ test("explainHydration: complete policy card answers at index, lossy one goes up
     "hydrate_external_source",
   );
   // contradictions and depth still win; reasons list all that apply
-  const deepStep = card("s3", "step", { depth: 3 });
+  const deepLossy = card("p3", "policy", { depth: 3, lfc: meta("policy", { lossy: true }) });
   assert.deepEqual(
     explainHydration({
-      notes: [complete, deepStep],
+      notes: [complete, deepLossy],
       contradictions: 1,
       maxDepth: 3,
       ambiguous: true,
     }).reasons,
-    ["contradictions", "max_hops"],
+    ["contradictions", "max_hops", "external_pointer"],
   );
 });
 
@@ -154,6 +154,27 @@ test("max_hops routes upstream only when the depth-3 frontier holds a lossy/proc
       ambiguous: false,
     }).reasons,
     ["non_core"],
+  );
+  // a step card at depth 3 that is asked about, not executed, stands in for
+  // its source (LFC-3 follow-up a): no max_hops, answered locally
+  const deepStep = card("s3", "step", { depth: 3 });
+  assert.ok(
+    !explainHydration({
+      notes: [note("a", { ring: "core", tier: 0 }), deepStep],
+      contradictions: 0,
+      maxDepth: 3,
+      ambiguous: false,
+    }).reasons.includes("max_hops"),
+  );
+  // the same step card when the query needs procedural detail does
+  assert.ok(
+    explainHydration({
+      notes: [deepStep],
+      contradictions: 0,
+      maxDepth: 3,
+      ambiguous: false,
+      proceduralDetailRequired: true,
+    }).reasons.includes("max_hops"),
   );
   // a lossy policy card at depth 3 does
   assert.ok(
