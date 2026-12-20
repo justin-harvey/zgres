@@ -41,8 +41,9 @@
  * whose distractors share titles and entities with the needed notes.
  *
  * --floor-sweep replays the recorded signals over the edge floor (fixed, then
- * adaptive at ring_floor_min_sample 20 / 50 / 100) x cited bypass 0 / 5, with
- * the other thresholds at their defaults. It can be combined with
+ * adaptive at ring_floor_min_sample 20 / 50 / 100, then adaptive with
+ * ring_connective_min_edges 0) x cited bypass 0 / 5, with the other
+ * thresholds at their defaults. It can be combined with
  * --core-sweep: both grids then replay the same live pass.
  *
  * The adaptive ring edge floor (ADR-0001 D28) is on by default (0037);
@@ -94,11 +95,13 @@ const DEFAULT_EDGES = 1;
 const SWEEP_PATH_WEIGHTS = [0, 0.5, 1];
 const SWEEP_BYPASS = [0, 3, 5];
 const SWEEP_CORE_CITES = [4, 5];
-const SWEEP_FLOORS: Array<{ adaptive: number; minSample: number }> = [
-  { adaptive: 0, minSample: 20 },
-  { adaptive: 1, minSample: 20 },
-  { adaptive: 1, minSample: 50 },
-  { adaptive: 1, minSample: 100 },
+const SWEEP_FLOORS: Array<{ adaptive: number; minSample: number; edges: number }> = [
+  { adaptive: 0, minSample: 20, edges: DEFAULT_EDGES },
+  { adaptive: 1, minSample: 20, edges: DEFAULT_EDGES },
+  { adaptive: 1, minSample: 50, edges: DEFAULT_EDGES },
+  { adaptive: 1, minSample: 100, edges: DEFAULT_EDGES },
+  // No linking-edge requirement on exterior -> connective: is the edge gate helping?
+  { adaptive: 1, minSample: 20, edges: 0 },
 ];
 const SWEEP_FLOOR_BYPASS = [0, 5];
 
@@ -604,7 +607,6 @@ async function main(): Promise<void> {
         ...f,
         w: livePathWeight,
         bypass,
-        edges: DEFAULT_EDGES,
         touches: DEFAULT_TOUCHES,
         cites: DEFAULT_CITES,
       })),
