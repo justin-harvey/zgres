@@ -28,6 +28,23 @@
  *   DATABASE_URL=<superuser, scratch db> [ZG_EMBED_URL=... ZG_CHAT_URL=...] \
  *     node bench/ring-calibration.ts [--cycles 8] [--json out.json] [--floor] [--no-sweep]
  *       [--fixed] [--path-weight 0.5] [--bypass 5] [--core-sweep]
+ *       [--dataset musique.jsonl [--limit 30] [--hops 2,3,4]] [--floor-sweep]
+ *
+ * --dataset (BACKLOG P1 4) swaps the 26-note recall-live corpus for a MuSiQue
+ * set (bench/musique-loader.ts): every paragraph of the sampled questions,
+ * supporting and distractor, goes through POST /v1/memories/ingest, so the
+ * ring floor sees the edges real ingest builds (the loader's entity edges are
+ * not inserted). The sampled questions are split in thirds: the first third is
+ * asked every cycle (hot), the second every 2nd, the last every 4th. A
+ * question's supporting paragraphs are its needed notes; every other paragraph
+ * is a distractor, so the promotion precision below is measured on a corpus
+ * whose distractors share titles and entities with the needed notes.
+ *
+ * --floor-sweep replays the recorded signals over the edge floor (fixed, then
+ * adaptive at ring_floor_min_sample 20 / 50 / 100, then adaptive with
+ * ring_connective_min_edges 0) x cited bypass 0 / 5, with the other
+ * thresholds at their defaults. It can be combined with
+ * --core-sweep: both grids then replay the same live pass.
  *
  * The adaptive ring edge floor (ADR-0001 D28) is on by default (0037);
  * --fixed turns it off for the run (the fixed ring_edge_floor_weight). Each
@@ -50,7 +67,8 @@ import { bearerAuth, buildServer, newApiKey, parseApiKeys } from "@zgres/api";
 import { chatFromEnv, embedderFromEnv } from "@zgres/llm";
 import { applyPendingTouches, poolTx, runSleepRun, type TxRunner } from "@zgres/store";
 import pg from "pg";
-import { type BenchQuery, CORPUS, parseSse, QUERIES } from "./recall-live.ts";
+import { loadEvalDataset } from "./musique-loader.ts";
+import { CORPUS, parseSse, QUERIES } from "./recall-live.ts";
 
 type Ring = "core" | "connective" | "exterior";
 
@@ -77,6 +95,23 @@ const DEFAULT_EDGES = 1;
 const SWEEP_PATH_WEIGHTS = [0, 0.5, 1];
 const SWEEP_BYPASS = [0, 3, 5];
 const SWEEP_CORE_CITES = [4, 5];
+const SWEEP_FLOORS: Array<{ adaptive: number; minSample: number; edges: number }> = [
+  { adaptive: 0, minSample: 20, edges: DEFAULT_EDGES },
+  { adaptive: 1, minSample: 20, edges: DEFAULT_EDGES },
+  { adaptive: 1, minSample: 50, edges: DEFAULT_EDGES },
+  { adaptive: 1, minSample: 100, edges: DEFAULT_EDGES },
+  // No linking-edge requirement on exterior -> connective: is the edge gate helping?
+  { adaptive: 1, minSample: 20, edges: 0 },
+];
+const SWEEP_FLOOR_BYPASS = [0, 5];
+
+interface ActiveQuery {
+  kind: string;
+  query: string;
+  needs: string[];
+  /** Asked every cycle (1), every 2nd (2), every 4th (4). */
+  every: number;
+}
 
 interface NoteSignal {
   touch_count: number;
@@ -241,6 +276,8 @@ async function resetFloorHistory(pool: pg.Pool, tenant: string): Promise<void> {
 }
 
 interface Outcome {
+  adaptive: number;
+  min_sample: number;
   path_weight: number;
   bypass: number;
   min_edges: number;
@@ -251,6 +288,9 @@ interface Outcome {
   core_keys: string[];
   core_precision: number;
   hot_in_core: number;
+  promoted: number;
+  promoted_needed: number;
+  promoted_precision: number;
   moves_last_3_cycles: number;
   per_cycle: RingCounts[];
 }
@@ -260,7 +300,13 @@ function score(
   keyOf: Map<string, string>,
   needed: Set<string>,
   hot: Set<string>,
+  initial: Map<string, Ring>,
 ) {
+  // Notes that left exterior (to connective or core) during the run.
+  const promotedKeys = [...rings.entries()]
+    .filter(([id, r]) => r !== "exterior" && initial.get(id) === "exterior")
+    .map(([id]) => keyOf.get(id) ?? id);
+  const promotedNeeded = promotedKeys.filter((k) => needed.has(k)).length;
   const coreKeys = [...rings.entries()]
     .filter(([, r]) => r === "core")
     .map(([id]) => keyOf.get(id) ?? id)
@@ -270,6 +316,11 @@ function score(
     core_keys: coreKeys,
     core_precision: coreKeys.length ? Number((useful / coreKeys.length).toFixed(3)) : 0,
     hot_in_core: coreKeys.filter((k) => hot.has(k)).length,
+    promoted: promotedKeys.length,
+    promoted_needed: promotedNeeded,
+    promoted_precision: promotedKeys.length
+      ? Number((promotedNeeded / promotedKeys.length).toFixed(3))
+      : 0,
   };
 }
 
@@ -290,6 +341,10 @@ async function main(): Promise<void> {
       "path-weight": { type: "string" },
       bypass: { type: "string" },
       "core-sweep": { type: "boolean" },
+      "floor-sweep": { type: "boolean" },
+      dataset: { type: "string" },
+      limit: { type: "string" },
+      hops: { type: "string" },
     },
   });
   const dbUrl = process.env.DATABASE_URL;
@@ -323,6 +378,7 @@ async function main(): Promise<void> {
     adaptive: await getConfig(pool, "ring_floor_adaptive"),
     pathWeight: await getConfig(pool, "ring_core_path_citation_weight"),
     bypass: await getConfig(pool, "ring_connective_cited_bypass"),
+    minSample: await getConfig(pool, "ring_floor_min_sample"),
   };
   const liveBypass = values.bypass === undefined ? saved.bypass : Number(values.bypass);
   const livePathWeight =
@@ -336,21 +392,60 @@ async function main(): Promise<void> {
     await setConfig(pool, "ring_core_path_citation_weight", livePathWeight);
     await setConfig(pool, "ring_connective_cited_bypass", liveBypass);
 
+    // Corpus and question schedule: recall-live (default) or a MuSiQue set (--dataset).
+    let corpus: Array<{ key: string; content: string; tags?: string[] }>;
+    let active: ActiveQuery[];
+    let datasetMeta: Record<string, unknown> | null = null;
+    if (values.dataset) {
+      const ds = loadEvalDataset(values.dataset, {
+        limit: Number(values.limit ?? 30),
+        hops: values.hops ? values.hops.split(",").map(Number) : undefined,
+      });
+      corpus = ds.docs.map((d) => ({ key: d.key, content: d.content }));
+      const n = ds.queries.length;
+      active = ds.queries.map((q, i) => ({
+        kind: q.kind,
+        query: q.question,
+        needs: q.required_keys,
+        every: i < n / 3 ? 1 : i < (2 * n) / 3 ? 2 : 4,
+      }));
+      datasetMeta = { name: ds.name, ...ds.meta };
+    } else {
+      corpus = Object.entries(CORPUS).map(([key, note]) => ({ key, ...note }));
+      active = QUERIES.filter((q) => EVERY[q.query]).map((q) => ({
+        kind: q.kind,
+        query: q.query,
+        needs: q.needs,
+        every: EVERY[q.query] as number,
+      }));
+    }
+
     console.error(`tenant ${tenant}  embedder ${embedder.model}  chat ${chat.model}`);
     const keyOf = new Map<string, string>();
     let ingestEdges = 0;
-    for (const [key, note] of Object.entries(CORPUS)) {
+    const skipped: Array<{ key: string; status: number }> = [];
+    for (const note of corpus) {
       const r = await app.inject({
         method: "POST",
         url: "/v1/memories/ingest",
         headers: auth,
-        payload: { content: note.content, initial_tags: note.tags },
+        payload: note.tags
+          ? { content: note.content, initial_tags: note.tags }
+          : { content: note.content },
       });
-      if (r.statusCode !== 201) throw new Error(`ingest ${key}: ${r.statusCode} ${r.body}`);
+      if (r.statusCode !== 201) {
+        // A dataset paragraph the ingest gate refuses is left out and reported; the
+        // hand-built corpus must ingest whole.
+        if (!values.dataset) throw new Error(`ingest ${note.key}: ${r.statusCode} ${r.body}`);
+        skipped.push({ key: note.key, status: r.statusCode });
+        continue;
+      }
       const j = r.json() as { note_id: string; edges_created: unknown[] };
-      keyOf.set(j.note_id, key);
+      keyOf.set(j.note_id, note.key);
       ingestEdges += j.edges_created.length;
+      if (keyOf.size % 100 === 0) console.error(`ingested ${keyOf.size}/${corpus.length}`);
     }
+    if (skipped.length) console.error(`ingest refused ${skipped.length}:`, skipped.slice(0, 10));
     const initialRings = await ringsOf(pool, tenant);
     const novelty = await pool.query<{ id: string; nd: string | null }>(
       "SELECT id::text, novelty_delta::text AS nd FROM atomic_notes WHERE tenant_id = $1",
@@ -363,9 +458,8 @@ async function main(): Promise<void> {
       countRings(initialRings),
     );
 
-    const active = QUERIES.filter((q) => EVERY[q.query]);
     const needed = new Set(active.flatMap((q) => q.needs));
-    const hot = new Set(active.filter((q) => EVERY[q.query] === 1).flatMap((q) => q.needs));
+    const hot = new Set(active.filter((q) => q.every === 1).flatMap((q) => q.needs));
 
     // Per note: retrieved (in context) and cited counts, from the recall stream.
     const retrievedBy = new Map<string, number>();
@@ -384,9 +478,7 @@ async function main(): Promise<void> {
     }> = [];
 
     for (let cycle = 1; cycle <= cycles; cycle++) {
-      const due: BenchQuery[] = active.filter(
-        (q) => (cycle - 1) % (EVERY[q.query] as number) === 0,
-      );
+      const due = active.filter((q) => (cycle - 1) % q.every === 0);
       const row: CycleRow = {
         cycle,
         queries: due.length,
@@ -499,7 +591,7 @@ async function main(): Promise<void> {
     const strongOf = new Map(strongEdges.rows.map((r) => [keyOf.get(r.id), r.n]));
     for (const p of perNote) p.linking_edges_ge_floor = strongOf.get(p.key) ?? 0;
 
-    const liveScore = score(finalRings, keyOf, needed, hot);
+    const liveScore = score(finalRings, keyOf, needed, hot, initialRings);
     const lastMoves = liveRings
       .slice(-4)
       .reduce((s, r, i, arr) => (i === 0 ? 0 : s + moves(arr[i - 1] as Map<string, Ring>, r)), 0);
@@ -508,29 +600,46 @@ async function main(): Promise<void> {
 
     // Replay the recorded signals through the rings job under other thresholds.
     const sweep: Outcome[] = [];
-    const grid = values["core-sweep"]
-      ? SWEEP_PATH_WEIGHTS.flatMap((w) =>
-          SWEEP_BYPASS.flatMap((bypass) =>
-            SWEEP_CORE_CITES.map((cites) => ({
-              w,
-              bypass,
-              edges: DEFAULT_EDGES,
-              touches: DEFAULT_TOUCHES,
-              cites,
-            })),
-          ),
-        )
-      : SWEEP_EDGES.flatMap((edges) =>
-          SWEEP_TOUCHES.flatMap((touches) =>
-            SWEEP_CITES.map((cites) => ({
-              w: livePathWeight,
-              bypass: liveBypass,
-              edges,
-              touches,
-              cites,
-            })),
-          ),
-        );
+    const liveAdaptive = values.fixed ? 0 : saved.adaptive;
+    const liveFloor = { adaptive: liveAdaptive, minSample: saved.minSample };
+    const floorGrid = SWEEP_FLOORS.flatMap((f) =>
+      SWEEP_FLOOR_BYPASS.map((bypass) => ({
+        ...f,
+        w: livePathWeight,
+        bypass,
+        touches: DEFAULT_TOUCHES,
+        cites: DEFAULT_CITES,
+      })),
+    );
+    const coreGrid = SWEEP_PATH_WEIGHTS.flatMap((w) =>
+      SWEEP_BYPASS.flatMap((bypass) =>
+        SWEEP_CORE_CITES.map((cites) => ({
+          ...liveFloor,
+          w,
+          bypass,
+          edges: DEFAULT_EDGES,
+          touches: DEFAULT_TOUCHES,
+          cites,
+        })),
+      ),
+    );
+    const thresholdGrid = SWEEP_EDGES.flatMap((edges) =>
+      SWEEP_TOUCHES.flatMap((touches) =>
+        SWEEP_CITES.map((cites) => ({
+          ...liveFloor,
+          w: livePathWeight,
+          bypass: liveBypass,
+          edges,
+          touches,
+          cites,
+        })),
+      ),
+    );
+    // --floor-sweep and --core-sweep can run on the same live pass; neither = the threshold sweep.
+    const grid =
+      values["floor-sweep"] || values["core-sweep"]
+        ? [...(values["floor-sweep"] ? floorGrid : []), ...(values["core-sweep"] ? coreGrid : [])]
+        : thresholdGrid;
     if (!values["no-sweep"]) {
       for (const g of grid) {
         const minEdges = g.edges;
@@ -541,6 +650,8 @@ async function main(): Promise<void> {
         await setConfig(pool, "ring_connective_min_touches", minTouches);
         await setConfig(pool, "ring_core_path_citation_weight", g.w);
         await setConfig(pool, "ring_connective_cited_bypass", g.bypass);
+        await setConfig(pool, "ring_floor_adaptive", g.adaptive);
+        await setConfig(pool, "ring_floor_min_sample", g.minSample);
         await resetFloorHistory(pool, tenant);
         await restore(
           pool,
@@ -568,6 +679,8 @@ async function main(): Promise<void> {
             0,
           );
         sweep.push({
+          adaptive: g.adaptive,
+          min_sample: g.minSample,
           path_weight: g.w,
           bypass: g.bypass,
           min_edges: minEdges,
@@ -575,7 +688,7 @@ async function main(): Promise<void> {
           min_touches: minTouches,
           final: countRings(fin),
           first_core_cycle: firstCore,
-          ...score(fin, keyOf, needed, hot),
+          ...score(fin, keyOf, needed, hot, initialRings),
           moves_last_3_cycles: last,
           per_cycle: perCycle,
         });
@@ -587,12 +700,16 @@ async function main(): Promise<void> {
       embedder: embedder.model,
       chat: chat.model,
       cycles,
+      dataset: datasetMeta,
+      ingest_refused: skipped.length,
       floor: values.floor ? "on" : "off",
       edge_floor: values.fixed ? "fixed" : "adaptive (install default)",
+      floor_min_sample: saved.minSample,
       path_weight: livePathWeight,
       cited_bypass: liveBypass,
       edge_floor_by_cycle: live.map((r) => r.edge_floor),
       notes: keyOf.size,
+      questions: active.length,
       ingest_edges: ingestEdges,
       needed_notes: needed.size,
       hot_notes: hot.size,
@@ -625,11 +742,11 @@ async function main(): Promise<void> {
       );
     if (sweep.length) {
       console.log(
-        "\npath_w bypass edges touches cites  ext conn core  first_core  precision  hot_in_core  moves_last3  core",
+        "\nadapt sample path_w bypass edges touches cites  ext conn core  first_core  precision  hot_in_core  promoted(needed) prom_prec  moves_last3  core",
       );
       for (const s of sweep)
         console.log(
-          `${String(s.path_weight).padStart(6)} ${String(s.bypass).padStart(6)} ${String(s.min_edges).padStart(5)} ${String(s.min_touches).padStart(7)} ${String(s.min_citations).padStart(5)}  ${String(s.final.exterior).padStart(3)} ${String(s.final.connective).padStart(4)} ${String(s.final.core).padStart(4)}  ${String(s.first_core_cycle ?? "-").padStart(10)}  ${String(s.core_precision).padStart(9)}  ${String(s.hot_in_core).padStart(11)}  ${String(s.moves_last_3_cycles).padStart(11)}  ${s.core_keys.join(",")}`,
+          `${String(s.adaptive).padStart(5)} ${String(s.min_sample).padStart(6)} ${String(s.path_weight).padStart(6)} ${String(s.bypass).padStart(6)} ${String(s.min_edges).padStart(5)} ${String(s.min_touches).padStart(7)} ${String(s.min_citations).padStart(5)}  ${String(s.final.exterior).padStart(3)} ${String(s.final.connective).padStart(4)} ${String(s.final.core).padStart(4)}  ${String(s.first_core_cycle ?? "-").padStart(10)}  ${String(s.core_precision).padStart(9)}  ${String(s.hot_in_core).padStart(11)}  ${`${s.promoted}(${s.promoted_needed})`.padStart(16)} ${String(s.promoted_precision).padStart(9)}  ${String(s.moves_last_3_cycles).padStart(11)}  ${s.core_keys.length > 12 ? `${s.core_keys.slice(0, 12).join(",")},...` : s.core_keys.join(",")}`,
         );
     }
     if (values.json)
@@ -645,6 +762,7 @@ async function main(): Promise<void> {
     await setConfig(pool, "ring_floor_adaptive", saved.adaptive);
     await setConfig(pool, "ring_core_path_citation_weight", saved.pathWeight);
     await setConfig(pool, "ring_connective_cited_bypass", saved.bypass);
+    await setConfig(pool, "ring_floor_min_sample", saved.minSample);
     await app.close();
     await pool.end();
   }
