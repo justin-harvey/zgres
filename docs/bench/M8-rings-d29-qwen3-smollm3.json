@@ -8,16 +8,7 @@
     "edge_floor": "adaptive (install default)",
     "path_weight": 0,
     "cited_bypass": 0,
-    "edge_floor_by_cycle": [
-      0.35,
-      0.3,
-      0.2671,
-      0.2671,
-      0.2654,
-      0.2654,
-      0.2654,
-      0.2654
-    ],
+    "edge_floor_by_cycle": [0.35, 0.3, 0.2671, 0.2671, 0.2654, 0.2654, 0.2654, 0.2654],
     "notes": 26,
     "ingest_edges": 20,
     "needed_notes": 11,
@@ -680,10 +671,7 @@
         "exterior": 16
       },
       "first_core_cycle": 5,
-      "core_keys": [
-        "b1",
-        "g1"
-      ],
+      "core_keys": ["b1", "g1"],
       "core_precision": 1,
       "hot_in_core": 2,
       "moves_last_3_cycles": 3,
@@ -742,10 +730,7 @@
         "exterior": 16
       },
       "first_core_cycle": 6,
-      "core_keys": [
-        "b1",
-        "g1"
-      ],
+      "core_keys": ["b1", "g1"],
       "core_precision": 1,
       "hot_in_core": 2,
       "moves_last_3_cycles": 4,
@@ -804,9 +789,7 @@
         "exterior": 17
       },
       "first_core_cycle": 7,
-      "core_keys": [
-        "b1"
-      ],
+      "core_keys": ["b1"],
       "core_precision": 1,
       "hot_in_core": 1,
       "moves_last_3_cycles": 4,
@@ -865,9 +848,7 @@
         "exterior": 17
       },
       "first_core_cycle": 7,
-      "core_keys": [
-        "b1"
-      ],
+      "core_keys": ["b1"],
       "core_precision": 1,
       "hot_in_core": 1,
       "moves_last_3_cycles": 4,
@@ -1044,10 +1025,7 @@
         "exterior": 16
       },
       "first_core_cycle": 5,
-      "core_keys": [
-        "b1",
-        "g1"
-      ],
+      "core_keys": ["b1", "g1"],
       "core_precision": 1,
       "hot_in_core": 2,
       "moves_last_3_cycles": 3,
@@ -1106,10 +1084,7 @@
         "exterior": 16
       },
       "first_core_cycle": 6,
-      "core_keys": [
-        "b1",
-        "g1"
-      ],
+      "core_keys": ["b1", "g1"],
       "core_precision": 1,
       "hot_in_core": 2,
       "moves_last_3_cycles": 4,
@@ -1168,9 +1143,7 @@
         "exterior": 17
       },
       "first_core_cycle": 7,
-      "core_keys": [
-        "b1"
-      ],
+      "core_keys": ["b1"],
       "core_precision": 1,
       "hot_in_core": 1,
       "moves_last_3_cycles": 4,
@@ -1229,9 +1202,7 @@
         "exterior": 17
       },
       "first_core_cycle": 7,
-      "core_keys": [
-        "b1"
-      ],
+      "core_keys": ["b1"],
       "core_precision": 1,
       "hot_in_core": 1,
       "moves_last_3_cycles": 4,
@@ -1408,10 +1379,7 @@
         "exterior": 16
       },
       "first_core_cycle": 5,
-      "core_keys": [
-        "b1",
-        "g1"
-      ],
+      "core_keys": ["b1", "g1"],
       "core_precision": 1,
       "hot_in_core": 2,
       "moves_last_3_cycles": 3,
@@ -1470,10 +1438,7 @@
         "exterior": 16
       },
       "first_core_cycle": 6,
-      "core_keys": [
-        "b1",
-        "g1"
-      ],
+      "core_keys": ["b1", "g1"],
       "core_precision": 1,
       "hot_in_core": 2,
       "moves_last_3_cycles": 4,
@@ -1532,9 +1497,7 @@
         "exterior": 17
       },
       "first_core_cycle": 7,
-      "core_keys": [
-        "b1"
-      ],
+      "core_keys": ["b1"],
       "core_precision": 1,
       "hot_in_core": 1,
       "moves_last_3_cycles": 4,
@@ -1593,9 +1556,7 @@
         "exterior": 17
       },
       "first_core_cycle": 7,
-      "core_keys": [
-        "b1"
-      ],
+      "core_keys": ["b1"],
       "core_precision": 1,
       "hot_in_core": 1,
       "moves_last_3_cycles": 4,
@@ -1648,10 +1609,7 @@
       "cycle": 1,
       "kind": "direct",
       "query": "How long are audit logs retained?",
-      "context": [
-        "g1",
-        "x5"
-      ],
+      "context": ["g1", "x5"],
       "cited": [],
       "finish": "stop",
       "ms": 4746
@@ -1660,10 +1618,7 @@
       "cycle": 1,
       "kind": "keyword",
       "query": "kestrel",
-      "context": [
-        "a2",
-        "a1"
-      ],
+      "context": ["a2", "a1"],
       "cited": [],
       "finish": "stop",
       "ms": 7140
@@ -1672,17 +1627,8 @@
       "cycle": 1,
       "kind": "paraphrase",
       "query": "What do I do when the nightly report export falls over?",
-      "context": [
-        "e1",
-        "x5",
-        "x8",
-        "x2",
-        "g1",
-        "b1"
-      ],
-      "cited": [
-        "e1"
-      ],
+      "context": ["e1", "x5", "x8", "x2", "g1", "b1"],
+      "cited": ["e1"],
       "finish": "stop",
       "ms": 4004
     },
@@ -1690,14 +1636,8 @@
       "cycle": 1,
       "kind": "two_hop",
       "query": "Who signs off on a 2,000 dollar vendor payment?",
-      "context": [
-        "b1",
-        "x12"
-      ],
-      "cited": [
-        "b1",
-        "x12"
-      ],
+      "context": ["b1", "x12"],
+      "cited": ["b1", "x12"],
       "finish": "stop",
       "ms": 13544
     },
@@ -1705,12 +1645,7 @@
       "cycle": 1,
       "kind": "two_hop",
       "query": "What number do I call when the event ingest pipeline breaks?",
-      "context": [
-        "c1",
-        "x12",
-        "x6",
-        "x7"
-      ],
+      "context": ["c1", "x12", "x6", "x7"],
       "cited": [],
       "finish": "stop",
       "ms": 12481
@@ -1719,10 +1654,7 @@
       "cycle": 1,
       "kind": "two_hop",
       "query": "Which Node.js version does the mobile API use?",
-      "context": [
-        "d2",
-        "d1"
-      ],
+      "context": ["d2", "d1"],
       "cited": [],
       "finish": "stop",
       "ms": 7917
@@ -1731,11 +1663,7 @@
       "cycle": 1,
       "kind": "two_hop",
       "query": "Which data center runs the ledger service?",
-      "context": [
-        "a3",
-        "a1",
-        "a2"
-      ],
+      "context": ["a3", "a1", "a2"],
       "cited": [],
       "finish": "stop",
       "ms": 6815
@@ -1744,11 +1672,7 @@
       "cycle": 1,
       "kind": "three_hop",
       "query": "In which city does the ledger service run?",
-      "context": [
-        "a1",
-        "x7",
-        "x14"
-      ],
+      "context": ["a1", "x7", "x14"],
       "cited": [],
       "finish": "stop",
       "ms": 8935
@@ -1757,9 +1681,7 @@
       "cycle": 1,
       "kind": "out_of_scope",
       "query": "What is the boiling point of mercury?",
-      "context": [
-        "x4"
-      ],
+      "context": ["x4"],
       "cited": [],
       "finish": "stop",
       "ms": 5884
@@ -1777,13 +1699,8 @@
       "cycle": 2,
       "kind": "direct",
       "query": "How long are audit logs retained?",
-      "context": [
-        "g1",
-        "x5"
-      ],
-      "cited": [
-        "g1"
-      ],
+      "context": ["g1", "x5"],
+      "cited": ["g1"],
       "finish": "stop",
       "ms": 2680
     },
@@ -1791,13 +1708,8 @@
       "cycle": 2,
       "kind": "two_hop",
       "query": "Who signs off on a 2,000 dollar vendor payment?",
-      "context": [
-        "b1",
-        "x12"
-      ],
-      "cited": [
-        "b1"
-      ],
+      "context": ["b1", "x12"],
+      "cited": ["b1"],
       "finish": "stop",
       "ms": 8619
     },
@@ -1805,11 +1717,7 @@
       "cycle": 2,
       "kind": "three_hop",
       "query": "In which city does the ledger service run?",
-      "context": [
-        "a1",
-        "x7",
-        "x14"
-      ],
+      "context": ["a1", "x7", "x14"],
       "cited": [],
       "finish": "stop",
       "ms": 6180
@@ -1818,13 +1726,8 @@
       "cycle": 3,
       "kind": "direct",
       "query": "How long are audit logs retained?",
-      "context": [
-        "g1",
-        "x5"
-      ],
-      "cited": [
-        "g1"
-      ],
+      "context": ["g1", "x5"],
+      "cited": ["g1"],
       "finish": "stop",
       "ms": 4030
     },
@@ -1832,10 +1735,7 @@
       "cycle": 3,
       "kind": "keyword",
       "query": "kestrel",
-      "context": [
-        "a2",
-        "a1"
-      ],
+      "context": ["a2", "a1"],
       "cited": [],
       "finish": "stop",
       "ms": 11441
@@ -1844,13 +1744,8 @@
       "cycle": 3,
       "kind": "two_hop",
       "query": "Who signs off on a 2,000 dollar vendor payment?",
-      "context": [
-        "b1",
-        "x12"
-      ],
-      "cited": [
-        "b1"
-      ],
+      "context": ["b1", "x12"],
+      "cited": ["b1"],
       "finish": "stop",
       "ms": 10267
     },
@@ -1858,12 +1753,7 @@
       "cycle": 3,
       "kind": "two_hop",
       "query": "What number do I call when the event ingest pipeline breaks?",
-      "context": [
-        "c1",
-        "x12",
-        "x6",
-        "x7"
-      ],
+      "context": ["c1", "x12", "x6", "x7"],
       "cited": [],
       "finish": "stop",
       "ms": 9427
@@ -1872,13 +1762,8 @@
       "cycle": 3,
       "kind": "two_hop",
       "query": "Which Node.js version does the mobile API use?",
-      "context": [
-        "d2",
-        "d1"
-      ],
-      "cited": [
-        "d2"
-      ],
+      "context": ["d2", "d1"],
+      "cited": ["d2"],
       "finish": "stop",
       "ms": 5228
     },
@@ -1886,11 +1771,7 @@
       "cycle": 3,
       "kind": "three_hop",
       "query": "In which city does the ledger service run?",
-      "context": [
-        "a1",
-        "x7",
-        "x14"
-      ],
+      "context": ["a1", "x7", "x14"],
       "cited": [],
       "finish": "stop",
       "ms": 5959
@@ -1899,9 +1780,7 @@
       "cycle": 3,
       "kind": "out_of_scope",
       "query": "What is the boiling point of mercury?",
-      "context": [
-        "x4"
-      ],
+      "context": ["x4"],
       "cited": [],
       "finish": "stop",
       "ms": 7627
@@ -1919,13 +1798,8 @@
       "cycle": 4,
       "kind": "direct",
       "query": "How long are audit logs retained?",
-      "context": [
-        "g1",
-        "x5"
-      ],
-      "cited": [
-        "g1"
-      ],
+      "context": ["g1", "x5"],
+      "cited": ["g1"],
       "finish": "stop",
       "ms": 6675
     },
@@ -1933,10 +1807,7 @@
       "cycle": 4,
       "kind": "two_hop",
       "query": "Who signs off on a 2,000 dollar vendor payment?",
-      "context": [
-        "b1",
-        "x12"
-      ],
+      "context": ["b1", "x12"],
       "cited": [],
       "finish": "stop",
       "ms": 11027
@@ -1945,11 +1816,7 @@
       "cycle": 4,
       "kind": "three_hop",
       "query": "In which city does the ledger service run?",
-      "context": [
-        "a1",
-        "x7",
-        "x14"
-      ],
+      "context": ["a1", "x7", "x14"],
       "cited": [],
       "finish": "stop",
       "ms": 6968
@@ -1958,10 +1825,7 @@
       "cycle": 5,
       "kind": "direct",
       "query": "How long are audit logs retained?",
-      "context": [
-        "g1",
-        "x5"
-      ],
+      "context": ["g1", "x5"],
       "cited": [],
       "finish": "stop",
       "ms": 3460
@@ -1970,10 +1834,7 @@
       "cycle": 5,
       "kind": "keyword",
       "query": "kestrel",
-      "context": [
-        "a2",
-        "a1"
-      ],
+      "context": ["a2", "a1"],
       "cited": [],
       "finish": "stop",
       "ms": 6377
@@ -1982,17 +1843,8 @@
       "cycle": 5,
       "kind": "paraphrase",
       "query": "What do I do when the nightly report export falls over?",
-      "context": [
-        "e1",
-        "x5",
-        "x8",
-        "x2",
-        "g1",
-        "b1"
-      ],
-      "cited": [
-        "e1"
-      ],
+      "context": ["e1", "x5", "x8", "x2", "g1", "b1"],
+      "cited": ["e1"],
       "finish": "stop",
       "ms": 4297
     },
@@ -2000,14 +1852,8 @@
       "cycle": 5,
       "kind": "two_hop",
       "query": "Who signs off on a 2,000 dollar vendor payment?",
-      "context": [
-        "b1",
-        "x12"
-      ],
-      "cited": [
-        "b1",
-        "x12"
-      ],
+      "context": ["b1", "x12"],
+      "cited": ["b1", "x12"],
       "finish": "stop",
       "ms": 18655
     },
@@ -2015,12 +1861,7 @@
       "cycle": 5,
       "kind": "two_hop",
       "query": "What number do I call when the event ingest pipeline breaks?",
-      "context": [
-        "c1",
-        "x12",
-        "x4",
-        "x6"
-      ],
+      "context": ["c1", "x12", "x4", "x6"],
       "cited": [],
       "finish": "stop",
       "ms": 7961
@@ -2029,13 +1870,8 @@
       "cycle": 5,
       "kind": "two_hop",
       "query": "Which Node.js version does the mobile API use?",
-      "context": [
-        "d2",
-        "d1"
-      ],
-      "cited": [
-        "d2"
-      ],
+      "context": ["d2", "d1"],
+      "cited": ["d2"],
       "finish": "stop",
       "ms": 6353
     },
@@ -2043,15 +1879,8 @@
       "cycle": 5,
       "kind": "two_hop",
       "query": "Which data center runs the ledger service?",
-      "context": [
-        "a3",
-        "a1",
-        "a2"
-      ],
-      "cited": [
-        "a1",
-        "a2"
-      ],
+      "context": ["a3", "a1", "a2"],
+      "cited": ["a1", "a2"],
       "finish": "stop",
       "ms": 9194
     },
@@ -2059,11 +1888,7 @@
       "cycle": 5,
       "kind": "three_hop",
       "query": "In which city does the ledger service run?",
-      "context": [
-        "a1",
-        "x7",
-        "x14"
-      ],
+      "context": ["a1", "x7", "x14"],
       "cited": [],
       "finish": "stop",
       "ms": 4513
@@ -2072,9 +1897,7 @@
       "cycle": 5,
       "kind": "out_of_scope",
       "query": "What is the boiling point of mercury?",
-      "context": [
-        "x4"
-      ],
+      "context": ["x4"],
       "cited": [],
       "finish": "stop",
       "ms": 6122
@@ -2092,13 +1915,8 @@
       "cycle": 6,
       "kind": "direct",
       "query": "How long are audit logs retained?",
-      "context": [
-        "g1",
-        "x5"
-      ],
-      "cited": [
-        "g1"
-      ],
+      "context": ["g1", "x5"],
+      "cited": ["g1"],
       "finish": "stop",
       "ms": 2827
     },
@@ -2106,13 +1924,8 @@
       "cycle": 6,
       "kind": "two_hop",
       "query": "Who signs off on a 2,000 dollar vendor payment?",
-      "context": [
-        "b1",
-        "x12"
-      ],
-      "cited": [
-        "b1"
-      ],
+      "context": ["b1", "x12"],
+      "cited": ["b1"],
       "finish": "stop",
       "ms": 3510
     },
@@ -2120,11 +1933,7 @@
       "cycle": 6,
       "kind": "three_hop",
       "query": "In which city does the ledger service run?",
-      "context": [
-        "a1",
-        "x7",
-        "x14"
-      ],
+      "context": ["a1", "x7", "x14"],
       "cited": [],
       "finish": "stop",
       "ms": 6249
@@ -2133,10 +1942,7 @@
       "cycle": 7,
       "kind": "direct",
       "query": "How long are audit logs retained?",
-      "context": [
-        "g1",
-        "x5"
-      ],
+      "context": ["g1", "x5"],
       "cited": [],
       "finish": "stop",
       "ms": 2912
@@ -2145,10 +1951,7 @@
       "cycle": 7,
       "kind": "keyword",
       "query": "kestrel",
-      "context": [
-        "a2",
-        "a1"
-      ],
+      "context": ["a2", "a1"],
       "cited": [],
       "finish": "stop",
       "ms": 9494
@@ -2157,13 +1960,8 @@
       "cycle": 7,
       "kind": "two_hop",
       "query": "Who signs off on a 2,000 dollar vendor payment?",
-      "context": [
-        "b1",
-        "x12"
-      ],
-      "cited": [
-        "b1"
-      ],
+      "context": ["b1", "x12"],
+      "cited": ["b1"],
       "finish": "stop",
       "ms": 9926
     },
@@ -2171,12 +1969,7 @@
       "cycle": 7,
       "kind": "two_hop",
       "query": "What number do I call when the event ingest pipeline breaks?",
-      "context": [
-        "c1",
-        "x12",
-        "x2",
-        "x7"
-      ],
+      "context": ["c1", "x12", "x2", "x7"],
       "cited": [],
       "finish": "stop",
       "ms": 9771
@@ -2185,10 +1978,7 @@
       "cycle": 7,
       "kind": "two_hop",
       "query": "Which Node.js version does the mobile API use?",
-      "context": [
-        "d2",
-        "d1"
-      ],
+      "context": ["d2", "d1"],
       "cited": [],
       "finish": "stop",
       "ms": 7860
@@ -2197,11 +1987,7 @@
       "cycle": 7,
       "kind": "three_hop",
       "query": "In which city does the ledger service run?",
-      "context": [
-        "a1",
-        "x7",
-        "x14"
-      ],
+      "context": ["a1", "x7", "x14"],
       "cited": [],
       "finish": "stop",
       "ms": 5034
@@ -2210,9 +1996,7 @@
       "cycle": 7,
       "kind": "out_of_scope",
       "query": "What is the boiling point of mercury?",
-      "context": [
-        "x4"
-      ],
+      "context": ["x4"],
       "cited": [],
       "finish": "stop",
       "ms": 6794
@@ -2230,13 +2014,8 @@
       "cycle": 8,
       "kind": "direct",
       "query": "How long are audit logs retained?",
-      "context": [
-        "g1",
-        "x5"
-      ],
-      "cited": [
-        "g1"
-      ],
+      "context": ["g1", "x5"],
+      "cited": ["g1"],
       "finish": "stop",
       "ms": 2724
     },
@@ -2244,14 +2023,8 @@
       "cycle": 8,
       "kind": "two_hop",
       "query": "Who signs off on a 2,000 dollar vendor payment?",
-      "context": [
-        "b1",
-        "x12"
-      ],
-      "cited": [
-        "b1",
-        "x12"
-      ],
+      "context": ["b1", "x12"],
+      "cited": ["b1", "x12"],
       "finish": "stop",
       "ms": 11626
     },
@@ -2259,11 +2032,7 @@
       "cycle": 8,
       "kind": "three_hop",
       "query": "In which city does the ledger service run?",
-      "context": [
-        "a1",
-        "x7",
-        "x14"
-      ],
+      "context": ["a1", "x7", "x14"],
       "cited": [],
       "finish": "stop",
       "ms": 5414
