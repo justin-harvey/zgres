@@ -108,6 +108,15 @@ Flow D clustered perimeter (`exterior`) notes only, and compared them with estab
 - A fold supersedes the perimeter note with a `duplicate_of` edge (a folded cluster survivor takes its own losers along). The established note's ring, content and tier never change; Tier 2 unverified survivors gain the folded `mention_count` (D7 prevalence), and the folded note's tags carry over only onto non-core ones. Locked (human-verified) and Tier 0/1 notes are left untouched.
 - With a teacher configured, its dedupe and contradiction verdicts decide the fold, as for clusters.
 
+### D9. The confidence gate reads the top match's cosine (2026-12-21, migration 0040, BACKLOG P2 6)
+
+Doc 06 Flow B passes a query when "the top score exceeds 0.85", and `zg_sme_match_memory` (0021) returned one score: `final_score` = cosine x ring multiplier (1.5 core, 1.2 connective) x the D7 importance multiplier (up to 1.30). That runs from 0 to 1.95, so the threshold meant cosine 0.57 for a core note and 0.85 for an exterior one, and on the demo corpus with Qwen3 the router answered 15 of 28 questions memory does not cover (`bench/sme-gate.ts`, `docs/bench/M8.md` 5).
+
+- `final_score` stays the rank score (documented range [0, 1.95], `MAX_FINAL_SCORE`); the gate compares the top match's `cosine_similarity`, in [0, 1], with `sme_gate_min_cosine` (install value **0.70**, per-tenant override via ADR-0001 D27, bounds [0, 1]). The ring order, the `perimeter_only` rule and the contradiction rule are unchanged. The secondary cut for extra authoritative matches (0.8 x threshold) also reads the cosine.
+- Evidence (Qwen3-Embedding-0.6B): cosine AUC 0.93 vs 0.76 for `final_score` (normalising by 1.95 keeps the order, same 0.76); at 0.70, 20 of 26 answerable questions answered (25 before) and 2 of 28 wrongly answered (15 before). Escalation is the safe failure, so the default sits at the balanced optimum.
+- `topScore` in the router result and `sme_query_events.top_similarity` now carry the gate cosine. An explicit `confidenceThreshold` option (server or `RouterDeps`) still overrides the key; `routeDirectQuery` reads the key in the same transaction as the match (`readGateMinCosine`).
+- **Open:** the graph-seed rule (`final_score >= 0.75`) still reads the rank score; the ring order can put a broad core note above the right connective one (one of the two remaining false passes), which no threshold fixes; recalibrate on a real tenant's question log.
+
 ## Consequences
 
 - **Positive:** One PostgreSQL database, one memory graph, one governance audit chain, and one sleep-cycle teacher ladder. Every M1 to M6 security guarantee (RLS, append-only content, Tier 0 immutability, cross-family teacher consent) automatically protects Multi-Channel SME.
