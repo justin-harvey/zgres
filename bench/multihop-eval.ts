@@ -18,6 +18,8 @@
  *     --anchors <N>                        Anchor count for both flat & graph (default: 3)
  *     --seed-ratio <R>                     Override TRAVERSAL_SEED_MIN_RATIO
  *     --walk-ratio <R>                     Override recall_walk_min_sim_ratio (D30; 0 = gate off)
+ *     --anchor-ratio <R>                   Override recall_anchor_min_sim_ratio (D31; 0 = gate off); the
+ *                                          same ratio also scores a trimmed flat baseline (flat_trim_*)
  *     --max-out-degree <N>                 MuSiQue entity mode: outgoing edges per note (default 12)
  *     --max-entity-df <N>                  MuSiQue entity mode: max paragraphs sharing an entity (default 8)
  *     --batch-size <N>                     Embedding batch size (default: 4)
@@ -30,6 +32,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { anchorGateKeeps, RECALL_ANCHOR_MIN_SIM_RATIO } from "@zgres/core";
 import { embedderFromEnv, embedQuery, toVectorLiteral } from "@zgres/llm";
 import { hybridSearch, poolTx, recall } from "@zgres/store";
 import pg from "pg";
@@ -418,6 +421,10 @@ async function main() {
   const seedMinRatio = seedRaw !== undefined ? Number(seedRaw) : undefined;
   const walkRaw = argValue(args, "--walk-ratio");
   const walkMinSimRatio = walkRaw !== undefined ? Number(walkRaw) : undefined;
+  const anchorRaw = argValue(args, "--anchor-ratio");
+  const anchorMinSimRatio = anchorRaw !== undefined ? Number(anchorRaw) : undefined;
+  // The flat baseline gets the same anchor gate the graph runs (D31).
+  const anchorRatio = anchorMinSimRatio ?? RECALL_ANCHOR_MIN_SIM_RATIO;
   const degRaw = argValue(args, "--max-out-degree");
   const maxOutDegree = degRaw !== undefined ? Number(degRaw) : undefined;
   const dfRaw = argValue(args, "--max-entity-df");
@@ -532,6 +539,8 @@ async function main() {
       kind: string;
       flat_f1: number;
       flat_recall: number;
+      flat_trim_f1: number;
+      flat_trim_recall: number;
       graph_f1: number;
       graph_recall: number;
       traversed_nodes: number;
@@ -551,6 +560,12 @@ async function main() {
       flatLatencies.push(performance.now() - tFlat);
       const flatIds = new Set(flatAnchors.map((a) => a.id));
       const flatScore = f1Score(flatIds, requiredIds);
+      // Same anchor gate on the flat side, so an anchor-side gain is not
+      // credited to the graph when flat RAG would gain it too.
+      const flatTrimScore = f1Score(
+        new Set(anchorGateKeeps(flatAnchors, anchorRatio).map((a) => a.id)),
+        requiredIds,
+      );
 
       // Zettel-Gres: full hybrid + multi-hop traversal
       const tGraph = performance.now();
@@ -564,6 +579,7 @@ async function main() {
           maxForks,
           seedMinRatio,
           walkMinSimRatio,
+          anchorMinSimRatio,
         },
       );
       // recall() embeds the query itself; the flat path reuses qVec, so exclude
@@ -600,6 +616,8 @@ async function main() {
         kind: q.kind,
         flat_f1: Number(flatScore.f1.toFixed(4)),
         flat_recall: Number(flatScore.recall.toFixed(4)),
+        flat_trim_f1: Number(flatTrimScore.f1.toFixed(4)),
+        flat_trim_recall: Number(flatTrimScore.recall.toFixed(4)),
         graph_f1: Number(graphScore.f1.toFixed(4)),
         graph_recall: Number(graphScore.recall.toFixed(4)),
         traversed_nodes: graphRes.trace.traversed_nodes,
@@ -617,6 +635,8 @@ async function main() {
     const flatMultiF1 = avg(multiOnly.map((r) => r.flat_f1));
     const graphMultiF1 = avg(multiOnly.map((r) => r.graph_f1));
     const flatMultiRecall = avg(multiOnly.map((r) => r.flat_recall));
+    const flatTrimMultiF1 = avg(multiOnly.map((r) => r.flat_trim_f1));
+    const flatTrimMultiRecall = avg(multiOnly.map((r) => r.flat_trim_recall));
     const graphMultiRecall = avg(multiOnly.map((r) => r.graph_recall));
     const relativeMultiLiftPct =
       flatMultiF1 > 0 ? Number((((graphMultiF1 - flatMultiF1) / flatMultiF1) * 100).toFixed(2)) : 0;
@@ -661,6 +681,7 @@ async function main() {
         max_forks: maxForks,
         seed_min_ratio: seedMinRatio,
         walk_min_sim_ratio: walkMinSimRatio,
+        anchor_min_sim_ratio: anchorMinSimRatio,
         ...(maxOutDegree !== undefined ? { max_out_degree: maxOutDegree } : {}),
         ...(maxEntityDf !== undefined ? { max_entity_df: maxEntityDf } : {}),
       },
@@ -683,6 +704,14 @@ async function main() {
         absolute_f1_delta_pct_pts: absoluteMultiDeltaPct,
         relative_f1_lift_pct: relativeMultiLiftPct,
         meets_20pct_lift_gate: relativeMultiLiftPct >= 20,
+        flat_trim_ratio: anchorRatio,
+        flat_trim_f1: flatTrimMultiF1,
+        flat_trim_recall: flatTrimMultiRecall,
+        relative_f1_lift_vs_flat_trim_pct:
+          flatTrimMultiF1 > 0
+            ? Number((((graphMultiF1 - flatTrimMultiF1) / flatTrimMultiF1) * 100).toFixed(2))
+            : 0,
+        avg_graph_notes: avg(multiOnly.map((r) => r.graph_notes)),
       },
       by_kind: byKind,
       per_query: results,

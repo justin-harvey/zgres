@@ -84,6 +84,37 @@ export function walkGateKeeps<
   );
 }
 
+/**
+ * ADR-0001 D31 anchor-side gate. Hybrid search always returns
+ * RECALL_ANCHORS notes; on MuSiQue the last is most often a distractor well
+ * under the others, which enters the context and seeds a walk. An anchor is
+ * kept when its query cosine is at least this share of the strongest
+ * anchor's; the rest are dropped before the walk (M8.md 1f). anchorGateKeeps
+ * is the pure cosine rule: the first anchor (the RRF top), anchors with no
+ * cosine (lexical-only matches such as identifiers) and every anchor of a
+ * recall with fewer than two anchor cosines are always kept. The store adds
+ * the graph exemptions (Tier 0/1, linked to a kept anchor). The install
+ * value lives in system_config (recall_anchor_min_sim_ratio, per-tenant
+ * overridable); this constant is the fallback. 0 = off.
+ */
+export const RECALL_ANCHOR_MIN_SIM_RATIO = 0.9;
+
+/** The anchors that pass the D31 cosine rule, in input order (0 = all). */
+export function anchorGateKeeps<T extends { vector_similarity: number | null }>(
+  anchors: readonly T[],
+  ratio: number,
+): T[] {
+  if (!(ratio > 0)) return [...anchors];
+  const sims = anchors
+    .filter((a) => a.vector_similarity !== null)
+    .map((a) => a.vector_similarity as number);
+  if (sims.length < 2) return [...anchors];
+  const floor = Math.max(...sims) * ratio;
+  return anchors.filter(
+    (a, i) => i === 0 || a.vector_similarity === null || a.vector_similarity >= floor,
+  );
+}
+
 export interface Bounds {
   min: number;
   max: number;

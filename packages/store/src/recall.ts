@@ -7,6 +7,7 @@
  * a database connection.
  */
 import {
+  anchorGateKeeps,
   branchLabel,
   buildQualifyingQuestion,
   type CandidateBranch,
@@ -24,6 +25,7 @@ import {
   type PackedHydratedNote,
   type ProjectedCardMeta,
   packHydratedNotes,
+  RECALL_ANCHOR_MIN_SIM_RATIO,
   RECALL_ANCHORS,
   RECALL_CANDIDATES,
   RECALL_MIN_SIMILARITY,
@@ -193,6 +195,47 @@ export async function traverse(
 }
 
 /**
+ * ADR-0001 D31: drops anchors whose query cosine is under the tenant's
+ * recall_anchor_min_sim_ratio times the strongest anchor's (anchorGateKeeps),
+ * before the walk, so a weak anchor neither seeds the walk nor lowers the
+ * D30 floor; the walk can still reach it from a strong anchor. `ratio` wins
+ * over the config. A no-op with fewer than two anchor cosines (lexical-only
+ * recall, one-note lookups) and at ratio 0. Never dropped: a Tier 0/1
+ * anchor (as in D30), and an anchor joined to a kept one by an edge in
+ * either direction (any type but superseded_by). The walk follows edges one
+ * way only, and ingest points them from the newer note to the older, so the
+ * second note of a chain is often a weak anchor the strong one cannot walk
+ * to; a contradicts edge must keep both sides in the subgraph. Only a weak
+ * anchor with no link to the kept ones (a distractor) is dropped.
+ */
+export async function gateAnchors(db: Db, anchors: Anchor[], ratio?: number): Promise<Anchor[]> {
+  if (anchors.filter((a) => a.vector_similarity !== null).length < 2 || ratio === 0) return anchors;
+  let r = ratio;
+  if (r === undefined) {
+    const { rows } = await db.query<{ ratio: string | number }>(
+      "SELECT zg_config_num('recall_anchor_min_sim_ratio', $1) AS ratio",
+      [RECALL_ANCHOR_MIN_SIM_RATIO],
+    );
+    r = Number(rows[0]?.ratio ?? RECALL_ANCHOR_MIN_SIM_RATIO);
+  }
+  const kept = new Set(anchorGateKeeps(anchors, r).map((a) => a.id));
+  const dropped = anchors.filter((a) => !kept.has(a.id)).map((a) => a.id);
+  if (dropped.length === 0) return anchors;
+  const { rows } = await db.query<{ id: string }>(
+    `SELECT a.id FROM atomic_notes a
+      WHERE a.id = ANY($1::uuid[])
+        AND (a.effective_tier <= 1 OR EXISTS (
+          SELECT 1 FROM memory_edges e
+           WHERE e.relation_type <> 'superseded_by'
+             AND ((e.source_note_id = a.id AND e.target_note_id = ANY($2::uuid[]))
+               OR (e.target_note_id = a.id AND e.source_note_id = ANY($2::uuid[])))))`,
+    [dropped, [...kept]],
+  );
+  for (const row of rows) kept.add(String(row.id));
+  return anchors.filter((a) => kept.has(a.id));
+}
+
+/**
  * ADR-0001 D30: drops walked notes that sit too far from the query where a
  * seed's walk forked (walkGateKeeps; the seed is the first note of the
  * row's best path). Reads the session tenant's ratio through
@@ -286,6 +329,8 @@ export interface RecallTrace {
   rule_rail?: number;
   /** ADR-0001 D30: walked notes dropped by the query-similarity gate (absent when none). */
   walk_gated?: number;
+  /** ADR-0001 D31: anchors dropped by the anchor-side gate before the walk (absent when none). */
+  anchors_gated?: number;
 }
 
 export interface QualifyingQuestion {
@@ -392,6 +437,12 @@ export interface RecallParams {
    * weakest anchor's are dropped. 0 = off. Bench/tuning only.
    */
   walkMinSimRatio?: number;
+  /**
+   * Override of recall_anchor_min_sim_ratio (ADR-0001 D31, anchorGateKeeps):
+   * anchors whose query cosine is under this share of the strongest
+   * anchor's are dropped before the walk. 0 = off. Bench/tuning only.
+   */
+  anchorMinSimRatio?: number;
 }
 
 export const RULE_RAIL_MAX = 3;
@@ -653,7 +704,8 @@ export async function recall(
   const embedMs = performance.now() - t0;
   return deps.tx(ctx, async (db) => {
     const t1 = performance.now();
-    const anchors = await hybridSearch(db, vector, params.query, { anchors: params.anchors });
+    const found = await hybridSearch(db, vector, params.query, { anchors: params.anchors });
+    const anchors = await gateAnchors(db, found, params.anchorMinSimRatio);
     let ambiguity: RecallAmbiguity | undefined;
     if (params.interactive || params.checkAmbiguity) {
       const match = await findAmbiguousHub(db, anchors, params.maxForks);
@@ -702,10 +754,10 @@ export async function recall(
          FROM atomic_notes WHERE id = ANY($1::uuid[])`,
       [ids],
     );
-    // Output rules of every note the walk reached, gated ones included, so
-    // the D30 gate never weakens the post-check.
+    // Output rules of every anchor found and every note the walk reached,
+    // gated ones included, so neither D30 nor D31 weakens the post-check.
     const rules = await loadGateRules(db, [
-      ...reached.map((w) => w.note_id),
+      ...new Set([...found.map((a) => a.id), ...reached.map((w) => w.note_id)]),
       ...rail.map((r) => r.id),
     ]);
     const contradictionPairs = await subgraphContradictionPairs(db, ids);
@@ -721,6 +773,7 @@ export async function recall(
       trace: {
         anchors_identified: anchors.length,
         traversed_nodes: notes.length - anchors.length - rail.length,
+        ...(found.length > anchors.length ? { anchors_gated: found.length - anchors.length } : {}),
         ...(rail.length > 0 ? { rule_rail: rail.length } : {}),
         ...(gated > 0 ? { walk_gated: gated } : {}),
         execution_ms: Math.round(execMs * 10) / 10,
