@@ -47,6 +47,8 @@ export type MusiqueEdgeMode = "entity" | "oracle";
 export interface MusiqueLoadOptions {
   /** Max queries to sample (0 = all). Default 60, balanced across hop counts. */
   limit?: number;
+  /** Questions to skip per hop bucket before sampling (held-out sets). Default 0. */
+  offset?: number;
   /** Hop counts to include (subset of [2, 3, 4]). Default [2, 3, 4]. */
   hops?: number[];
   /** Edge construction mode. Default "entity" (non-oracle). */
@@ -128,7 +130,12 @@ function hopKind(hops: number): EvalQueryKind {
   return "four_hop";
 }
 
-function selectBalanced(items: MusiqueItem[], hops: number[], limit: number): MusiqueItem[] {
+function selectBalanced(
+  items: MusiqueItem[],
+  hops: number[],
+  limit: number,
+  offset = 0,
+): MusiqueItem[] {
   const buckets = new Map<number, MusiqueItem[]>();
   for (const h of hops) buckets.set(h, []);
   for (const item of items) {
@@ -137,6 +144,7 @@ function selectBalanced(items: MusiqueItem[], hops: number[], limit: number): Mu
     const bucket = buckets.get(h);
     if (bucket) bucket.push(item);
   }
+  if (offset > 0) for (const [h, bucket] of buckets) buckets.set(h, bucket.slice(offset));
   if (limit <= 0) {
     return hops.flatMap((h) => buckets.get(h) ?? []);
   }
@@ -170,7 +178,7 @@ export function convertMusiqueItems(
   const maxEntityDf = opts.maxEntityDf ?? 8;
   const maxOutDegree = opts.maxOutDegree ?? 12;
 
-  const selected = selectBalanced(items, hops, limit);
+  const selected = selectBalanced(items, hops, limit, Math.max(0, opts.offset ?? 0));
 
   // 1. Deduplicate paragraphs across selected questions
   const hashToKey = new Map<string, string>();

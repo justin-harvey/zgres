@@ -32,8 +32,10 @@ import {
   SYSTEM_TENANT_ID,
   TOKEN_BUDGET,
   TRAVERSAL_SEED_MIN_RATIO,
+  TRAVERSAL_WALK_MIN_SIM_RATIO,
   TRAVERSAL_WEIGHT_FLOOR,
   type Violation,
+  walkGateKeeps,
 } from "@zgres/core";
 import { type Embedder, embedQuery, toVectorLiteral } from "@zgres/llm";
 import { loadGateRules } from "./governance.ts";
@@ -190,6 +192,59 @@ export async function traverse(
   return rows.map((r) => ({ ...r, depth: Number(r.depth), weight: Number(r.weight) }));
 }
 
+/**
+ * ADR-0001 D30: drops walked notes that sit too far from the query where a
+ * seed's walk forked (walkGateKeeps; the seed is the first note of the
+ * row's best path). Reads the session tenant's ratio through
+ * zg_config_num (an override wins over the install value; `ratio` wins over
+ * both), then the walked notes' embeddings. A no-op without a query vector,
+ * with the ratio at 0, or when no seed's walk forked.
+ */
+export async function gateWalked(
+  db: Db,
+  walked: readonly TraversalRow[],
+  vector: readonly number[] | null,
+  ratio?: number,
+): Promise<{ kept: TraversalRow[]; gated: number }> {
+  const seedOf = (w: TraversalRow) => w.path[0] ?? w.note_id;
+  const perGroup = new Map<string, number>();
+  for (const w of walked) {
+    if (w.depth === 0) continue;
+    const g = `${seedOf(w)}:${w.depth}`;
+    perGroup.set(g, (perGroup.get(g) ?? 0) + 1);
+  }
+  const forked = [...perGroup.values()].some((n) => n > 1);
+  if (!vector || !forked || ratio === 0) return { kept: [...walked], gated: 0 };
+  let r = ratio;
+  if (r === undefined) {
+    const { rows } = await db.query<{ ratio: string | number }>(
+      "SELECT zg_config_num('recall_walk_min_sim_ratio', $1) AS ratio",
+      [TRAVERSAL_WALK_MIN_SIM_RATIO],
+    );
+    r = Number(rows[0]?.ratio ?? TRAVERSAL_WALK_MIN_SIM_RATIO);
+  }
+  if (!(r > 0)) return { kept: [...walked], gated: 0 };
+  const { rows } = await db.query<{ id: string; sim: number | null; tier: number }>(
+    `SELECT id, 1 - (embedding <=> $2::vector) AS sim, effective_tier AS tier
+       FROM atomic_notes WHERE id = ANY($1::uuid[])`,
+    [walked.map((w) => w.note_id), toVectorLiteral(vector)],
+  );
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const scored = walked.map((w) => {
+    const n = byId.get(w.note_id);
+    return {
+      row: w,
+      seed: seedOf(w),
+      depth: w.depth,
+      relation_type: w.relation_type,
+      sim: n?.sim == null ? null : Number(n.sim),
+      tier: n ? Number(n.tier) : 2,
+    };
+  });
+  const kept = walkGateKeeps(scored, r).map((s) => s.row);
+  return { kept, gated: walked.length - kept.length };
+}
+
 interface NoteRow {
   id: string;
   tenant_id: string;
@@ -229,6 +284,8 @@ export interface RecallTrace {
   semantic: "ok" | "unavailable";
   /** LFC-5: Tier 0/1 notes added by the rule rail (absent when none). */
   rule_rail?: number;
+  /** ADR-0001 D30: walked notes dropped by the query-similarity gate (absent when none). */
+  walk_gated?: number;
 }
 
 export interface QualifyingQuestion {
@@ -329,6 +386,12 @@ export interface RecallParams {
    * the top anchor's RRF score are returned but not expanded. Bench/tuning only.
    */
   seedMinRatio?: number;
+  /**
+   * Override of recall_walk_min_sim_ratio (ADR-0001 D30): where the walk
+   * forked, walked notes whose query cosine is under this share of the
+   * weakest anchor's are dropped. 0 = off. Bench/tuning only.
+   */
+  walkMinSimRatio?: number;
 }
 
 export const RULE_RAIL_MAX = 3;
@@ -619,7 +682,7 @@ export async function recall(
         };
       }
     }
-    const walked = await traverse(
+    const reached = await traverse(
       db,
       anchors.map((a) => a.id),
       {
@@ -628,6 +691,7 @@ export async function recall(
         expandIds: walkSeeds(anchors, params.seedMinRatio),
       },
     );
+    const { kept: walked, gated } = await gateWalked(db, reached, vector, params.walkMinSimRatio);
     const walkedIds = walked.map((w) => w.note_id);
     const rail = params.ruleRail
       ? await ruleRailSearch(db, vector, params.query, walkedIds, params.ruleRail)
@@ -638,7 +702,12 @@ export async function recall(
          FROM atomic_notes WHERE id = ANY($1::uuid[])`,
       [ids],
     );
-    const rules = await loadGateRules(db, ids);
+    // Output rules of every note the walk reached, gated ones included, so
+    // the D30 gate never weakens the post-check.
+    const rules = await loadGateRules(db, [
+      ...reached.map((w) => w.note_id),
+      ...rail.map((r) => r.id),
+    ]);
     const contradictionPairs = await subgraphContradictionPairs(db, ids);
     const subgraphContradictions = contradictionPairs.length;
     const execMs = performance.now() - t1;
@@ -653,6 +722,7 @@ export async function recall(
         anchors_identified: anchors.length,
         traversed_nodes: notes.length - anchors.length - rail.length,
         ...(rail.length > 0 ? { rule_rail: rail.length } : {}),
+        ...(gated > 0 ? { walk_gated: gated } : {}),
         execution_ms: Math.round(execMs * 10) / 10,
         embed_ms: Math.round(embedMs * 10) / 10,
         semantic: vector ? "ok" : "unavailable",
