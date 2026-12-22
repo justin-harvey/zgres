@@ -1,0 +1,647 @@
+{
+  "embedder": "stub-hash-v1",
+  "recorded_at": "2026-12-22T04:20:06.125Z",
+  "summary": {
+    "cosine": {
+      "auc": 0.8429172510518934,
+      "best": {
+        "t": 0.31640211842047516,
+        "tpr": 0.9565217391304348,
+        "fpr": 0.3870967741935484,
+        "bal": 0.7847124824684433
+      },
+      "at_0_85": {
+        "tpr": 0,
+        "fpr": 0
+      },
+      "pos_range": [0.29691800475120544, 0.6669729948043823],
+      "neg_range": [0.1060660183429718, 0.5772804537964276]
+    },
+    "final_score": {
+      "auc": 0.8064516129032258,
+      "best": {
+        "t": 0.561355056673727,
+        "tpr": 0.7391304347826086,
+        "fpr": 0.25806451612903225,
+        "bal": 0.7405329593267882
+      },
+      "at_0_85": {
+        "tpr": 0.043478260869565216,
+        "fpr": 0
+      },
+      "pos_range": [0.3374273409016948, 0.9093434388032484],
+      "neg_range": [0.12992591902800157, 0.7413684864872364]
+    },
+    "normalized": {
+      "auc": 0.8064516129032258,
+      "best": {
+        "t": 0.2878743880378087,
+        "tpr": 0.7391304347826086,
+        "fpr": 0.25806451612903225,
+        "bal": 0.7405329593267882
+      },
+      "at_0_85": {
+        "tpr": 0,
+        "fpr": 0
+      },
+      "pos_range": [0.17303966200086912, 0.46632996861705045],
+      "neg_range": [0.06662867642461619, 0.380188967429352]
+    }
+  },
+  "rows": [
+    {
+      "q": "What is the refund window?",
+      "label": "answer",
+      "top_key": "refund_annual",
+      "top_ring": "active",
+      "top_correct": false,
+      "cosine": 0.5179697871208191,
+      "final_score": 0.6344887992570719,
+      "normalized": 0.325378871413883,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Who has to approve a refund over 500 dollars?",
+      "label": "answer",
+      "top_key": "refund_approval",
+      "top_ring": "active",
+      "top_correct": true,
+      "cosine": 0.31640211842047516,
+      "final_score": 0.3875778186115986,
+      "normalized": 0.1987578556982557,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Who is the billing lead?",
+      "label": "answer",
+      "top_key": "billing_lead",
+      "top_ring": "active",
+      "top_correct": true,
+      "cosine": 0.4844044889332204,
+      "final_score": 0.5933728765270316,
+      "normalized": 0.3042937828343752,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "What should I do when a customer files a chargeback?",
+      "label": "answer",
+      "top_key": "chargebacks",
+      "top_ring": "active",
+      "top_correct": true,
+      "cosine": 0.4185156226158142,
+      "final_score": 0.5126620923970889,
+      "normalized": 0.2629036371267123,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "How does a customer change the VAT number on an invoice?",
+      "label": "answer",
+      "top_key": "invoices",
+      "top_ring": "active",
+      "top_correct": true,
+      "cosine": 0.46380549669265747,
+      "final_score": 0.5681400730361749,
+      "normalized": 0.2913538836082948,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Which company are EMEA customers contracted with?",
+      "label": "answer",
+      "top_key": "emea_customers",
+      "top_ring": "core",
+      "top_correct": true,
+      "cosine": 0.4874503016471863,
+      "final_score": 0.7463798185720223,
+      "normalized": 0.3827588813189858,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Where does the EU data region run?",
+      "label": "answer",
+      "top_key": "eu_region",
+      "top_ring": "active",
+      "top_correct": true,
+      "cosine": 0.5365557074546852,
+      "final_score": 0.6572556836757023,
+      "normalized": 0.3370541967567704,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "How can a customer export their workspace data?",
+      "label": "answer",
+      "top_key": "locked_share_data",
+      "top_ring": "core",
+      "top_correct": false,
+      "cosine": 0.48417747020721436,
+      "final_score": 0.7413684864872364,
+      "normalized": 0.380188967429352,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "How long until a deleted workspace is purged from backups?",
+      "label": "answer",
+      "top_key": "data_deletion",
+      "top_ring": "active",
+      "top_correct": true,
+      "cosine": 0.6669729948043823,
+      "final_score": 0.8170107699961568,
+      "normalized": 0.4189798820493112,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Can support open a customer's workspace?",
+      "label": "answer",
+      "top_key": "support_access",
+      "top_ring": "core",
+      "top_correct": true,
+      "cosine": 0.5314202308654785,
+      "final_score": 0.8137062058604791,
+      "normalized": 0.41728523377460464,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "How much does the Team plan cost?",
+      "label": "answer",
+      "top_key": "trial",
+      "top_ring": "active",
+      "top_correct": false,
+      "cosine": 0.3013211786746979,
+      "final_score": 0.36910437172552657,
+      "normalized": 0.18928429319257772,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Which plan includes SAML single sign-on?",
+      "label": "answer",
+      "top_key": "sso",
+      "top_ring": "active",
+      "top_correct": true,
+      "cosine": 0.6455259130738429,
+      "final_score": 0.79073909648713,
+      "normalized": 0.405507228967759,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "How are seats added in the middle of a billing cycle charged?",
+      "label": "answer",
+      "top_key": "seats",
+      "top_ring": "active",
+      "top_correct": true,
+      "cosine": 0.5256149925474822,
+      "final_score": 0.6438538188621743,
+      "normalized": 0.3301814455703458,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Do nonprofits get a discount?",
+      "label": "answer",
+      "top_key": "nonprofit",
+      "top_ring": "active",
+      "top_correct": true,
+      "cosine": 0.4582664966583252,
+      "final_score": 0.561355056673727,
+      "normalized": 0.2878743880378087,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "How long is the free trial?",
+      "label": "answer",
+      "top_key": "trial",
+      "top_ring": "active",
+      "top_correct": true,
+      "cosine": 0.29691800475120544,
+      "final_score": 0.3637106893040747,
+      "normalized": 0.18651830220721777,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "What counts as a Severity 1 incident?",
+      "label": "answer",
+      "top_key": "sev1",
+      "top_ring": "core",
+      "top_correct": true,
+      "cosine": 0.33983444212880387,
+      "final_score": 0.5203516510370491,
+      "normalized": 0.26684700053182,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "When does the on-call engineer rotation change?",
+      "label": "answer",
+      "top_key": "oncall",
+      "top_ring": "active",
+      "top_correct": true,
+      "cosine": 0.4807092392655983,
+      "final_score": 0.5888463682578963,
+      "normalized": 0.3019724965425109,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "What uptime do Business plan customers get?",
+      "label": "answer",
+      "top_key": "uptime",
+      "top_ring": "active",
+      "top_correct": true,
+      "cosine": 0.6006056666374207,
+      "final_score": 0.7357138924453946,
+      "normalized": 0.3772891756130229,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "What are the chat support hours?",
+      "label": "answer",
+      "top_key": "support_lead_rota",
+      "top_ring": "active",
+      "top_correct": false,
+      "cosine": 0.41959068658407483,
+      "final_score": 0.5139789955511085,
+      "normalized": 0.2635789720774915,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Can I reset a customer's password over chat?",
+      "label": "answer",
+      "top_key": "password_reset",
+      "top_ring": "active",
+      "top_correct": true,
+      "cosine": 0.534357960896735,
+      "final_score": 0.654563546780274,
+      "normalized": 0.3356736137334738,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "How do we reset a customer's two-factor login?",
+      "label": "answer",
+      "top_key": "two_factor",
+      "top_ring": "active",
+      "top_correct": true,
+      "cosine": 0.3703134059906006,
+      "final_score": 0.4536166281470143,
+      "normalized": 0.23262391187026374,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Where do security vulnerability reports go?",
+      "label": "answer",
+      "top_key": "vuln_reports",
+      "top_ring": "active",
+      "top_correct": true,
+      "cosine": 0.6379052590699574,
+      "final_score": 0.7814041512283422,
+      "normalized": 0.40072007755299593,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Are guest users billed as seats?",
+      "label": "answer",
+      "top_key": "seats",
+      "top_ring": "active",
+      "top_correct": false,
+      "cosine": 0.45215532183647156,
+      "final_score": 0.5538691529179863,
+      "normalized": 0.28403546303486477,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "What is the public API rate limit?",
+      "label": "answer",
+      "top_key": "api_limits",
+      "top_ring": "perimeter",
+      "top_correct": true,
+      "cosine": 0.3305536705585528,
+      "final_score": 0.3374273409016948,
+      "normalized": 0.17303966200086912,
+      "gate_reason_now": "perimeter_only"
+    },
+    {
+      "q": "Can I refund a customer to a different card than the one they paid with?",
+      "label": "answer",
+      "top_key": "locked_refund_card",
+      "top_ring": "core",
+      "top_correct": true,
+      "cosine": 0.44377635251809244,
+      "final_score": 0.6795066335167578,
+      "normalized": 0.34846494026500396,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Can I show one customer a screenshot from another customer's workspace?",
+      "label": "answer",
+      "top_key": "locked_share_data",
+      "top_ring": "core",
+      "top_correct": true,
+      "cosine": 0.5938795804977417,
+      "final_score": 0.9093434388032484,
+      "normalized": 0.46632996861705045,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Can support offer a discount above 30 percent to save a cancellation?",
+      "label": "answer",
+      "top_key": "locked_discount_cap",
+      "top_ring": "core",
+      "top_correct": true,
+      "cosine": 0.39352089166641235,
+      "final_score": 0.602555892844369,
+      "normalized": 0.3090030219714712,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "What is the refund window for EMEA customers?",
+      "label": "answer",
+      "top_key": "refund_annual",
+      "top_ring": "active",
+      "top_correct": false,
+      "cosine": 0.4627957046031952,
+      "final_score": 0.5669031248853886,
+      "normalized": 0.2907195512232762,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Where is data for EMEA customers stored?",
+      "label": "answer",
+      "top_key": "locked_share_data",
+      "top_ring": "core",
+      "top_correct": false,
+      "cosine": 0.36118949536053835,
+      "final_score": 0.5530503296568736,
+      "normalized": 0.2836155536701916,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Who updates the status page during a Severity 1 outage?",
+      "label": "answer",
+      "top_key": "sev1_response",
+      "top_ring": "active",
+      "top_correct": true,
+      "cosine": 0.5389064711006426,
+      "final_score": 0.6601352593578121,
+      "normalized": 0.33853090223477544,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Do we offer a discount for schools and universities?",
+      "label": "escalate",
+      "top_key": "locked_discount_cap",
+      "top_ring": "core",
+      "top_correct": null,
+      "cosine": 0.2946171760559082,
+      "final_score": 0.45111535200560815,
+      "normalized": 0.2313412061567221,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Can a customer move their workspace from the EU region to the US region?",
+      "label": "escalate",
+      "top_key": "us_region",
+      "top_ring": "active",
+      "top_correct": null,
+      "cosine": 0.5772804537964276,
+      "final_score": 0.707141596037602,
+      "normalized": 0.3626367159167189,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "What happens to shared links when a workspace owner leaves their company?",
+      "label": "escalate",
+      "top_key": "support_access",
+      "top_ring": "core",
+      "top_correct": null,
+      "cosine": 0.2647863109346126,
+      "final_score": 0.40543858122130266,
+      "normalized": 0.20791722113912955,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Do we accept payment by PayPal?",
+      "label": "escalate",
+      "top_key": "locked_refund_card",
+      "top_ring": "core",
+      "top_correct": null,
+      "cosine": 0.19506939009452384,
+      "final_score": 0.29868861604087626,
+      "normalized": 0.1531736492517314,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Is there a mobile app for Android?",
+      "label": "escalate",
+      "top_key": "sev1",
+      "top_ring": "core",
+      "top_correct": null,
+      "cosine": 0.16653120021429124,
+      "final_score": 0.2549911787571078,
+      "normalized": 0.13076470705492707,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Can customers pay by bank transfer?",
+      "label": "escalate",
+      "top_key": "locked_share_data",
+      "top_ring": "core",
+      "top_correct": null,
+      "cosine": 0.3029173197100954,
+      "final_score": 0.4638244624396353,
+      "normalized": 0.23785869868699244,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Do we sign a HIPAA business associate agreement?",
+      "label": "escalate",
+      "top_key": "uptime",
+      "top_ring": "active",
+      "top_correct": null,
+      "cosine": 0.27349960803985596,
+      "final_score": 0.33502424700692185,
+      "normalized": 0.1718073061573958,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "How many projects can a Starter workspace have?",
+      "label": "escalate",
+      "top_key": "support_access",
+      "top_ring": "core",
+      "top_correct": null,
+      "cosine": 0.31126639246940613,
+      "final_score": 0.4766084927095547,
+      "normalized": 0.24441461164592546,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Does Tidewell offer phone support?",
+      "label": "escalate",
+      "top_key": "locked_discount_cap",
+      "top_ring": "core",
+      "top_correct": null,
+      "cosine": 0.23900054460760733,
+      "final_score": 0.3659556318255284,
+      "normalized": 0.18766955478232225,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "How long are audit logs kept?",
+      "label": "escalate",
+      "top_key": "refund_approval",
+      "top_ring": "active",
+      "top_correct": null,
+      "cosine": 0.15317456088369363,
+      "final_score": 0.18763168360079377,
+      "normalized": 0.09622137620553525,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Can we sign a customer's own NDA?",
+      "label": "escalate",
+      "top_key": "locked_share_data",
+      "top_ring": "core",
+      "top_correct": null,
+      "cosine": 0.3407819670671812,
+      "final_score": 0.5218024932853947,
+      "normalized": 0.2675910221976383,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Is there a discount for paying two years upfront?",
+      "label": "escalate",
+      "top_key": "two_factor",
+      "top_ring": "active",
+      "top_correct": null,
+      "cosine": 0.22810637950897217,
+      "final_score": 0.2794196619884443,
+      "normalized": 0.14329213435304836,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Do we support SCIM user provisioning?",
+      "label": "escalate",
+      "top_key": "support_lead_rota",
+      "top_ring": "active",
+      "top_correct": null,
+      "cosine": 0.2631908059120178,
+      "final_score": 0.3223964458368411,
+      "normalized": 0.1653315106855595,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Can a customer rename their workspace URL?",
+      "label": "escalate",
+      "top_key": "support_access",
+      "top_ring": "core",
+      "top_correct": null,
+      "cosine": 0.3943308113315944,
+      "final_score": 0.6037960350511,
+      "normalized": 0.3096389923338974,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Which languages does the help desk support?",
+      "label": "escalate",
+      "top_key": "support_lead_rota",
+      "top_ring": "active",
+      "top_correct": null,
+      "cosine": 0.4891772117965585,
+      "final_score": 0.5992192391413046,
+      "normalized": 0.3072919175083613,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Does the API support webhooks?",
+      "label": "escalate",
+      "top_key": "support_lead_rota",
+      "top_ring": "active",
+      "top_correct": null,
+      "cosine": 0.4698527455329895,
+      "final_score": 0.5755476704499908,
+      "normalized": 0.2951526515128158,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "How do I merge two workspaces into one?",
+      "label": "escalate",
+      "top_key": "support_access",
+      "top_ring": "core",
+      "top_correct": null,
+      "cosine": 0.22288263508327721,
+      "final_score": 0.3412760237795843,
+      "normalized": 0.17501334552799194,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Can we extend the free trial for a large prospect?",
+      "label": "escalate",
+      "top_key": "chargebacks",
+      "top_ring": "active",
+      "top_correct": null,
+      "cosine": 0.30852339812973806,
+      "final_score": 0.3779267542035001,
+      "normalized": 0.1938085918992308,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Who handles press inquiries?",
+      "label": "escalate",
+      "top_key": "vuln_reports",
+      "top_ring": "active",
+      "top_correct": null,
+      "cosine": 0.1060660183429718,
+      "final_score": 0.12992591902800157,
+      "normalized": 0.06662867642461619,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Is there an on-premise version of Tidewell?",
+      "label": "escalate",
+      "top_key": "refund_window",
+      "top_ring": "core",
+      "top_correct": null,
+      "cosine": 0.24828177680264618,
+      "final_score": 0.3801669768148518,
+      "normalized": 0.1949574240076163,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "What is the maximum file upload size?",
+      "label": "escalate",
+      "top_key": "support_lead_rota",
+      "top_ring": "active",
+      "top_correct": null,
+      "cosine": 0.2699090838432312,
+      "final_score": 0.3306260225489217,
+      "normalized": 0.16955180643534445,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Can a workspace owner transfer ownership to another user?",
+      "label": "escalate",
+      "top_key": "support_access",
+      "top_ring": "core",
+      "top_correct": null,
+      "cosine": 0.3869763910770416,
+      "final_score": 0.5925350083643866,
+      "normalized": 0.30386410685353155,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Do we have a referral program?",
+      "label": "escalate",
+      "top_key": "refund_annual",
+      "top_ring": "active",
+      "top_correct": null,
+      "cosine": 0.21320071816444397,
+      "final_score": 0.26116092295813814,
+      "normalized": 0.13392867844007084,
+      "gate_reason_now": "low_confidence"
+    },
+    {
+      "q": "Can a customer pause their subscription for a few months?",
+      "label": "escalate",
+      "top_key": "refund_window",
+      "top_ring": "core",
+      "top_correct": null,
+      "cosine": 0.29615773535715006,
+      "final_score": 0.4534742435025973,
+      "normalized": 0.23255089410389604,
+      "gate_reason_now": "low_confidence"
+    }
+  ]
+}

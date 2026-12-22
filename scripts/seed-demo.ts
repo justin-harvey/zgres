@@ -37,8 +37,9 @@ const SYSTEM_TENANT = "00000000-0000-0000-0000-000000000000";
 const { values } = parseArgs({
   options: {
     record: { type: "string" },
-    // Real embedders can score the team's questions above the router's gate and answer
-    // them; recording runs force them into the review queue so the locked rules exist.
+    // A real embedder can still score a team question above the router's cosine gate
+    // (sme_gate_min_cosine) and answer it; recording runs force them into the review
+    // queue so the locked rules exist.
     // Leave it off for the demo itself: its gap text then reads as the router wrote it.
     "force-escalate": { type: "boolean", default: false },
     // Two hops covers every demo chain and keeps the small model's context short.
@@ -79,7 +80,8 @@ async function main(): Promise<void> {
       maxAnswerTokens: 256,
       authenticate: bearerAuth(parseApiKeys(entry)),
       dbRole: process.env.ZG_DB_ROLE ?? "zg_api",
-      // final_score is a blend that can exceed 1, so only an infinite gate forces escalation.
+      // The gate reads the top match's cosine (<= 1, ADR-0003 D9); an infinite threshold
+      // forces every team question into the review queue.
       sme: {
         enabled: true,
         syncBudgetMs: 600_000,

@@ -237,7 +237,7 @@ describe("SME-2 deterministic confidence gate and synthesis", () => {
     ...overrides,
   });
 
-  it("passes on core/active match >= 0.85 without contradictions and includes supporting hops", () => {
+  it("passes on core/active match with cosine >= 0.70 without contradictions and includes supporting hops", () => {
     const decision = evaluateConfidenceGate([baseMatch()], [baseEdge()]);
     assert.equal(decision.pass, true);
     assert.equal(decision.reason, "high_confidence");
@@ -253,17 +253,42 @@ describe("SME-2 deterministic confidence gate and synthesis", () => {
 
   it("fails when top match is perimeter-only even with high score", () => {
     const decision = evaluateConfidenceGate(
-      [baseMatch({ ring_tier: "perimeter", final_score: 0.95 })],
+      [baseMatch({ ring_tier: "perimeter", cosine_similarity: 0.95, final_score: 0.95 })],
       [],
     );
     assert.equal(decision.pass, false);
     assert.equal(decision.reason, "perimeter_only");
   });
 
-  it("fails when top score is below threshold", () => {
-    const decision = evaluateConfidenceGate([baseMatch({ final_score: 0.84 })], []);
+  it("fails when top cosine is below threshold", () => {
+    const decision = evaluateConfidenceGate([baseMatch({ cosine_similarity: 0.69 })], []);
     assert.equal(decision.pass, false);
     assert.equal(decision.reason, "low_confidence");
+    assert.equal(decision.topScore, 0.69);
+  });
+
+  it("gates on cosine, not the ring-weighted final_score (P2 6, ADR-0003 D9)", () => {
+    // A core note at cosine 0.60 ranks at 0.60 x 1.5 x 1.05 = 0.945: above the old
+    // 0.85 final_score gate, which answered it. The bounded cosine gate escalates it.
+    const blended = evaluateConfidenceGate(
+      [baseMatch({ cosine_similarity: 0.6, final_score: 0.945 })],
+      [],
+    );
+    assert.equal(blended.pass, false);
+    assert.equal(blended.reason, "low_confidence");
+    assert.equal(blended.topScore, 0.6);
+
+    // And the threshold means a cosine for every ring: an active note at 0.72 passes.
+    const active = evaluateConfidenceGate(
+      [baseMatch({ ring_tier: "active", cosine_similarity: 0.72, final_score: 0.864 })],
+      [],
+    );
+    assert.equal(active.pass, true);
+    assert.equal(active.topScore, 0.72);
+
+    // An explicit threshold still applies to the cosine.
+    const strict = evaluateConfidenceGate([baseMatch()], [], { confidenceThreshold: 0.8 });
+    assert.equal(strict.pass, false);
   });
 
   it("fails when top node or traversed edge has a contradiction", () => {

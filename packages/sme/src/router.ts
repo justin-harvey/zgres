@@ -13,7 +13,14 @@ import {
   type SmeRingTier,
 } from "./contracts.ts";
 
-export const DEFAULT_CONFIDENCE_THRESHOLD = 0.85;
+/**
+ * Minimum cosine similarity of the top match (ADR-0003 D9, migration 0040).
+ * The install value lives in system_config `sme_gate_min_cosine` (per-tenant
+ * overridable); this constant is the fallback when the key cannot be read.
+ */
+export const DEFAULT_CONFIDENCE_THRESHOLD = 0.7;
+/** Upper bound of `final_score`: core ring 1.5 x importance multiplier 1.30. */
+export const MAX_FINAL_SCORE = 1.95;
 export const DEFAULT_GRAPH_SEED_THRESHOLD = 0.75;
 
 export interface MatchedMemoryNode {
@@ -27,7 +34,12 @@ export interface MatchedMemoryNode {
   touch_count: number;
   mention_count: number;
   explicit_priority: number | null;
+  /** Cosine similarity to the question, in [0, 1]: the confidence gate reads this. */
   cosine_similarity: number;
+  /**
+   * Rank score: cosine x ring multiplier x importance multiplier, in [0, 1.95]
+   * (MAX_FINAL_SCORE). Orders the matches; not compared with the gate threshold.
+   */
   final_score: number;
   has_contradiction: boolean;
 }
@@ -74,6 +86,7 @@ export type ConfidenceGateDecision =
     };
 
 export interface ConfidenceGateOptions {
+  /** Minimum top-match cosine similarity (default DEFAULT_CONFIDENCE_THRESHOLD). */
   confidenceThreshold?: number;
 }
 
@@ -83,7 +96,12 @@ export interface ConfidenceGateOptions {
  * Pass:
  *  - top match is in `core` or `active` ring
  *  - no active `contradicts` edge on the top match or within traversed hops
- *  - top `final_score >= confidenceThreshold` (default 0.85)
+ *  - top `cosine_similarity >= confidenceThreshold` (default 0.70,
+ *    `sme_gate_min_cosine`). The matches are ordered by the ring-weighted
+ *    `final_score`, but that score runs to 1.95, so the gate reads the bounded
+ *    cosine of the top match instead (ADR-0003 D9).
+ *
+ * `topScore` in the decision is that cosine.
  *
  * Fail -> routes to Flow C (human-in-the-loop escalation).
  */
@@ -117,7 +135,7 @@ export function evaluateConfidenceGate(
       reason: "contradiction_detected",
       detectedGap: `Conflicting policy detected involving "${top.title}". Founder clarification required.`,
       candidateNoteIds: [...conflictIds],
-      topScore: top.final_score,
+      topScore: top.cosine_similarity,
     };
   }
 
@@ -127,17 +145,17 @@ export function evaluateConfidenceGate(
       reason: "perimeter_only",
       detectedGap: `Only unverified perimeter notes matched (top: "${top.title}"); no active or core rule covers this query.`,
       candidateNoteIds,
-      topScore: top.final_score,
+      topScore: top.cosine_similarity,
     };
   }
 
-  if (top.final_score < threshold) {
+  if (top.cosine_similarity < threshold) {
     return {
       pass: false,
       reason: "low_confidence",
-      detectedGap: `Top policy match ("${top.title}") scored ${top.final_score.toFixed(2)}, below the ${threshold.toFixed(2)} confidence threshold.`,
+      detectedGap: `Top policy match ("${top.title}") scored ${top.cosine_similarity.toFixed(2)}, below the ${threshold.toFixed(2)} confidence threshold.`,
       candidateNoteIds,
-      topScore: top.final_score,
+      topScore: top.cosine_similarity,
     };
   }
 
@@ -152,7 +170,7 @@ export function evaluateConfidenceGate(
 
   for (const m of matches) {
     if (m.ring_tier === "perimeter") continue;
-    if (m.final_score < threshold * 0.8 && authoritativeNodes.length > 0) continue;
+    if (m.cosine_similarity < threshold * 0.8 && authoritativeNodes.length > 0) continue;
     if (seen.has(m.id)) continue;
     seen.add(m.id);
     authoritativeNodes.push({
@@ -180,9 +198,22 @@ export function evaluateConfidenceGate(
   return {
     pass: true,
     reason: "high_confidence",
-    topScore: top.final_score,
+    topScore: top.cosine_similarity,
     authoritativeNodes,
   };
+}
+
+/**
+ * The tenant's confidence gate threshold: `sme_gate_min_cosine` (migration
+ * 0040, per-tenant override first, ADR-0001 D27), else the default.
+ */
+export async function readGateMinCosine(db: Db): Promise<number> {
+  const { rows } = await db.query<{ v: string | null }>(
+    "SELECT zg_config_num('sme_gate_min_cosine', $1) AS v",
+    [DEFAULT_CONFIDENCE_THRESHOLD],
+  );
+  const v = Number(rows[0]?.v);
+  return Number.isFinite(v) ? v : DEFAULT_CONFIDENCE_THRESHOLD;
 }
 
 /** Executes ring-weighted vector search via zg_sme_match_memory. */
@@ -364,7 +395,8 @@ export type DirectQueryRouteResult =
  * Executes Flow B online recall:
  * 1. Embed query -> ring-weighted search (zg_sme_match_memory)
  * 2. Traverse 1-2 hops over memory_edges for seed nodes >= 0.75 (plus top node)
- * 3. Evaluate deterministic confidence gate
+ * 3. Evaluate deterministic confidence gate (top cosine >= sme_gate_min_cosine,
+ *    unless deps.confidenceThreshold overrides it)
  * 4. On pass: increment touch_count/last_touched_at and synthesize cited thread_reply
  * 5. On fail: return escalation payload for Layer 4 (Flow C)
  */
@@ -379,18 +411,19 @@ export async function routeDirectQuery(
   const seedThreshold = deps.graphSeedThreshold ?? DEFAULT_GRAPH_SEED_THRESHOLD;
   const maxHops = deps.maxHops ?? 2;
 
-  const { matches, traversed } = await deps.tx(ctx, async (db) => {
+  const { matches, traversed, threshold } = await deps.tx(ctx, async (db) => {
+    const gateCosine = deps.confidenceThreshold ?? (await readGateMinCosine(db));
     const matched = await matchSmeMemory(db, queryEmbedding, { matchCount: 10 });
     const seedIds = matched
       .filter((m, idx) => idx === 0 || m.final_score >= seedThreshold)
       .slice(0, 5)
       .map((m) => m.id);
     const edges = await traverseSmeEdges(db, seedIds, { maxHops });
-    return { matches: matched, traversed: edges };
+    return { matches: matched, traversed: edges, threshold: gateCosine };
   });
 
   const decision = evaluateConfidenceGate(matches, traversed, {
-    confidenceThreshold: deps.confidenceThreshold,
+    confidenceThreshold: threshold,
   });
 
   if (!decision.pass) {
