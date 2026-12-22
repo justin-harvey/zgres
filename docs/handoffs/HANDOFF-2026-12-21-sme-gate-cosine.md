@@ -1,6 +1,6 @@
 # Handoff 2026-12-21: SME router confidence gate on cosine (BACKLOG P2 6)
 
-**State:** branch `p2-6-sme-gate-range` off `main` @ `cee565b`, pushed to origin, **not merged** (decision 16: it changes which channel questions the router answers). Migration **0040** (behaviour change, on by default). Gates: typecheck, lint 0 errors, 198/198 unit, 165/165 DB on a fresh scratch database.
+**State:** branch `p2-6-sme-gate-range` off `main` @ `cee565b`, **merged to `main` (`3ee8ab1`) and pushed 2026-12-21**; Justin approved the 0.70 default (decision 16). Migration **0040** (behaviour change, on by default). Gates: typecheck, lint 0 errors, 198/198 unit, 165/165 DB on a fresh scratch database.
 
 **The problem:** `zg_sme_match_memory` ranks by `final_score` = cosine x ring multiplier (1.5 core, 1.2 connective) x importance multiplier (up to 1.30), range 0 to 1.95, and the Flow B gate compared that with 0.85. A core note passed at cosine 0.57.
 
@@ -15,6 +15,6 @@
 
 **Gotchas:** the bench creates its own tenant on whatever `DATABASE_URL` points at; use a scratch DB (`docker exec zgres-zettel-db-1 psql -U postgres -c "CREATE DATABASE zg_smegate"`, then `pnpm db:migrate`). `human_verified` cannot be set by SQL outside a human admin session (trigger), and the bench does not need it. Telemetry `sme_query_events.top_similarity` now holds the cosine (it held the rank score, up to ~1.27).
 
-**Needs Justin:** decision 16 (merge, at 0.70?). After merge, P0 migrations go to 0040.
+**Needs Justin:** P0 migrations (dev DB + demo Supabase) now go to 0040.
 
 **Next agent-doable:** D30 follow-up (a) anchor-side precision with its own flat A/B; P2 6 follow-ups (graph-seed rule on rank score, ring order picking a broad core note over the right connective one); P2 7 / 8 calibration with a labelled set in the style of `bench/sme-gate.ts`.
