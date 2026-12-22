@@ -8,7 +8,16 @@ import type { Db, TxContext, TxRunner } from "@zgres/store";
 import type { ClickUpAdapter } from "./adapters/clickup.ts";
 import { ringToSmeTier, type SmePlatform, type SmeRingTier } from "./contracts.ts";
 
-export const DEFAULT_DEDUPE_DISTANCE = 0.33;
+/**
+ * Perimeter-vs-perimeter clustering gate (cosine distance), the default for
+ * system_config.sme_cleanup_dedupe_distance. Doc 06 said 0.33; on Qwen3-
+ * Embedding-0.6B that merged 12 of the 44 demo notes into notes of another
+ * fact (BACKLOG P2 7). Calibrated on the labelled set in
+ * bench/data/likeness-pairs.ts (M8.md 6): same-fact pairs sit at 0.009 to
+ * 0.199, the nearest same-topic new fact at 0.147 to 0.149; 0.14 merges 27
+ * of 36 same-fact pairs and loses no new fact.
+ */
+export const DEFAULT_DEDUPE_DISTANCE = 0.14;
 export const DEFAULT_DRIFT_DISTANCE = 0.45;
 /**
  * Gate for comparing a perimeter note with an established (core/connective)
@@ -81,7 +90,7 @@ export interface ClusterableNote {
 }
 
 /**
- * Connected-components 33% likeness clustering (`distance <= maxDistance`) over
+ * Connected-components likeness clustering (`distance <= maxDistance`) over
  * perimeter notes (doc 06 §5 Flow D).
  */
 export function clusterByCosineDistance<T extends { id: string; embedding: number[] }>(
@@ -140,6 +149,22 @@ export function detectNumericConflict(note: string, established: string): boolea
   const a = note.match(NUMBER_RE) ?? [];
   const b = new Set(established.match(NUMBER_RE) ?? []);
   return a.length > 0 && b.size > 0 && a.some((n) => !b.has(n));
+}
+
+/**
+ * Contradiction check for two perimeter notes in one clean-up cluster, used
+ * when no teacher verdict exists: negation asymmetry, or a number swap, where
+ * each note states a number the other does not ("30 day trial" against "14
+ * day trial"). Neither note is established, so both directions must hold: a
+ * restatement that only adds a number (a ticket id, "(chat note 3)") still
+ * merges. On the labelled set (M8.md 6) the negation check alone let 16
+ * contradictions merge at 0.14, this check 4.
+ */
+export function detectClusterContradiction(a: string, b: string): boolean {
+  return (
+    detectDeterministicContradiction(a, b) ||
+    (detectNumericConflict(a, b) && detectNumericConflict(b, a))
+  );
 }
 
 /**
@@ -335,7 +360,7 @@ function deriveTitle(content: string): string {
 
 /**
  * Runs SME Flow D ("Beauty Sleep" compaction):
- * 1. 24h perimeter 33% likeness clustering + deduplication + contradiction edges + tag normalization
+ * 1. 24h perimeter likeness clustering (sme_cleanup_dedupe_distance) + deduplication + contradiction edges + tag normalization
  * 2. Densification (perimeter -> active promotion) + 30-day malleable decay (skipping Tier 0/1 & verified)
  * 3. Living SOP Wiki compilation (`wiki_documents`) with version bump & source provenance
  * 4. Audit record in `compaction_runs`
@@ -346,7 +371,7 @@ export async function runSmeCompaction(
   opts: SmeCompactionOptions = {},
 ): Promise<CompactionRunRecord> {
   const lookbackHours = opts.lookbackHours ?? DEFAULT_LOOKBACK_HOURS;
-  const dedupeDistance = opts.dedupeDistance ?? DEFAULT_DEDUPE_DISTANCE;
+  let dedupeDistance = opts.dedupeDistance ?? DEFAULT_DEDUPE_DISTANCE;
   const establishedDistance = opts.establishedDistance ?? DEFAULT_ESTABLISHED_DISTANCE;
   const driftDistance = opts.driftDistance ?? DEFAULT_DRIFT_DISTANCE;
   const prevalenceThreshold = opts.prevalenceThreshold ?? DEFAULT_PREVALENCE_THRESHOLD;
@@ -369,6 +394,15 @@ export async function runSmeCompaction(
   const { perimeterNotes, authoritativeNotes, ticketNotes, docNotes } = await deps.tx(
     ctx,
     async (db) => {
+      if (opts.dedupeDistance === undefined) {
+        // Tenant override first (D27), then the install value.
+        const { rows } = await db.query<{ d: string | number | null }>(
+          "SELECT zg_config_num('sme_cleanup_dedupe_distance', $1) AS d",
+          [DEFAULT_DEDUPE_DISTANCE],
+        );
+        const d = Number(rows[0]?.d ?? DEFAULT_DEDUPE_DISTANCE);
+        if (Number.isFinite(d) && d >= 0) dedupeDistance = d;
+      }
       const { rows: perimRows } = await db.query<{
         id: string;
         title: string | null;
@@ -512,7 +546,7 @@ export async function runSmeCompaction(
     },
   );
 
-  // 2. Cluster perimeter notes by <= 0.33 cosine distance.
+  // 2. Cluster perimeter notes by cosine distance <= dedupeDistance.
   const clusters = clusterByCosineDistance(perimeterNotes, dedupeDistance);
   const multiClusters = clusters.filter((c) => c.length >= 2);
 
@@ -569,19 +603,19 @@ export async function runSmeCompaction(
         const cv = contraByCand.get(i + 1);
         const isContradiction =
           (cv && "relation" in cv && cv.relation === "contradiction") ||
-          (!cv && detectDeterministicContradiction(survivor.content, other.content));
+          (!cv && detectClusterContradiction(survivor.content, other.content));
         if (isContradiction) {
           addContradiction(survivor.id, other.id);
         } else if (
           (dv && "is_duplicate" in dv && dv.is_duplicate) ||
-          (!dv && !detectDeterministicContradiction(survivor.content, other.content))
+          (!dv && !detectClusterContradiction(survivor.content, other.content))
         ) {
           losers.push(other);
         }
       }
     } else {
       for (const other of others) {
-        if (detectDeterministicContradiction(survivor.content, other.content)) {
+        if (detectClusterContradiction(survivor.content, other.content)) {
           addContradiction(survivor.id, other.id);
         } else {
           losers.push(other);

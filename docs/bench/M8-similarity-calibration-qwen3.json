@@ -1,0 +1,3884 @@
+{
+  "embedder": "Qwen3-Embedding-0.6B",
+  "counts": {
+    "demo": 44,
+    "restatements": 32,
+    "contradictions": 16,
+    "new_facts": 16
+  },
+  "cleanup": {
+    "distances": {
+      "same_fact": {
+        "n": 36,
+        "min": 0.009259588322527712,
+        "median": 0.10024393245909613,
+        "p90": 0.18035485534983675,
+        "max": 0.19868538865523
+      },
+      "contradiction": {
+        "n": 48,
+        "min": 0.0009217617337092809,
+        "median": 0.13170317148707988,
+        "max": 0.5106023331470213
+      },
+      "new_fact_same_topic": {
+        "n": 47,
+        "min": 0.14919174810139202,
+        "median": 0.3331070935263266,
+        "max": 0.5390209397064398
+      },
+      "different_note": {
+        "n": 5660,
+        "min": 0.17194366384703585,
+        "p01": 0.31508835183594075,
+        "median": 0.6182276123911608
+      }
+    },
+    "rows": [
+      {
+        "scenario": "demo44",
+        "distance": 0.05,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 1,
+        "correct_merges": 0,
+        "wrong_merges": 1,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.08,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 2,
+        "correct_merges": 1,
+        "wrong_merges": 1,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.1,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 2,
+        "correct_merges": 1,
+        "wrong_merges": 1,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.12,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 2,
+        "correct_merges": 1,
+        "wrong_merges": 1,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.14,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 3,
+        "correct_merges": 2,
+        "wrong_merges": 1,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.16,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 3,
+        "correct_merges": 2,
+        "wrong_merges": 1,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.18,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 4,
+        "correct_merges": 2,
+        "wrong_merges": 2,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial", "priority_support -> uptime"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.2,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 4,
+        "correct_merges": 2,
+        "wrong_merges": 2,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial", "priority_support -> uptime"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.22,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 4,
+        "correct_merges": 2,
+        "wrong_merges": 2,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial", "priority_support -> uptime"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.25,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 4,
+        "correct_merges": 2,
+        "wrong_merges": 2,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial", "priority_support -> uptime"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.28,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 5,
+        "correct_merges": 2,
+        "wrong_merges": 5,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 1,
+        "lost": [
+          "eu_region -> tidewell_europe_region",
+          "support_access -> data_export",
+          "trial -> data_export",
+          "trial_old -> data_export",
+          "priority_support -> uptime"
+        ]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.3,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 5,
+        "correct_merges": 2,
+        "wrong_merges": 7,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 4,
+        "lost": [
+          "us_region -> emea_customers",
+          "support_access -> data_export",
+          "trial -> data_export",
+          "trial_old -> data_export",
+          "api_limits -> data_export",
+          "nonprofit -> data_export",
+          "priority_support -> uptime"
+        ]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.33,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 6,
+        "correct_merges": 2,
+        "wrong_merges": 12,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 5,
+        "lost": [
+          "chargebacks -> billing_lead",
+          "us_region -> emea_customers",
+          "support_access -> data_export",
+          "trial_old -> data_export",
+          "trial -> data_export",
+          "api_limits -> data_export",
+          "nonprofit -> data_export",
+          "priority_support -> data_export",
+          "uptime -> data_export",
+          "tone -> data_export",
+          "service_credit -> data_export",
+          "sev1_response -> sev1"
+        ]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.05,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 1,
+        "correct_merges": 0,
+        "wrong_merges": 1,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.08,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 2,
+        "correct_merges": 1,
+        "wrong_merges": 1,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.1,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 2,
+        "correct_merges": 1,
+        "wrong_merges": 1,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.12,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 2,
+        "correct_merges": 1,
+        "wrong_merges": 1,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.14,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 3,
+        "correct_merges": 2,
+        "wrong_merges": 1,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.16,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 3,
+        "correct_merges": 2,
+        "wrong_merges": 1,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.18,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 4,
+        "correct_merges": 2,
+        "wrong_merges": 2,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial", "priority_support -> uptime"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.2,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 4,
+        "correct_merges": 2,
+        "wrong_merges": 2,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial", "priority_support -> uptime"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.22,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 4,
+        "correct_merges": 2,
+        "wrong_merges": 2,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial", "priority_support -> uptime"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.25,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 4,
+        "correct_merges": 2,
+        "wrong_merges": 2,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 0,
+        "lost": ["trial_old -> trial", "priority_support -> uptime"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.28,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 5,
+        "correct_merges": 2,
+        "wrong_merges": 2,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 1,
+        "lost": ["support_access -> data_export", "priority_support -> uptime"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.3,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 5,
+        "correct_merges": 2,
+        "wrong_merges": 2,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 3,
+        "lost": ["support_access -> data_export", "priority_support -> uptime"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.33,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 6,
+        "correct_merges": 2,
+        "wrong_merges": 4,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 3,
+        "lost": [
+          "chargebacks -> billing_lead",
+          "support_access -> data_export",
+          "trial_old -> data_export",
+          "sev1_response -> sev1"
+        ]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.05,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 1,
+        "correct_merges": 0,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 1,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.08,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 2,
+        "correct_merges": 1,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 1,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.1,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 2,
+        "correct_merges": 1,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 1,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.12,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 2,
+        "correct_merges": 1,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 1,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.14,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 3,
+        "correct_merges": 2,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 1,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.16,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 3,
+        "correct_merges": 2,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 1,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.18,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 4,
+        "correct_merges": 2,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 2,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.2,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 4,
+        "correct_merges": 2,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 2,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.22,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 4,
+        "correct_merges": 2,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 2,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.25,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 4,
+        "correct_merges": 2,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 2,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.28,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 5,
+        "correct_merges": 2,
+        "wrong_merges": 1,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 5,
+        "lost": ["eu_region -> tidewell_europe_region"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.3,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 5,
+        "correct_merges": 2,
+        "wrong_merges": 1,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 10,
+        "lost": ["us_region -> emea_customers"]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.33,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 6,
+        "correct_merges": 2,
+        "wrong_merges": 3,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 14,
+        "lost": [
+          "chargebacks -> billing_lead",
+          "us_region -> emea_customers",
+          "tone -> data_export"
+        ]
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.05,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 1,
+        "correct_merges": 0,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 1,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.08,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 2,
+        "correct_merges": 1,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 1,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.1,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 2,
+        "correct_merges": 1,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 1,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.12,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 2,
+        "correct_merges": 1,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 1,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.14,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 3,
+        "correct_merges": 2,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 1,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.16,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 3,
+        "correct_merges": 2,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 1,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.18,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 4,
+        "correct_merges": 2,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 2,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.2,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 4,
+        "correct_merges": 2,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 2,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.22,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 4,
+        "correct_merges": 2,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 2,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.25,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 4,
+        "correct_merges": 2,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 2,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.28,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 5,
+        "correct_merges": 2,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 3,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.3,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 5,
+        "correct_merges": 2,
+        "wrong_merges": 0,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 5,
+        "lost": []
+      },
+      {
+        "scenario": "demo44",
+        "distance": 0.33,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 6,
+        "correct_merges": 2,
+        "wrong_merges": 1,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 6,
+        "lost": ["chargebacks -> billing_lead"]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.05,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 14,
+        "correct_merges": 2,
+        "wrong_merges": 13,
+        "contradictions_merged": 13,
+        "contradictions_flagged": 0,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co8:nonprofit -> nonprofit",
+          "trial_old -> trial",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "co11:uptime -> uptime",
+          "co12:priority_support -> priority_support",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.08,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 20,
+        "correct_merges": 11,
+        "wrong_merges": 14,
+        "contradictions_merged": 14,
+        "contradictions_flagged": 2,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "co3:eu_region -> eu_region",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co8:nonprofit -> nonprofit",
+          "trial_old -> trial",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "co11:uptime -> uptime",
+          "co12:priority_support -> priority_support",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.1,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 25,
+        "correct_merges": 16,
+        "wrong_merges": 14,
+        "contradictions_merged": 14,
+        "contradictions_flagged": 3,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "co3:eu_region -> eu_region",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co8:nonprofit -> nonprofit",
+          "trial_old -> trial",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "co11:uptime -> uptime",
+          "co12:priority_support -> priority_support",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.12,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 30,
+        "correct_merges": 23,
+        "wrong_merges": 15,
+        "contradictions_merged": 15,
+        "contradictions_flagged": 3,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "co3:eu_region -> eu_region",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co7:sso -> sso",
+          "co8:nonprofit -> nonprofit",
+          "trial_old -> trial",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "co11:uptime -> uptime",
+          "co12:priority_support -> priority_support",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.14,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 31,
+        "correct_merges": 27,
+        "wrong_merges": 16,
+        "contradictions_merged": 16,
+        "contradictions_flagged": 3,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co7:sso -> sso",
+          "co8:nonprofit -> nonprofit",
+          "trial_old -> trial",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "co11:uptime -> uptime",
+          "co12:priority_support -> priority_support",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.16,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 32,
+        "correct_merges": 28,
+        "wrong_merges": 17,
+        "contradictions_merged": 16,
+        "contradictions_flagged": 3,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co7:sso -> sso",
+          "co8:nonprofit -> nonprofit",
+          "trial_old -> trial",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "co11:uptime -> uptime",
+          "co12:priority_support -> priority_support",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.18,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 31,
+        "correct_merges": 29,
+        "wrong_merges": 19,
+        "contradictions_merged": 15,
+        "contradictions_flagged": 3,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co7:sso -> sso",
+          "co8:nonprofit -> nonprofit",
+          "trial_old -> trial",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "priority_support -> uptime",
+          "co11:uptime -> uptime",
+          "co12:priority_support -> uptime",
+          "re24:priority_support -> uptime",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.2,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 30,
+        "correct_merges": 30,
+        "wrong_merges": 19,
+        "contradictions_merged": 15,
+        "contradictions_flagged": 5,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co7:sso -> sso",
+          "co8:nonprofit -> nonprofit",
+          "trial_old -> trial",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "priority_support -> uptime",
+          "re24:priority_support -> uptime",
+          "co11:uptime -> uptime",
+          "co12:priority_support -> uptime",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.22,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 30,
+        "correct_merges": 30,
+        "wrong_merges": 20,
+        "contradictions_merged": 15,
+        "contradictions_flagged": 5,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co7:sso -> sso",
+          "co8:nonprofit -> nonprofit",
+          "trial_old -> trial",
+          "nf15:trial -> trial",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "priority_support -> uptime",
+          "re24:priority_support -> uptime",
+          "co11:uptime -> uptime",
+          "co12:priority_support -> uptime",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.25,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 28,
+        "correct_merges": 28,
+        "wrong_merges": 26,
+        "contradictions_merged": 13,
+        "contradictions_flagged": 6,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "nf1:refund_approval -> refund_approval",
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co7:sso -> sso",
+          "nf7:sso -> sso",
+          "co8:nonprofit -> nonprofit",
+          "trial_old -> nonprofit",
+          "co12:priority_support -> nonprofit",
+          "trial -> nonprofit",
+          "re19:trial -> nonprofit",
+          "nf15:trial -> nonprofit",
+          "uptime -> nonprofit",
+          "priority_support -> nonprofit",
+          "re24:priority_support -> nonprofit",
+          "co11:uptime -> nonprofit",
+          "re23:uptime -> nonprofit",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.28,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 26,
+        "correct_merges": 26,
+        "wrong_merges": 33,
+        "contradictions_merged": 10,
+        "contradictions_flagged": 7,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "nf1:refund_approval -> refund_approval",
+          "co2:billing_lead -> billing_lead",
+          "nf2:billing_lead -> billing_lead",
+          "eu_region -> tidewell_europe_region",
+          "co3:eu_region -> tidewell_europe_region",
+          "nf3:eu_region -> tidewell_europe_region",
+          "support_access -> data_export",
+          "co5:support_access -> data_export",
+          "trial -> data_export",
+          "trial_old -> data_export",
+          "re13:support_access -> data_export",
+          "re19:trial -> data_export",
+          "co8:nonprofit -> data_export",
+          "nf15:trial -> data_export",
+          "nonprofit -> data_export",
+          "priority_support -> data_export",
+          "re18:nonprofit -> data_export",
+          "re24:priority_support -> data_export",
+          "co12:priority_support -> data_export",
+          "uptime -> data_export",
+          "co11:uptime -> data_export",
+          "re23:uptime -> data_export",
+          "co4:data_deletion -> data_deletion",
+          "co6:plans -> plans",
+          "co7:sso -> sso",
+          "nf7:sso -> sso",
+          "co9:sev1 -> sev1",
+          "nf10:oncall -> sev1_response",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.3,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 19,
+        "correct_merges": 19,
+        "wrong_merges": 43,
+        "contradictions_merged": 7,
+        "contradictions_flagged": 12,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "refund_annual -> refund_window",
+          "re1:refund_annual -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "nf1:refund_approval -> refund_approval",
+          "re4:chargebacks -> refund_approval",
+          "nf2:billing_lead -> refund_approval",
+          "chargebacks -> refund_approval",
+          "co2:billing_lead -> refund_approval",
+          "billing_lead -> refund_approval",
+          "re3:billing_lead -> refund_approval",
+          "us_region -> emea_customers",
+          "re10:us_region -> emea_customers",
+          "re9:eu_region -> emea_customers",
+          "support_access -> data_export",
+          "co5:support_access -> data_export",
+          "trial -> data_export",
+          "trial_old -> data_export",
+          "api_limits -> data_export",
+          "re13:support_access -> data_export",
+          "re16:sso -> data_export",
+          "re19:trial -> data_export",
+          "co8:nonprofit -> data_export",
+          "nf15:trial -> data_export",
+          "nonprofit -> data_export",
+          "co12:priority_support -> data_export",
+          "re29:api_limits -> data_export",
+          "co13:api_limits -> data_export",
+          "sso -> data_export",
+          "co7:sso -> data_export",
+          "nf7:sso -> data_export",
+          "priority_support -> data_export",
+          "re18:nonprofit -> data_export",
+          "re24:priority_support -> data_export",
+          "uptime -> data_export",
+          "co11:uptime -> data_export",
+          "re23:uptime -> data_export",
+          "co4:data_deletion -> data_deletion",
+          "co6:plans -> plans",
+          "co9:sev1 -> sev1",
+          "nf10:oncall -> sev1_response",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.33,
+        "contra": "negation",
+        "survivor_link": false,
+        "clusters": 16,
+        "correct_merges": 17,
+        "wrong_merges": 46,
+        "contradictions_merged": 6,
+        "contradictions_flagged": 18,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "refund_annual -> refund_window",
+          "re1:refund_annual -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "nf1:refund_approval -> refund_approval",
+          "chargebacks -> refund_approval",
+          "re4:chargebacks -> refund_approval",
+          "nf2:billing_lead -> refund_approval",
+          "billing_lead -> refund_approval",
+          "co2:billing_lead -> refund_approval",
+          "re3:billing_lead -> refund_approval",
+          "us_region -> emea_customers",
+          "re10:us_region -> emea_customers",
+          "re9:eu_region -> emea_customers",
+          "support_access -> data_export",
+          "trial_old -> data_export",
+          "co5:support_access -> data_export",
+          "trial -> data_export",
+          "api_limits -> data_export",
+          "re13:support_access -> data_export",
+          "re16:sso -> data_export",
+          "re19:trial -> data_export",
+          "co13:api_limits -> data_export",
+          "nonprofit -> data_export",
+          "priority_support -> data_export",
+          "re24:priority_support -> data_export",
+          "co8:nonprofit -> data_export",
+          "co12:priority_support -> data_export",
+          "nf15:trial -> data_export",
+          "re29:api_limits -> data_export",
+          "nf5:support_access -> data_export",
+          "sso -> data_export",
+          "co7:sso -> data_export",
+          "nf7:sso -> data_export",
+          "re18:nonprofit -> data_export",
+          "uptime -> data_export",
+          "tone -> data_export",
+          "co11:uptime -> data_export",
+          "service_credit -> data_export",
+          "re23:uptime -> data_export",
+          "co4:data_deletion -> data_deletion",
+          "co6:plans -> plans",
+          "sev1_response -> sev1",
+          "co9:sev1 -> sev1",
+          "nf10:oncall -> sev1",
+          "co10:oncall -> oncall"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.05,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 14,
+        "correct_merges": 2,
+        "wrong_merges": 13,
+        "contradictions_merged": 13,
+        "contradictions_flagged": 0,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co8:nonprofit -> nonprofit",
+          "trial_old -> trial",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "co11:uptime -> uptime",
+          "co12:priority_support -> priority_support",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.08,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 20,
+        "correct_merges": 11,
+        "wrong_merges": 14,
+        "contradictions_merged": 14,
+        "contradictions_flagged": 2,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "co3:eu_region -> eu_region",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co8:nonprofit -> nonprofit",
+          "trial_old -> trial",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "co11:uptime -> uptime",
+          "co12:priority_support -> priority_support",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.1,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 25,
+        "correct_merges": 16,
+        "wrong_merges": 14,
+        "contradictions_merged": 14,
+        "contradictions_flagged": 3,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "co3:eu_region -> eu_region",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co8:nonprofit -> nonprofit",
+          "trial_old -> trial",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "co11:uptime -> uptime",
+          "co12:priority_support -> priority_support",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.12,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 30,
+        "correct_merges": 22,
+        "wrong_merges": 15,
+        "contradictions_merged": 15,
+        "contradictions_flagged": 3,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "co3:eu_region -> eu_region",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co7:sso -> sso",
+          "co8:nonprofit -> nonprofit",
+          "trial_old -> trial",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "co11:uptime -> uptime",
+          "co12:priority_support -> priority_support",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.14,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 31,
+        "correct_merges": 26,
+        "wrong_merges": 16,
+        "contradictions_merged": 16,
+        "contradictions_flagged": 3,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co7:sso -> sso",
+          "co8:nonprofit -> nonprofit",
+          "trial_old -> trial",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "co11:uptime -> uptime",
+          "co12:priority_support -> priority_support",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.16,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 32,
+        "correct_merges": 27,
+        "wrong_merges": 17,
+        "contradictions_merged": 16,
+        "contradictions_flagged": 3,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co7:sso -> sso",
+          "co8:nonprofit -> nonprofit",
+          "trial_old -> trial",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "co11:uptime -> uptime",
+          "co12:priority_support -> priority_support",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.18,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 31,
+        "correct_merges": 28,
+        "wrong_merges": 18,
+        "contradictions_merged": 15,
+        "contradictions_flagged": 3,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co7:sso -> sso",
+          "co8:nonprofit -> nonprofit",
+          "trial_old -> trial",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "priority_support -> uptime",
+          "co11:uptime -> uptime",
+          "co12:priority_support -> uptime",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.2,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 30,
+        "correct_merges": 30,
+        "wrong_merges": 19,
+        "contradictions_merged": 15,
+        "contradictions_flagged": 4,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co7:sso -> sso",
+          "co8:nonprofit -> nonprofit",
+          "trial_old -> trial",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "priority_support -> uptime",
+          "re24:priority_support -> uptime",
+          "co11:uptime -> uptime",
+          "co12:priority_support -> uptime",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.22,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 30,
+        "correct_merges": 30,
+        "wrong_merges": 20,
+        "contradictions_merged": 15,
+        "contradictions_flagged": 4,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co7:sso -> sso",
+          "co8:nonprofit -> nonprofit",
+          "trial_old -> trial",
+          "nf15:trial -> trial",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "priority_support -> uptime",
+          "re24:priority_support -> uptime",
+          "co11:uptime -> uptime",
+          "co12:priority_support -> uptime",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.25,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 28,
+        "correct_merges": 28,
+        "wrong_merges": 16,
+        "contradictions_merged": 13,
+        "contradictions_flagged": 5,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "nf1:refund_approval -> refund_approval",
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co4:data_deletion -> data_deletion",
+          "co5:support_access -> support_access",
+          "co6:plans -> plans",
+          "co7:sso -> sso",
+          "nf7:sso -> sso",
+          "co8:nonprofit -> nonprofit",
+          "co9:sev1 -> sev1",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.28,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 26,
+        "correct_merges": 26,
+        "wrong_merges": 16,
+        "contradictions_merged": 10,
+        "contradictions_flagged": 6,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "nf1:refund_approval -> refund_approval",
+          "co2:billing_lead -> billing_lead",
+          "nf2:billing_lead -> billing_lead",
+          "support_access -> data_export",
+          "co5:support_access -> data_export",
+          "co4:data_deletion -> data_deletion",
+          "co6:plans -> plans",
+          "co7:sso -> sso",
+          "nf7:sso -> sso",
+          "co9:sev1 -> sev1",
+          "nf10:oncall -> sev1_response",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall",
+          "co13:api_limits -> api_limits"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.3,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 19,
+        "correct_merges": 19,
+        "wrong_merges": 11,
+        "contradictions_merged": 7,
+        "contradictions_flagged": 7,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "nf1:refund_approval -> refund_approval",
+          "support_access -> data_export",
+          "co5:support_access -> data_export",
+          "co4:data_deletion -> data_deletion",
+          "co6:plans -> plans",
+          "co9:sev1 -> sev1",
+          "nf10:oncall -> sev1_response",
+          "co14:status_page -> status_page",
+          "co10:oncall -> oncall"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.33,
+        "contra": "negation",
+        "survivor_link": true,
+        "clusters": 16,
+        "correct_merges": 17,
+        "wrong_merges": 11,
+        "contradictions_merged": 6,
+        "contradictions_flagged": 8,
+        "lost": [
+          "co0:refund_window -> refund_window",
+          "co1:refund_approval -> refund_approval",
+          "nf1:refund_approval -> refund_approval",
+          "support_access -> data_export",
+          "trial_old -> data_export",
+          "co5:support_access -> data_export",
+          "co4:data_deletion -> data_deletion",
+          "co6:plans -> plans",
+          "sev1_response -> sev1",
+          "co9:sev1 -> sev1",
+          "co10:oncall -> oncall"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.05,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 14,
+        "correct_merges": 2,
+        "wrong_merges": 1,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 12,
+        "lost": ["co14:status_page -> status_page"]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.08,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 20,
+        "correct_merges": 11,
+        "wrong_merges": 2,
+        "contradictions_merged": 2,
+        "contradictions_flagged": 14,
+        "lost": ["co3:eu_region -> eu_region", "co14:status_page -> status_page"]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.1,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 25,
+        "correct_merges": 16,
+        "wrong_merges": 2,
+        "contradictions_merged": 2,
+        "contradictions_flagged": 15,
+        "lost": ["co3:eu_region -> eu_region", "co14:status_page -> status_page"]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.12,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 30,
+        "correct_merges": 23,
+        "wrong_merges": 3,
+        "contradictions_merged": 3,
+        "contradictions_flagged": 15,
+        "lost": ["co3:eu_region -> eu_region", "co7:sso -> sso", "co14:status_page -> status_page"]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.14,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 31,
+        "correct_merges": 27,
+        "wrong_merges": 4,
+        "contradictions_merged": 4,
+        "contradictions_flagged": 15,
+        "lost": [
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "co7:sso -> sso",
+          "co14:status_page -> status_page"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.16,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 32,
+        "correct_merges": 28,
+        "wrong_merges": 5,
+        "contradictions_merged": 4,
+        "contradictions_flagged": 15,
+        "lost": [
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co7:sso -> sso",
+          "co14:status_page -> status_page"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.18,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 31,
+        "correct_merges": 29,
+        "wrong_merges": 5,
+        "contradictions_merged": 4,
+        "contradictions_flagged": 17,
+        "lost": [
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co7:sso -> sso",
+          "co14:status_page -> status_page"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.2,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 30,
+        "correct_merges": 30,
+        "wrong_merges": 5,
+        "contradictions_merged": 4,
+        "contradictions_flagged": 19,
+        "lost": [
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co7:sso -> sso",
+          "co14:status_page -> status_page"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.22,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 30,
+        "correct_merges": 30,
+        "wrong_merges": 6,
+        "contradictions_merged": 4,
+        "contradictions_flagged": 19,
+        "lost": [
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co7:sso -> sso",
+          "nf15:trial -> trial",
+          "co14:status_page -> status_page"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.25,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 28,
+        "correct_merges": 28,
+        "wrong_merges": 9,
+        "contradictions_merged": 4,
+        "contradictions_flagged": 23,
+        "lost": [
+          "nf1:refund_approval -> refund_approval",
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co7:sso -> sso",
+          "nf7:sso -> sso",
+          "trial_old -> nonprofit",
+          "nf15:trial -> nonprofit",
+          "co14:status_page -> status_page"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.28,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 26,
+        "correct_merges": 26,
+        "wrong_merges": 11,
+        "contradictions_merged": 3,
+        "contradictions_flagged": 29,
+        "lost": [
+          "nf1:refund_approval -> refund_approval",
+          "co2:billing_lead -> billing_lead",
+          "nf2:billing_lead -> billing_lead",
+          "eu_region -> tidewell_europe_region",
+          "co3:eu_region -> tidewell_europe_region",
+          "nf3:eu_region -> tidewell_europe_region",
+          "co5:support_access -> data_export",
+          "nf15:trial -> data_export",
+          "co7:sso -> sso",
+          "nf7:sso -> sso",
+          "co14:status_page -> status_page"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.3,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 19,
+        "correct_merges": 19,
+        "wrong_merges": 19,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 36,
+        "lost": [
+          "refund_annual -> refund_window",
+          "re1:refund_annual -> refund_window",
+          "nf1:refund_approval -> refund_approval",
+          "re4:chargebacks -> refund_approval",
+          "nf2:billing_lead -> refund_approval",
+          "chargebacks -> refund_approval",
+          "co2:billing_lead -> refund_approval",
+          "billing_lead -> refund_approval",
+          "re3:billing_lead -> refund_approval",
+          "us_region -> emea_customers",
+          "re10:us_region -> emea_customers",
+          "re9:eu_region -> emea_customers",
+          "co5:support_access -> data_export",
+          "re16:sso -> data_export",
+          "nf15:trial -> data_export",
+          "sso -> data_export",
+          "co7:sso -> data_export",
+          "nf7:sso -> data_export",
+          "co14:status_page -> status_page"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.33,
+        "contra": "negation+numeric",
+        "survivor_link": false,
+        "clusters": 16,
+        "correct_merges": 17,
+        "wrong_merges": 21,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 43,
+        "lost": [
+          "refund_annual -> refund_window",
+          "re1:refund_annual -> refund_window",
+          "nf1:refund_approval -> refund_approval",
+          "chargebacks -> refund_approval",
+          "re4:chargebacks -> refund_approval",
+          "nf2:billing_lead -> refund_approval",
+          "billing_lead -> refund_approval",
+          "co2:billing_lead -> refund_approval",
+          "re3:billing_lead -> refund_approval",
+          "us_region -> emea_customers",
+          "re10:us_region -> emea_customers",
+          "re9:eu_region -> emea_customers",
+          "co5:support_access -> data_export",
+          "re16:sso -> data_export",
+          "nf15:trial -> data_export",
+          "nf5:support_access -> data_export",
+          "sso -> data_export",
+          "co7:sso -> data_export",
+          "nf7:sso -> data_export",
+          "tone -> data_export",
+          "nf10:oncall -> sev1"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.05,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 14,
+        "correct_merges": 2,
+        "wrong_merges": 1,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 12,
+        "lost": ["co14:status_page -> status_page"]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.08,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 20,
+        "correct_merges": 11,
+        "wrong_merges": 2,
+        "contradictions_merged": 2,
+        "contradictions_flagged": 14,
+        "lost": ["co3:eu_region -> eu_region", "co14:status_page -> status_page"]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.1,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 25,
+        "correct_merges": 16,
+        "wrong_merges": 2,
+        "contradictions_merged": 2,
+        "contradictions_flagged": 15,
+        "lost": ["co3:eu_region -> eu_region", "co14:status_page -> status_page"]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.12,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 30,
+        "correct_merges": 22,
+        "wrong_merges": 3,
+        "contradictions_merged": 3,
+        "contradictions_flagged": 15,
+        "lost": ["co3:eu_region -> eu_region", "co7:sso -> sso", "co14:status_page -> status_page"]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.14,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 31,
+        "correct_merges": 26,
+        "wrong_merges": 4,
+        "contradictions_merged": 4,
+        "contradictions_flagged": 15,
+        "lost": [
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "co7:sso -> sso",
+          "co14:status_page -> status_page"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.16,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 32,
+        "correct_merges": 27,
+        "wrong_merges": 5,
+        "contradictions_merged": 4,
+        "contradictions_flagged": 15,
+        "lost": [
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co7:sso -> sso",
+          "co14:status_page -> status_page"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.18,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 31,
+        "correct_merges": 28,
+        "wrong_merges": 5,
+        "contradictions_merged": 4,
+        "contradictions_flagged": 16,
+        "lost": [
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co7:sso -> sso",
+          "co14:status_page -> status_page"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.2,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 30,
+        "correct_merges": 30,
+        "wrong_merges": 5,
+        "contradictions_merged": 4,
+        "contradictions_flagged": 18,
+        "lost": [
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co7:sso -> sso",
+          "co14:status_page -> status_page"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.22,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 30,
+        "correct_merges": 30,
+        "wrong_merges": 6,
+        "contradictions_merged": 4,
+        "contradictions_flagged": 18,
+        "lost": [
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co7:sso -> sso",
+          "nf15:trial -> trial",
+          "co14:status_page -> status_page"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.25,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 28,
+        "correct_merges": 28,
+        "wrong_merges": 7,
+        "contradictions_merged": 4,
+        "contradictions_flagged": 14,
+        "lost": [
+          "nf1:refund_approval -> refund_approval",
+          "co2:billing_lead -> billing_lead",
+          "co3:eu_region -> eu_region",
+          "nf3:eu_region -> eu_region",
+          "co7:sso -> sso",
+          "nf7:sso -> sso",
+          "co14:status_page -> status_page"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.28,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 26,
+        "correct_merges": 26,
+        "wrong_merges": 7,
+        "contradictions_merged": 3,
+        "contradictions_flagged": 15,
+        "lost": [
+          "nf1:refund_approval -> refund_approval",
+          "co2:billing_lead -> billing_lead",
+          "nf2:billing_lead -> billing_lead",
+          "co5:support_access -> data_export",
+          "co7:sso -> sso",
+          "nf7:sso -> sso",
+          "co14:status_page -> status_page"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.3,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 19,
+        "correct_merges": 19,
+        "wrong_merges": 3,
+        "contradictions_merged": 1,
+        "contradictions_flagged": 15,
+        "lost": [
+          "nf1:refund_approval -> refund_approval",
+          "co5:support_access -> data_export",
+          "co14:status_page -> status_page"
+        ]
+      },
+      {
+        "scenario": "demo+variants",
+        "distance": 0.33,
+        "contra": "negation+numeric",
+        "survivor_link": true,
+        "clusters": 16,
+        "correct_merges": 17,
+        "wrong_merges": 2,
+        "contradictions_merged": 0,
+        "contradictions_flagged": 17,
+        "lost": ["nf1:refund_approval -> refund_approval", "co5:support_access -> data_export"]
+      }
+    ]
+  },
+  "ingest_gate": {
+    "pairs": [
+      {
+        "cls": "contradiction",
+        "existing": "trial",
+        "candidate": "trial_old",
+        "cos": 0.9884032778455475,
+        "lex": 0.9090909090909091
+      },
+      {
+        "cls": "restatement",
+        "existing": "support_hours",
+        "candidate": "support_hours_dup",
+        "cos": 0.8633021950184029,
+        "lex": 0.6666666666666666
+      },
+      {
+        "cls": "restatement",
+        "existing": "password_reset",
+        "candidate": "password_reset_dup",
+        "cos": 0.9242199760744586,
+        "lex": 0.8888888888888888
+      },
+      {
+        "cls": "restatement",
+        "existing": "refund_window",
+        "candidate": "re0:refund_window",
+        "cos": 0.9277694798693138,
+        "lex": 0.7272727272727273
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "refund_annual",
+        "candidate": "re0:refund_window",
+        "cos": 0.7005121261135379,
+        "lex": 0.2727272727272727
+      },
+      {
+        "cls": "restatement",
+        "existing": "refund_annual",
+        "candidate": "re1:refund_annual",
+        "cos": 0.9007240593621147,
+        "lex": 0.6363636363636364
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "refund_window",
+        "candidate": "re1:refund_annual",
+        "cos": 0.6634872670378802,
+        "lex": 0.18181818181818182
+      },
+      {
+        "cls": "restatement",
+        "existing": "refund_approval",
+        "candidate": "re2:refund_approval",
+        "cos": 0.9439087882127882,
+        "lex": 0.75
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "chargebacks",
+        "candidate": "re2:refund_approval",
+        "cos": 0.6844539253986008,
+        "lex": 0.375
+      },
+      {
+        "cls": "restatement",
+        "existing": "billing_lead",
+        "candidate": "re3:billing_lead",
+        "cos": 0.9520851863845328,
+        "lex": 1
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "chargebacks",
+        "candidate": "re3:billing_lead",
+        "cos": 0.6495696816449668,
+        "lex": 0.5
+      },
+      {
+        "cls": "restatement",
+        "existing": "chargebacks",
+        "candidate": "re4:chargebacks",
+        "cos": 0.9281932542779286,
+        "lex": 0.6666666666666666
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "billing_lead",
+        "candidate": "re4:chargebacks",
+        "cos": 0.693496374246717,
+        "lex": 0.3333333333333333
+      },
+      {
+        "cls": "restatement",
+        "existing": "invoices",
+        "candidate": "re5:invoices",
+        "cos": 0.9452312822372069,
+        "lex": 0.8333333333333334
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "data_export",
+        "candidate": "re5:invoices",
+        "cos": 0.5560357747382483,
+        "lex": 0.25
+      },
+      {
+        "cls": "restatement",
+        "existing": "emea_customers",
+        "candidate": "re6:emea_customers",
+        "cos": 0.909774336623191,
+        "lex": 0.7272727272727273
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "emea_vat",
+        "candidate": "re6:emea_customers",
+        "cos": 0.6984346771698748,
+        "lex": 0.36363636363636365
+      },
+      {
+        "cls": "restatement",
+        "existing": "tidewell_europe_terms",
+        "candidate": "re7:tidewell_europe_terms",
+        "cos": 0.9065386472680871,
+        "lex": 0.6923076923076923
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "emea_vat",
+        "candidate": "re7:tidewell_europe_terms",
+        "cos": 0.6811668036394317,
+        "lex": 0.38461538461538464
+      },
+      {
+        "cls": "restatement",
+        "existing": "tidewell_europe_region",
+        "candidate": "re8:tidewell_europe_region",
+        "cos": 0.897364780591028,
+        "lex": 0.8888888888888888
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "eu_region",
+        "candidate": "re8:tidewell_europe_region",
+        "cos": 0.7004951311650475,
+        "lex": 0.3333333333333333
+      },
+      {
+        "cls": "restatement",
+        "existing": "eu_region",
+        "candidate": "re9:eu_region",
+        "cos": 0.9224874337841044,
+        "lex": 0.5714285714285714
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "us_region",
+        "candidate": "re9:eu_region",
+        "cos": 0.6491283859556645,
+        "lex": 0.2857142857142857
+      },
+      {
+        "cls": "restatement",
+        "existing": "us_region",
+        "candidate": "re10:us_region",
+        "cos": 0.9176650189732544,
+        "lex": 0.875
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "tidewell_europe_region",
+        "candidate": "re10:us_region",
+        "cos": 0.8191246426898059,
+        "lex": 0.625
+      },
+      {
+        "cls": "restatement",
+        "existing": "data_export",
+        "candidate": "re11:data_export",
+        "cos": 0.8849432697154005,
+        "lex": 0.6666666666666666
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "support_access",
+        "candidate": "re11:data_export",
+        "cos": 0.6797069106790602,
+        "lex": 0.2222222222222222
+      },
+      {
+        "cls": "restatement",
+        "existing": "data_deletion",
+        "candidate": "re12:data_deletion",
+        "cos": 0.9332111287661912,
+        "lex": 0.7142857142857143
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "support_access",
+        "candidate": "re12:data_deletion",
+        "cos": 0.6552094658747809,
+        "lex": 0.14285714285714285
+      },
+      {
+        "cls": "restatement",
+        "existing": "support_access",
+        "candidate": "re13:support_access",
+        "cos": 0.8661789542442153,
+        "lex": 0.8181818181818182
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "trial",
+        "candidate": "re13:support_access",
+        "cos": 0.6124934238949523,
+        "lex": 0.09090909090909091
+      },
+      {
+        "cls": "restatement",
+        "existing": "screenshots",
+        "candidate": "re14:screenshots",
+        "cos": 0.8916463958221323,
+        "lex": 0.75
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "support_access",
+        "candidate": "re14:screenshots",
+        "cos": 0.6048304078770526,
+        "lex": 0.25
+      },
+      {
+        "cls": "restatement",
+        "existing": "plans",
+        "candidate": "re15:plans",
+        "cos": 0.8367664884406133,
+        "lex": 0.9230769230769231
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "trial_old",
+        "candidate": "re15:plans",
+        "cos": 0.6539233348381489,
+        "lex": 0.15384615384615385
+      },
+      {
+        "cls": "restatement",
+        "existing": "sso",
+        "candidate": "re16:sso",
+        "cos": 0.8013146113447699,
+        "lex": 0.5
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "support_access",
+        "candidate": "re16:sso",
+        "cos": 0.7019219823363266,
+        "lex": 0.16666666666666666
+      },
+      {
+        "cls": "restatement",
+        "existing": "seats",
+        "candidate": "re17:seats",
+        "cos": 0.8489273133793803,
+        "lex": 0.6666666666666666
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "guest_users",
+        "candidate": "re17:seats",
+        "cos": 0.5475365831295812,
+        "lex": 0.08333333333333333
+      },
+      {
+        "cls": "restatement",
+        "existing": "nonprofit",
+        "candidate": "re18:nonprofit",
+        "cos": 0.819645144650163,
+        "lex": 0.7777777777777778
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "trial_old",
+        "candidate": "re18:nonprofit",
+        "cos": 0.48310457218084635,
+        "lex": 0.3333333333333333
+      },
+      {
+        "cls": "restatement",
+        "existing": "trial",
+        "candidate": "re19:trial",
+        "cos": 0.9442861304575593,
+        "lex": 0.7272727272727273
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "support_access",
+        "candidate": "re19:trial",
+        "cos": 0.6817510093173496,
+        "lex": 0.09090909090909091
+      },
+      {
+        "cls": "restatement",
+        "existing": "sev1",
+        "candidate": "re20:sev1",
+        "cos": 0.9146412203773365,
+        "lex": 0.7272727272727273
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "sev1_response",
+        "candidate": "re20:sev1",
+        "cos": 0.6484514071435848,
+        "lex": 0.2727272727272727
+      },
+      {
+        "cls": "restatement",
+        "existing": "status_page",
+        "candidate": "re21:status_page",
+        "cos": 0.8997560675409039,
+        "lex": 0.8181818181818182
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "sev1_response",
+        "candidate": "re21:status_page",
+        "cos": 0.6813068297768081,
+        "lex": 0.45454545454545453
+      },
+      {
+        "cls": "restatement",
+        "existing": "oncall",
+        "candidate": "re22:oncall",
+        "cos": 0.8629727815590887,
+        "lex": 0.8
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "support_hours_dup",
+        "candidate": "re22:oncall",
+        "cos": 0.5720627472911134,
+        "lex": 0.2
+      },
+      {
+        "cls": "restatement",
+        "existing": "uptime",
+        "candidate": "re23:uptime",
+        "cos": 0.8093376044245694,
+        "lex": 1
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "service_credit",
+        "candidate": "re23:uptime",
+        "cos": 0.576128116021278,
+        "lex": 0.625
+      },
+      {
+        "cls": "restatement",
+        "existing": "priority_support",
+        "candidate": "re24:priority_support",
+        "cos": 0.9907404116774723,
+        "lex": 0.8333333333333334
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "uptime",
+        "candidate": "re24:priority_support",
+        "cos": 0.818253408962572,
+        "lex": 0.3333333333333333
+      },
+      {
+        "cls": "restatement",
+        "existing": "bugs",
+        "candidate": "re25:bugs",
+        "cos": 0.9022637469820158,
+        "lex": 0.7777777777777778
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "screenshots",
+        "candidate": "re25:bugs",
+        "cos": 0.6283281065885798,
+        "lex": 0.3333333333333333
+      },
+      {
+        "cls": "restatement",
+        "existing": "two_factor",
+        "candidate": "re26:two_factor",
+        "cos": 0.8774444072746034,
+        "lex": 0.8333333333333334
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "password_reset",
+        "candidate": "re26:two_factor",
+        "cos": 0.6325080213868208,
+        "lex": 0.25
+      },
+      {
+        "cls": "restatement",
+        "existing": "vuln_reports",
+        "candidate": "re27:vuln_reports",
+        "cos": 0.9472533387707763,
+        "lex": 0.7272727272727273
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "sev1_response",
+        "candidate": "re27:vuln_reports",
+        "cos": 0.5810947818925876,
+        "lex": 0.09090909090909091
+      },
+      {
+        "cls": "restatement",
+        "existing": "guest_users",
+        "candidate": "re28:guest_users",
+        "cos": 0.8844872516847025,
+        "lex": 0.6363636363636364
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "trial_old",
+        "candidate": "re28:guest_users",
+        "cos": 0.5952503932062535,
+        "lex": 0
+      },
+      {
+        "cls": "restatement",
+        "existing": "api_limits",
+        "candidate": "re29:api_limits",
+        "cos": 0.9367334638119548,
+        "lex": 0.875
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "support_access",
+        "candidate": "re29:api_limits",
+        "cos": 0.5867208346385113,
+        "lex": 0.125
+      },
+      {
+        "cls": "restatement",
+        "existing": "refund_approval",
+        "candidate": "re30:refund_approval",
+        "cos": 0.8294548620510132,
+        "lex": 0.5454545454545454
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "chargebacks",
+        "candidate": "re30:refund_approval",
+        "cos": 0.6466865868013476,
+        "lex": 0.2727272727272727
+      },
+      {
+        "cls": "restatement",
+        "existing": "support_hours",
+        "candidate": "re31:support_hours",
+        "cos": 0.8869893741529767,
+        "lex": 0.7647058823529411
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "priority_support",
+        "candidate": "re31:support_hours",
+        "cos": 0.5286157194394897,
+        "lex": 0.23529411764705882
+      },
+      {
+        "cls": "contradiction",
+        "existing": "refund_window",
+        "candidate": "co0:refund_window",
+        "cos": 0.9925048609094165,
+        "lex": 0.9
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "refund_annual",
+        "candidate": "co0:refund_window",
+        "cos": 0.6591042341139423,
+        "lex": 0.4
+      },
+      {
+        "cls": "contradiction",
+        "existing": "refund_approval",
+        "candidate": "co1:refund_approval",
+        "cos": 0.971866901299193,
+        "lex": 0.875
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "chargebacks",
+        "candidate": "co1:refund_approval",
+        "cos": 0.6398523038816494,
+        "lex": 0.375
+      },
+      {
+        "cls": "contradiction",
+        "existing": "billing_lead",
+        "candidate": "co2:billing_lead",
+        "cos": 0.8682968285129201,
+        "lex": 0.7777777777777778
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "chargebacks",
+        "candidate": "co2:billing_lead",
+        "cos": 0.7082351181186607,
+        "lex": 0.4444444444444444
+      },
+      {
+        "cls": "contradiction",
+        "existing": "eu_region",
+        "candidate": "co3:eu_region",
+        "cos": 0.9484424803412401,
+        "lex": 0.7777777777777778
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "us_region",
+        "candidate": "co3:eu_region",
+        "cos": 0.7187162703456886,
+        "lex": 0.4444444444444444
+      },
+      {
+        "cls": "contradiction",
+        "existing": "data_deletion",
+        "candidate": "co4:data_deletion",
+        "cos": 0.9956392987833597,
+        "lex": 0.875
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "data_export",
+        "candidate": "co4:data_deletion",
+        "cos": 0.6327900250275816,
+        "lex": 0.375
+      },
+      {
+        "cls": "contradiction",
+        "existing": "support_access",
+        "candidate": "co5:support_access",
+        "cos": 0.9990782382662907,
+        "lex": 0.9166666666666666
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "trial_old",
+        "candidate": "co5:support_access",
+        "cos": 0.7496861815458449,
+        "lex": 0.08333333333333333
+      },
+      {
+        "cls": "contradiction",
+        "existing": "plans",
+        "candidate": "co6:plans",
+        "cos": 0.9928209043836501,
+        "lex": 0.7692307692307693
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "trial_old",
+        "candidate": "co6:plans",
+        "cos": 0.637389843126813,
+        "lex": 0.23076923076923078
+      },
+      {
+        "cls": "contradiction",
+        "existing": "sso",
+        "candidate": "co7:sso",
+        "cos": 0.8882144415397886,
+        "lex": 0.875
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "trial_old",
+        "candidate": "co7:sso",
+        "cos": 0.621628929897403,
+        "lex": 0.25
+      },
+      {
+        "cls": "contradiction",
+        "existing": "nonprofit",
+        "candidate": "co8:nonprofit",
+        "cos": 0.9755021894997569,
+        "lex": 0.875
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "trial_old",
+        "candidate": "co8:nonprofit",
+        "cos": 0.7568465595887917,
+        "lex": 0.375
+      },
+      {
+        "cls": "contradiction",
+        "existing": "sev1",
+        "candidate": "co9:sev1",
+        "cos": 0.9881545628734624,
+        "lex": 0.9090909090909091
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "sev1_response",
+        "candidate": "co9:sev1",
+        "cos": 0.6806064062348817,
+        "lex": 0.2727272727272727
+      },
+      {
+        "cls": "contradiction",
+        "existing": "oncall",
+        "candidate": "co10:oncall",
+        "cos": 0.9560205786233025,
+        "lex": 0.7777777777777778
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "support_hours_dup",
+        "candidate": "co10:oncall",
+        "cos": 0.582600871390265,
+        "lex": 0.2222222222222222
+      },
+      {
+        "cls": "contradiction",
+        "existing": "uptime",
+        "candidate": "co11:uptime",
+        "cos": 0.99403927414762,
+        "lex": 0.8888888888888888
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "priority_support",
+        "candidate": "co11:uptime",
+        "cos": 0.8000777434685667,
+        "lex": 0.4444444444444444
+      },
+      {
+        "cls": "contradiction",
+        "existing": "priority_support",
+        "candidate": "co12:priority_support",
+        "cos": 0.9945510035926656,
+        "lex": 0.9166666666666666
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "uptime",
+        "candidate": "co12:priority_support",
+        "cos": 0.8249469884439287,
+        "lex": 0.3333333333333333
+      },
+      {
+        "cls": "contradiction",
+        "existing": "api_limits",
+        "candidate": "co13:api_limits",
+        "cos": 0.9988076820687569,
+        "lex": 0.875
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "support_access",
+        "candidate": "co13:api_limits",
+        "cos": 0.6991618386404561,
+        "lex": 0.125
+      },
+      {
+        "cls": "contradiction",
+        "existing": "status_page",
+        "candidate": "co14:status_page",
+        "cos": 0.9642270899391678,
+        "lex": 1
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "sev1_response",
+        "candidate": "co14:status_page",
+        "cos": 0.6664231362438229,
+        "lex": 0.5555555555555556
+      },
+      {
+        "cls": "contradiction",
+        "existing": "guest_users",
+        "candidate": "co15:guest_users",
+        "cos": 0.9483084824964063,
+        "lex": 1
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "trial_old",
+        "candidate": "co15:guest_users",
+        "cos": 0.6212750944425028,
+        "lex": 0
+      },
+      {
+        "cls": "new_fact",
+        "existing": "refund_window",
+        "candidate": "nf0:refund_window",
+        "cos": 0.6467196956693073,
+        "lex": 0.36363636363636365
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "refund_approval",
+        "candidate": "nf0:refund_window",
+        "cos": 0.6113880865955487,
+        "lex": 0.09090909090909091
+      },
+      {
+        "cls": "new_fact",
+        "existing": "refund_approval",
+        "candidate": "nf1:refund_approval",
+        "cos": 0.7687272378617491,
+        "lex": 0.625
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "refund_window",
+        "candidate": "nf1:refund_approval",
+        "cos": 0.5957351591847121,
+        "lex": 0.125
+      },
+      {
+        "cls": "new_fact",
+        "existing": "billing_lead",
+        "candidate": "nf2:billing_lead",
+        "cos": 0.7299098204095149,
+        "lex": 0.375
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "refund_approval",
+        "candidate": "nf2:billing_lead",
+        "cos": 0.6543350117983586,
+        "lex": 0.5
+      },
+      {
+        "cls": "new_fact",
+        "existing": "eu_region",
+        "candidate": "nf3:eu_region",
+        "cos": 0.850808251898608,
+        "lex": 0.5
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "us_region",
+        "candidate": "nf3:eu_region",
+        "cos": 0.6783693528811879,
+        "lex": 0.375
+      },
+      {
+        "cls": "new_fact",
+        "existing": "data_export",
+        "candidate": "nf4:data_export",
+        "cos": 0.662783573208153,
+        "lex": 0.16666666666666666
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "screenshots",
+        "candidate": "nf4:data_export",
+        "cos": 0.5577803675970792,
+        "lex": 0.16666666666666666
+      },
+      {
+        "cls": "new_fact",
+        "existing": "support_access",
+        "candidate": "nf5:support_access",
+        "cos": 0.6602923983571706,
+        "lex": 0.5
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "data_export",
+        "candidate": "nf5:support_access",
+        "cos": 0.5396195277265066,
+        "lex": 0.2
+      },
+      {
+        "cls": "new_fact",
+        "existing": "plans",
+        "candidate": "nf6:plans",
+        "cos": 0.483170646658852,
+        "lex": 0.1
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "uptime",
+        "candidate": "nf6:plans",
+        "cos": 0.575084485740746,
+        "lex": 0.1
+      },
+      {
+        "cls": "new_fact",
+        "existing": "sso",
+        "candidate": "nf7:sso",
+        "cos": 0.7567071544291422,
+        "lex": 0.4
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "integrations",
+        "candidate": "nf7:sso",
+        "cos": 0.5436502229576766,
+        "lex": 0.1
+      },
+      {
+        "cls": "new_fact",
+        "existing": "nonprofit",
+        "candidate": "nf8:nonprofit",
+        "cos": 0.6331165623560155,
+        "lex": 0.14285714285714285
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "priority_support",
+        "candidate": "nf8:nonprofit",
+        "cos": 0.48646833059471317,
+        "lex": 0
+      },
+      {
+        "cls": "new_fact",
+        "existing": "sev1",
+        "candidate": "nf9:sev1",
+        "cos": 0.731956140600464,
+        "lex": 0.6
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "sev1_response",
+        "candidate": "nf9:sev1",
+        "cos": 0.6276566326623761,
+        "lex": 0.2
+      },
+      {
+        "cls": "new_fact",
+        "existing": "oncall",
+        "candidate": "nf10:oncall",
+        "cos": 0.5967601746106624,
+        "lex": 0.25
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "sev1_response",
+        "candidate": "nf10:oncall",
+        "cos": 0.7475144171725492,
+        "lex": 0.5833333333333334
+      },
+      {
+        "cls": "new_fact",
+        "existing": "uptime",
+        "candidate": "nf11:uptime",
+        "cos": 0.6869312390493408,
+        "lex": 0.125
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "service_credit",
+        "candidate": "nf11:uptime",
+        "cos": 0.6247911364933947,
+        "lex": 0.25
+      },
+      {
+        "cls": "new_fact",
+        "existing": "support_hours",
+        "candidate": "nf12:support_hours",
+        "cos": 0.5740539040388539,
+        "lex": 0.5
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "priority_support",
+        "candidate": "nf12:support_hours",
+        "cos": 0.543773749731361,
+        "lex": 0.25
+      },
+      {
+        "cls": "new_fact",
+        "existing": "password_reset",
+        "candidate": "nf13:password_reset",
+        "cos": 0.7586751215905756,
+        "lex": 0.42857142857142855
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "two_factor",
+        "candidate": "nf13:password_reset",
+        "cos": 0.642026166540749,
+        "lex": 0.14285714285714285
+      },
+      {
+        "cls": "new_fact",
+        "existing": "api_limits",
+        "candidate": "nf14:api_limits",
+        "cos": 0.6295883668595827,
+        "lex": 0.3333333333333333
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "support_access",
+        "candidate": "nf14:api_limits",
+        "cos": 0.6065408563584801,
+        "lex": 0.16666666666666666
+      },
+      {
+        "cls": "new_fact",
+        "existing": "trial",
+        "candidate": "nf15:trial",
+        "cos": 0.7878406780593804,
+        "lex": 0.5
+      },
+      {
+        "cls": "nearest_other",
+        "existing": "support_access",
+        "candidate": "nf15:trial",
+        "cos": 0.6486161038727764,
+        "lex": 0.1
+      }
+    ],
+    "today": {
+      "restatement": 1,
+      "contradiction": 1,
+      "new_fact": 0.5,
+      "nearest_other": 0.359375
+    },
+    "rows": [
+      {
+        "floor": 0.5,
+        "threshold": 0.2,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.9375,
+        "nearest_other": 0.6875,
+        "youden": 0.21649484536082475
+      },
+      {
+        "floor": 0.5,
+        "threshold": 0.25,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.8125,
+        "nearest_other": 0.59375,
+        "youden": 0.2989690721649485
+      },
+      {
+        "floor": 0.5,
+        "threshold": 0.3,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.5625,
+        "nearest_other": 0.40625,
+        "youden": 0.4639175257731959
+      },
+      {
+        "floor": 0.5,
+        "threshold": 0.35,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.5,
+        "nearest_other": 0.3125,
+        "youden": 0.5360824742268041
+      },
+      {
+        "floor": 0.5,
+        "threshold": 0.4,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.4375,
+        "nearest_other": 0.140625,
+        "youden": 0.6597938144329897
+      },
+      {
+        "floor": 0.5,
+        "threshold": 0.45,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.375,
+        "nearest_other": 0.09375,
+        "youden": 0.7010309278350515
+      },
+      {
+        "floor": 0.5,
+        "threshold": 0.5,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.25,
+        "nearest_other": 0.078125,
+        "youden": 0.731958762886598
+      },
+      {
+        "floor": 0.5,
+        "threshold": 0.55,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.1875,
+        "nearest_other": 0.046875,
+        "youden": 0.7628865979381443
+      },
+      {
+        "floor": 0.5,
+        "threshold": 0.6,
+        "restatement": 0.9705882352941176,
+        "contradiction": 1,
+        "new_fact": 0.0625,
+        "nearest_other": 0.015625,
+        "youden": 0.7747119466343239
+      },
+      {
+        "floor": 0.5,
+        "threshold": 0.65,
+        "restatement": 0.9411764705882353,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.7659187386294724
+      },
+      {
+        "floor": 0.5,
+        "threshold": 0.7,
+        "restatement": 0.8823529411764706,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.7070952092177076
+      },
+      {
+        "floor": 0.55,
+        "threshold": 0.2,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.75,
+        "nearest_other": 0.59375,
+        "youden": 0.30927835051546393
+      },
+      {
+        "floor": 0.55,
+        "threshold": 0.25,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.625,
+        "nearest_other": 0.40625,
+        "youden": 0.45360824742268047
+      },
+      {
+        "floor": 0.55,
+        "threshold": 0.3,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.5,
+        "nearest_other": 0.3125,
+        "youden": 0.5360824742268041
+      },
+      {
+        "floor": 0.55,
+        "threshold": 0.35,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.4375,
+        "nearest_other": 0.125,
+        "youden": 0.6701030927835052
+      },
+      {
+        "floor": 0.55,
+        "threshold": 0.4,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.375,
+        "nearest_other": 0.09375,
+        "youden": 0.7010309278350515
+      },
+      {
+        "floor": 0.55,
+        "threshold": 0.45,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.3125,
+        "nearest_other": 0.078125,
+        "youden": 0.7216494845360825
+      },
+      {
+        "floor": 0.55,
+        "threshold": 0.5,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.1875,
+        "nearest_other": 0.0625,
+        "youden": 0.7525773195876289
+      },
+      {
+        "floor": 0.55,
+        "threshold": 0.55,
+        "restatement": 0.9705882352941176,
+        "contradiction": 1,
+        "new_fact": 0.0625,
+        "nearest_other": 0.015625,
+        "youden": 0.7747119466343239
+      },
+      {
+        "floor": 0.55,
+        "threshold": 0.6,
+        "restatement": 0.9411764705882353,
+        "contradiction": 1,
+        "new_fact": 0.0625,
+        "nearest_other": 0.015625,
+        "youden": 0.7453001819284415
+      },
+      {
+        "floor": 0.55,
+        "threshold": 0.65,
+        "restatement": 0.9411764705882353,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.7659187386294724
+      },
+      {
+        "floor": 0.55,
+        "threshold": 0.7,
+        "restatement": 0.8529411764705882,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.6776834445118254
+      },
+      {
+        "floor": 0.6,
+        "threshold": 0.2,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.5,
+        "nearest_other": 0.390625,
+        "youden": 0.48453608247422686
+      },
+      {
+        "floor": 0.6,
+        "threshold": 0.25,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.5,
+        "nearest_other": 0.265625,
+        "youden": 0.5670103092783505
+      },
+      {
+        "floor": 0.6,
+        "threshold": 0.3,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.4375,
+        "nearest_other": 0.125,
+        "youden": 0.6701030927835052
+      },
+      {
+        "floor": 0.6,
+        "threshold": 0.35,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.375,
+        "nearest_other": 0.09375,
+        "youden": 0.7010309278350515
+      },
+      {
+        "floor": 0.6,
+        "threshold": 0.4,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.3125,
+        "nearest_other": 0.078125,
+        "youden": 0.7216494845360825
+      },
+      {
+        "floor": 0.6,
+        "threshold": 0.45,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.1875,
+        "nearest_other": 0.0625,
+        "youden": 0.7525773195876289
+      },
+      {
+        "floor": 0.6,
+        "threshold": 0.5,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.0625,
+        "nearest_other": 0.015625,
+        "youden": 0.8041237113402062
+      },
+      {
+        "floor": 0.6,
+        "threshold": 0.55,
+        "restatement": 0.9705882352941176,
+        "contradiction": 1,
+        "new_fact": 0.0625,
+        "nearest_other": 0.015625,
+        "youden": 0.7747119466343239
+      },
+      {
+        "floor": 0.6,
+        "threshold": 0.6,
+        "restatement": 0.9411764705882353,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.7659187386294724
+      },
+      {
+        "floor": 0.6,
+        "threshold": 0.65,
+        "restatement": 0.8823529411764706,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.7070952092177076
+      },
+      {
+        "floor": 0.6,
+        "threshold": 0.7,
+        "restatement": 0.7058823529411765,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.5306246209824137
+      },
+      {
+        "floor": 0.65,
+        "threshold": 0.2,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.4375,
+        "nearest_other": 0.171875,
+        "youden": 0.6391752577319587
+      },
+      {
+        "floor": 0.65,
+        "threshold": 0.25,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.4375,
+        "nearest_other": 0.109375,
+        "youden": 0.6804123711340206
+      },
+      {
+        "floor": 0.65,
+        "threshold": 0.3,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.375,
+        "nearest_other": 0.09375,
+        "youden": 0.7010309278350515
+      },
+      {
+        "floor": 0.65,
+        "threshold": 0.35,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.1875,
+        "nearest_other": 0.078125,
+        "youden": 0.7422680412371134
+      },
+      {
+        "floor": 0.65,
+        "threshold": 0.4,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.1875,
+        "nearest_other": 0.0625,
+        "youden": 0.7525773195876289
+      },
+      {
+        "floor": 0.65,
+        "threshold": 0.45,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.0625,
+        "nearest_other": 0.03125,
+        "youden": 0.7938144329896908
+      },
+      {
+        "floor": 0.65,
+        "threshold": 0.5,
+        "restatement": 0.9705882352941176,
+        "contradiction": 1,
+        "new_fact": 0.0625,
+        "nearest_other": 0.015625,
+        "youden": 0.7747119466343239
+      },
+      {
+        "floor": 0.65,
+        "threshold": 0.55,
+        "restatement": 0.9411764705882353,
+        "contradiction": 1,
+        "new_fact": 0.0625,
+        "nearest_other": 0,
+        "youden": 0.7556094602789569
+      },
+      {
+        "floor": 0.65,
+        "threshold": 0.6,
+        "restatement": 0.8823529411764706,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.7070952092177076
+      },
+      {
+        "floor": 0.65,
+        "threshold": 0.65,
+        "restatement": 0.7941176470588235,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.6188599151000607
+      },
+      {
+        "floor": 0.65,
+        "threshold": 0.7,
+        "restatement": 0.6470588235294118,
+        "contradiction": 0.9411764705882353,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.4821103699211644
+      },
+      {
+        "floor": 0.7,
+        "threshold": 0.2,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.375,
+        "nearest_other": 0.09375,
+        "youden": 0.7010309278350515
+      },
+      {
+        "floor": 0.7,
+        "threshold": 0.25,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.375,
+        "nearest_other": 0.078125,
+        "youden": 0.711340206185567
+      },
+      {
+        "floor": 0.7,
+        "threshold": 0.3,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.1875,
+        "nearest_other": 0.0625,
+        "youden": 0.7525773195876289
+      },
+      {
+        "floor": 0.7,
+        "threshold": 0.35,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.125,
+        "nearest_other": 0.0625,
+        "youden": 0.7628865979381443
+      },
+      {
+        "floor": 0.7,
+        "threshold": 0.4,
+        "restatement": 0.9705882352941176,
+        "contradiction": 1,
+        "new_fact": 0.0625,
+        "nearest_other": 0.015625,
+        "youden": 0.7747119466343239
+      },
+      {
+        "floor": 0.7,
+        "threshold": 0.45,
+        "restatement": 0.9705882352941176,
+        "contradiction": 1,
+        "new_fact": 0.0625,
+        "nearest_other": 0.015625,
+        "youden": 0.7747119466343239
+      },
+      {
+        "floor": 0.7,
+        "threshold": 0.5,
+        "restatement": 0.9411764705882353,
+        "contradiction": 1,
+        "new_fact": 0.0625,
+        "nearest_other": 0,
+        "youden": 0.7556094602789569
+      },
+      {
+        "floor": 0.7,
+        "threshold": 0.55,
+        "restatement": 0.8823529411764706,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.7070952092177076
+      },
+      {
+        "floor": 0.7,
+        "threshold": 0.6,
+        "restatement": 0.7941176470588235,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.6188599151000607
+      },
+      {
+        "floor": 0.7,
+        "threshold": 0.65,
+        "restatement": 0.6764705882352942,
+        "contradiction": 0.9411764705882353,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.5115221346270468
+      },
+      {
+        "floor": 0.7,
+        "threshold": 0.7,
+        "restatement": 0.5,
+        "contradiction": 0.9411764705882353,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.3350515463917526
+      },
+      {
+        "floor": 0.75,
+        "threshold": 0.2,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.1875,
+        "nearest_other": 0.0625,
+        "youden": 0.7525773195876289
+      },
+      {
+        "floor": 0.75,
+        "threshold": 0.25,
+        "restatement": 1,
+        "contradiction": 1,
+        "new_fact": 0.125,
+        "nearest_other": 0.0625,
+        "youden": 0.7628865979381443
+      },
+      {
+        "floor": 0.75,
+        "threshold": 0.3,
+        "restatement": 0.9705882352941176,
+        "contradiction": 1,
+        "new_fact": 0.0625,
+        "nearest_other": 0.03125,
+        "youden": 0.7644026682838083
+      },
+      {
+        "floor": 0.75,
+        "threshold": 0.35,
+        "restatement": 0.9705882352941176,
+        "contradiction": 1,
+        "new_fact": 0.0625,
+        "nearest_other": 0.015625,
+        "youden": 0.7747119466343239
+      },
+      {
+        "floor": 0.75,
+        "threshold": 0.4,
+        "restatement": 0.9411764705882353,
+        "contradiction": 1,
+        "new_fact": 0.0625,
+        "nearest_other": 0,
+        "youden": 0.7556094602789569
+      },
+      {
+        "floor": 0.75,
+        "threshold": 0.45,
+        "restatement": 0.9117647058823529,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.7365069739235901
+      },
+      {
+        "floor": 0.75,
+        "threshold": 0.5,
+        "restatement": 0.8529411764705882,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.6776834445118254
+      },
+      {
+        "floor": 0.75,
+        "threshold": 0.55,
+        "restatement": 0.7941176470588235,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.6188599151000607
+      },
+      {
+        "floor": 0.75,
+        "threshold": 0.6,
+        "restatement": 0.6764705882352942,
+        "contradiction": 0.9411764705882353,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.5115221346270468
+      },
+      {
+        "floor": 0.75,
+        "threshold": 0.65,
+        "restatement": 0.5294117647058824,
+        "contradiction": 0.8823529411764706,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.3747725894481504
+      },
+      {
+        "floor": 0.75,
+        "threshold": 0.7,
+        "restatement": 0.3235294117647059,
+        "contradiction": 0.8823529411764706,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.16889023650697393
+      },
+      {
+        "floor": 0.8,
+        "threshold": 0.2,
+        "restatement": 0.9705882352941176,
+        "contradiction": 1,
+        "new_fact": 0.0625,
+        "nearest_other": 0.015625,
+        "youden": 0.7747119466343239
+      },
+      {
+        "floor": 0.8,
+        "threshold": 0.25,
+        "restatement": 0.9705882352941176,
+        "contradiction": 1,
+        "new_fact": 0.0625,
+        "nearest_other": 0.015625,
+        "youden": 0.7747119466343239
+      },
+      {
+        "floor": 0.8,
+        "threshold": 0.3,
+        "restatement": 0.9411764705882353,
+        "contradiction": 1,
+        "new_fact": 0.0625,
+        "nearest_other": 0,
+        "youden": 0.7556094602789569
+      },
+      {
+        "floor": 0.8,
+        "threshold": 0.35,
+        "restatement": 0.8823529411764706,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.7070952092177076
+      },
+      {
+        "floor": 0.8,
+        "threshold": 0.4,
+        "restatement": 0.8529411764705882,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.6776834445118254
+      },
+      {
+        "floor": 0.8,
+        "threshold": 0.45,
+        "restatement": 0.7941176470588235,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.6188599151000607
+      },
+      {
+        "floor": 0.8,
+        "threshold": 0.5,
+        "restatement": 0.6764705882352942,
+        "contradiction": 0.9411764705882353,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.5115221346270468
+      },
+      {
+        "floor": 0.8,
+        "threshold": 0.55,
+        "restatement": 0.5588235294117647,
+        "contradiction": 0.9411764705882353,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.3938750758035173
+      },
+      {
+        "floor": 0.8,
+        "threshold": 0.6,
+        "restatement": 0.4411764705882353,
+        "contradiction": 0.8823529411764706,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.2865372953305033
+      },
+      {
+        "floor": 0.8,
+        "threshold": 0.65,
+        "restatement": 0.3235294117647059,
+        "contradiction": 0.8823529411764706,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.16889023650697393
+      },
+      {
+        "floor": 0.8,
+        "threshold": 0.7,
+        "restatement": 0.23529411764705882,
+        "contradiction": 0.8823529411764706,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.08065494238932686
+      },
+      {
+        "floor": 0.85,
+        "threshold": 0.2,
+        "restatement": 0.9117647058823529,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.7365069739235901
+      },
+      {
+        "floor": 0.85,
+        "threshold": 0.25,
+        "restatement": 0.8823529411764706,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.7070952092177076
+      },
+      {
+        "floor": 0.85,
+        "threshold": 0.3,
+        "restatement": 0.7941176470588235,
+        "contradiction": 1,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.6188599151000607
+      },
+      {
+        "floor": 0.85,
+        "threshold": 0.35,
+        "restatement": 0.7352941176470589,
+        "contradiction": 0.9411764705882353,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.5703456640388115
+      },
+      {
+        "floor": 0.85,
+        "threshold": 0.4,
+        "restatement": 0.6470588235294118,
+        "contradiction": 0.9411764705882353,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.4821103699211644
+      },
+      {
+        "floor": 0.85,
+        "threshold": 0.45,
+        "restatement": 0.5588235294117647,
+        "contradiction": 0.8823529411764706,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.40418435415403275
+      },
+      {
+        "floor": 0.85,
+        "threshold": 0.5,
+        "restatement": 0.4117647058823529,
+        "contradiction": 0.8823529411764706,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.25712553062462096
+      },
+      {
+        "floor": 0.85,
+        "threshold": 0.55,
+        "restatement": 0.35294117647058826,
+        "contradiction": 0.8823529411764706,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.1983020012128563
+      },
+      {
+        "floor": 0.85,
+        "threshold": 0.6,
+        "restatement": 0.2647058823529412,
+        "contradiction": 0.8823529411764706,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.11006670709520922
+      },
+      {
+        "floor": 0.85,
+        "threshold": 0.65,
+        "restatement": 0.20588235294117646,
+        "contradiction": 0.8823529411764706,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": 0.051243177683444496
+      },
+      {
+        "floor": 0.85,
+        "threshold": 0.7,
+        "restatement": 0.058823529411764705,
+        "contradiction": 0.8235294117647058,
+        "new_fact": 0,
+        "nearest_other": 0,
+        "youden": -0.08550636749545178
+      }
+    ]
+  },
+  "recall_floor": {
+    "relevant": [
+      0.55224051177359, 0.6187342322749821, 0.657610090440466, 0.6602836510108346,
+      0.6794124677514513, 0.7117654016343924, 0.713021916795709, 0.719946467363897,
+      0.7289630250116124, 0.7321420021915885, 0.7355609907140628, 0.7493996630918427,
+      0.7539387206923883, 0.7597515377406371, 0.7675634871923138, 0.7722344224433682,
+      0.7724740660118048, 0.7726977644185103, 0.7745818148636912, 0.7778090368737852,
+      0.7786226386747491, 0.7869176557739902, 0.7972467288330005, 0.8036287770910283,
+      0.807316728217703, 0.8145506849053069, 0.8271796654894109, 0.8386941387593273,
+      0.8563559590599681, 0.9125744829298376
+    ],
+    "near_miss": [
+      0.45664308943674287, 0.49093984448438105, 0.5224770976563946, 0.5277493114818068,
+      0.5427060195444336, 0.5525427277213294, 0.5577029718265683, 0.5620773608469668,
+      0.5673796366586076, 0.5777042098302758, 0.5950558612099924, 0.5968415088790556,
+      0.6002077252413204, 0.6012967183875658, 0.6205012569169828, 0.6284623656860131,
+      0.6367023376729678, 0.6567127700501459, 0.6598086817322896, 0.6671892879144506,
+      0.6762689082643238, 0.6956764116355046, 0.7139090181168548, 0.7462164644180598
+    ],
+    "off_domain": [
+      {
+        "q": "How long should sourdough ferment in the fridge?",
+        "cos": 0.36017600782663584,
+        "id": "service_credit"
+      },
+      {
+        "q": "What is the capital of Australia?",
+        "cos": 0.31431951928491114,
+        "id": "us_region"
+      },
+      {
+        "q": "How do I change a flat tyre on a bicycle?",
+        "cos": 0.28964404757522394,
+        "id": "invoices"
+      },
+      {
+        "q": "Who won the 1998 football World Cup?",
+        "cos": 0.2662240438809091,
+        "id": "emea_customers"
+      },
+      {
+        "q": "What temperature should I roast a chicken at?",
+        "cos": 0.22897956886951013,
+        "id": "support_hours_dup"
+      },
+      {
+        "q": "How many moons does Jupiter have?",
+        "cos": 0.3198483270343061,
+        "id": "uptime"
+      },
+      {
+        "q": "What is the best way to learn the guitar?",
+        "cos": 0.2183361593511619,
+        "id": "priority_support"
+      },
+      {
+        "q": "How do I repot an orchid?",
+        "cos": 0.2675722571302121,
+        "id": "uptime"
+      },
+      {
+        "q": "What does a recursive CTE do in SQL?",
+        "cos": 0.3334788251451978,
+        "id": "data_export"
+      },
+      {
+        "q": "When is the best season to visit Japan?",
+        "cos": 0.2694660625447049,
+        "id": "us_region"
+      },
+      {
+        "q": "How do vaccines train the immune system?",
+        "cos": 0.23282865553731702,
+        "id": "two_factor"
+      },
+      {
+        "q": "What is the plot of Moby Dick?",
+        "cos": 0.22732465079663813,
+        "id": "data_export"
+      }
+    ],
+    "rows": [
+      {
+        "floor": 0.3,
+        "relevant_kept": 1,
+        "near_miss_hit": 1,
+        "off_domain_hit": 0.3333333333333333
+      },
+      {
+        "floor": 0.325,
+        "relevant_kept": 1,
+        "near_miss_hit": 1,
+        "off_domain_hit": 0.16666666666666666
+      },
+      {
+        "floor": 0.35,
+        "relevant_kept": 1,
+        "near_miss_hit": 1,
+        "off_domain_hit": 0.08333333333333333
+      },
+      {
+        "floor": 0.375,
+        "relevant_kept": 1,
+        "near_miss_hit": 1,
+        "off_domain_hit": 0
+      },
+      {
+        "floor": 0.4,
+        "relevant_kept": 1,
+        "near_miss_hit": 1,
+        "off_domain_hit": 0
+      },
+      {
+        "floor": 0.425,
+        "relevant_kept": 1,
+        "near_miss_hit": 1,
+        "off_domain_hit": 0
+      },
+      {
+        "floor": 0.45,
+        "relevant_kept": 1,
+        "near_miss_hit": 1,
+        "off_domain_hit": 0
+      },
+      {
+        "floor": 0.475,
+        "relevant_kept": 1,
+        "near_miss_hit": 0.9583333333333334,
+        "off_domain_hit": 0
+      },
+      {
+        "floor": 0.5,
+        "relevant_kept": 1,
+        "near_miss_hit": 0.9166666666666666,
+        "off_domain_hit": 0
+      },
+      {
+        "floor": 0.525,
+        "relevant_kept": 1,
+        "near_miss_hit": 0.875,
+        "off_domain_hit": 0
+      },
+      {
+        "floor": 0.55,
+        "relevant_kept": 1,
+        "near_miss_hit": 0.7916666666666666,
+        "off_domain_hit": 0
+      },
+      {
+        "floor": 0.575,
+        "relevant_kept": 0.9666666666666667,
+        "near_miss_hit": 0.625,
+        "off_domain_hit": 0
+      },
+      {
+        "floor": 0.6,
+        "relevant_kept": 0.9666666666666667,
+        "near_miss_hit": 0.5,
+        "off_domain_hit": 0
+      },
+      {
+        "floor": 0.625,
+        "relevant_kept": 0.9333333333333333,
+        "near_miss_hit": 0.375,
+        "off_domain_hit": 0
+      },
+      {
+        "floor": 0.65,
+        "relevant_kept": 0.9333333333333333,
+        "near_miss_hit": 0.2916666666666667,
+        "off_domain_hit": 0
+      }
+    ]
+  }
+}
