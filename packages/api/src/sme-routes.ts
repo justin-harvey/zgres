@@ -64,7 +64,7 @@ export interface SmeRouteOptions {
   adapters?: AdapterRegistry;
   /** Sync latency budget in ms for direct_query before returning accepted_async (default 1500). */
   syncBudgetMs?: number;
-  /** Override deterministic confidence gate threshold (default 0.85). */
+  /** Override the confidence gate: minimum top-match cosine (default: the tenant's `sme_gate_min_cosine`, 0.70; ADR-0003 D9). */
   confidenceThreshold?: number;
   /** Optional cross-family teacher for POST /api/v1/compaction/run (ADR-0003 D6). */
   teacher?: Teacher;
