@@ -1,6 +1,6 @@
 # Handoff 2026-12-21: query-similarity gate on forked walks (BACKLOG P1 5)
 
-**State:** branch `p1-5-walk-similarity-gate`, not merged, not pushed. Migration **0039** (behaviour change, on by default). Gates: typecheck, lint 0 errors, 197/197 unit, 163/163 DB on a fresh scratch database.
+**State:** merged to `main` (`597d7d3`) and pushed 2026-12-21; branch `p1-5-walk-similarity-gate` also on origin. Migration **0039** (behaviour change, on by default). Gates: typecheck, lint 0 errors, 197/197 unit, 163/163 DB on a fresh scratch database.
 
 **What landed:**
 - `packages/core/src/recall.ts`: `TRAVERSAL_WALK_MIN_SIM_RATIO` (0.9), `WALK_GATE_MIN_ANCHORS` (2), `walkGateKeeps` (pure rule).
@@ -22,6 +22,6 @@
 
 **Gotchas:** flat F1 moves 0.01 to 0.02 between fresh databases with identical data, so lift differences under ~2 points are noise; a scratch DB reused across runs accumulates other tenants' notes in the shared HNSW index and drifts more, so recreate it per run. `bench:tokens` builds its own `zg_token_bench` database at the latest migration, so it cannot be A/B'd by toggling `system_config` elsewhere; compare against the recorded run.
 
-**Needs Justin:** OK to merge a default-on recall change (0 per tenant or install-wide restores the old recall). Migrating dev/demo databases is still P0 and now goes to 0039.
+**Needs Justin:** Migrating dev/demo databases is still P0 and now goes to 0039.
 
 **Next agent-doable:** D30 follow-ups (a) anchor-side precision with its own flat A/B, or BACKLOG P2 6 (SME router `final_score` range).
