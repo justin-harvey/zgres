@@ -1,0 +1,1857 @@
+{
+  "note": "bench:multihop, Qwen3-Embedding, fresh scratch DB per run at 0041. *_off = --anchor-ratio 0 (D30 recall as on main 0040); *_d31 = shipped rule (0.9, pre-walk, Tier 0/1 + linked-anchor exemptions). flat_trim_* = flat RAG with the same cosine trim. rejected_post = trim output only after the walk; unlinked_pre = pre-walk without the linked-anchor exemption. per_query omitted. Session 2026-12-22, M8.md 1f.",
+  "runs": {
+    "builtin_qwen3_off": {
+      "dataset": "zgres-multihop-v1",
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 3,
+        "max_forks": 3
+      },
+      "queries_total": 20,
+      "multihop_queries": 14,
+      "overall": {
+        "flat_rag_f1": 0.6667,
+        "zgres_graph_f1": 0.6839,
+        "flat_latency_ms": {
+          "p50": 5.62,
+          "p95": 7.26
+        },
+        "graph_latency_ms": {
+          "p50": 10.27,
+          "p95": 15.05
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.7381,
+        "zgres_graph_f1": 0.777,
+        "flat_rag_recall": 0.881,
+        "zgres_graph_recall": 1,
+        "absolute_f1_delta_pct_pts": 3.89,
+        "relative_f1_lift_pct": 5.27,
+        "meets_20pct_lift_gate": false,
+        "avg_graph_notes": 3.6429
+      },
+      "by_kind": {
+        "direct": {
+          "queries": 6,
+          "flat_rag_f1": 0.5,
+          "zgres_graph_f1": 0.4667,
+          "flat_rag_recall": 1,
+          "zgres_graph_recall": 1,
+          "relative_f1_lift_pct": -6.66,
+          "avg_graph_notes": 3.33
+        },
+        "two_hop": {
+          "queries": 10,
+          "flat_rag_f1": 0.8,
+          "zgres_graph_f1": 0.7771,
+          "flat_rag_recall": 1,
+          "zgres_graph_recall": 1,
+          "relative_f1_lift_pct": -2.86,
+          "avg_graph_notes": 3.2
+        },
+        "three_hop": {
+          "queries": 4,
+          "flat_rag_f1": 0.5834,
+          "zgres_graph_f1": 0.7768,
+          "flat_rag_recall": 0.5834,
+          "zgres_graph_recall": 1,
+          "relative_f1_lift_pct": 33.15,
+          "avg_graph_notes": 4.75
+        }
+      }
+    },
+    "builtin_qwen3_d31": {
+      "dataset": "zgres-multihop-v1",
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 3,
+        "max_forks": 3
+      },
+      "queries_total": 20,
+      "multihop_queries": 14,
+      "overall": {
+        "flat_rag_f1": 0.6667,
+        "zgres_graph_f1": 0.8614,
+        "flat_latency_ms": {
+          "p50": 4.83,
+          "p95": 5.7
+        },
+        "graph_latency_ms": {
+          "p50": 8.3,
+          "p95": 11.86
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.7381,
+        "zgres_graph_f1": 0.9449,
+        "flat_rag_recall": 0.881,
+        "zgres_graph_recall": 1,
+        "absolute_f1_delta_pct_pts": 20.68,
+        "relative_f1_lift_pct": 28.02,
+        "meets_20pct_lift_gate": true,
+        "flat_trim_ratio": 0.9,
+        "flat_trim_f1": 0.681,
+        "flat_trim_recall": 0.5833,
+        "relative_f1_lift_vs_flat_trim_pct": 38.75,
+        "avg_graph_notes": 2.6429
+      },
+      "by_kind": {
+        "direct": {
+          "queries": 6,
+          "flat_rag_f1": 0.5,
+          "zgres_graph_f1": 0.6667,
+          "flat_rag_recall": 1,
+          "zgres_graph_recall": 1,
+          "relative_f1_lift_pct": 33.34,
+          "avg_graph_notes": 2.17
+        },
+        "two_hop": {
+          "queries": 10,
+          "flat_rag_f1": 0.8,
+          "zgres_graph_f1": 0.9371,
+          "flat_rag_recall": 1,
+          "zgres_graph_recall": 1,
+          "relative_f1_lift_pct": 17.14,
+          "avg_graph_notes": 2.4
+        },
+        "three_hop": {
+          "queries": 4,
+          "flat_rag_f1": 0.5834,
+          "zgres_graph_f1": 0.9643,
+          "flat_rag_recall": 0.5834,
+          "zgres_graph_recall": 1,
+          "relative_f1_lift_pct": 65.29,
+          "avg_graph_notes": 3.25
+        }
+      }
+    },
+    "builtin_stub_off": {
+      "dataset": "zgres-multihop-v1",
+      "embedder": "stub-hash-v1",
+      "params": {
+        "anchors": 3,
+        "max_hops": 3,
+        "max_forks": 3,
+        "anchor_min_sim_ratio": 0
+      },
+      "queries_total": 20,
+      "multihop_queries": 14,
+      "overall": {
+        "flat_rag_f1": 0.6467,
+        "zgres_graph_f1": 0.6742,
+        "flat_latency_ms": {
+          "p50": 3.32,
+          "p95": 5.47
+        },
+        "graph_latency_ms": {
+          "p50": 4.94,
+          "p95": 8.98
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.7095,
+        "zgres_graph_f1": 0.7488,
+        "flat_rag_recall": 0.8452,
+        "zgres_graph_recall": 1,
+        "absolute_f1_delta_pct_pts": 3.93,
+        "relative_f1_lift_pct": 5.54,
+        "meets_20pct_lift_gate": false,
+        "flat_trim_ratio": 0,
+        "flat_trim_f1": 0.7095,
+        "flat_trim_recall": 0.8452,
+        "relative_f1_lift_vs_flat_trim_pct": 5.54,
+        "avg_graph_notes": 3.9286
+      },
+      "by_kind": {
+        "direct": {
+          "queries": 6,
+          "flat_rag_f1": 0.5,
+          "zgres_graph_f1": 0.5,
+          "flat_rag_recall": 1,
+          "zgres_graph_recall": 1,
+          "relative_f1_lift_pct": 0,
+          "avg_graph_notes": 3
+        },
+        "two_hop": {
+          "queries": 10,
+          "flat_rag_f1": 0.76,
+          "zgres_graph_f1": 0.7567,
+          "flat_rag_recall": 0.95,
+          "zgres_graph_recall": 1,
+          "relative_f1_lift_pct": -0.43,
+          "avg_graph_notes": 3.4
+        },
+        "three_hop": {
+          "queries": 4,
+          "flat_rag_f1": 0.5834,
+          "zgres_graph_f1": 0.7292,
+          "flat_rag_recall": 0.5834,
+          "zgres_graph_recall": 1,
+          "relative_f1_lift_pct": 24.99,
+          "avg_graph_notes": 5.25
+        }
+      }
+    },
+    "builtin_stub_d31": {
+      "dataset": "zgres-multihop-v1",
+      "embedder": "stub-hash-v1",
+      "params": {
+        "anchors": 3,
+        "max_hops": 3,
+        "max_forks": 3
+      },
+      "queries_total": 20,
+      "multihop_queries": 14,
+      "overall": {
+        "flat_rag_f1": 0.6467,
+        "zgres_graph_f1": 0.6915,
+        "flat_latency_ms": {
+          "p50": 3.39,
+          "p95": 5.09
+        },
+        "graph_latency_ms": {
+          "p50": 5.4,
+          "p95": 6.72
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.7095,
+        "zgres_graph_f1": 0.7736,
+        "flat_rag_recall": 0.8452,
+        "zgres_graph_recall": 1,
+        "absolute_f1_delta_pct_pts": 6.41,
+        "relative_f1_lift_pct": 9.03,
+        "meets_20pct_lift_gate": false,
+        "flat_trim_ratio": 0.9,
+        "flat_trim_f1": 0.7095,
+        "flat_trim_recall": 0.8452,
+        "relative_f1_lift_vs_flat_trim_pct": 9.03,
+        "avg_graph_notes": 3.7143
+      },
+      "by_kind": {
+        "direct": {
+          "queries": 6,
+          "flat_rag_f1": 0.5,
+          "zgres_graph_f1": 0.5,
+          "flat_rag_recall": 1,
+          "zgres_graph_recall": 1,
+          "relative_f1_lift_pct": 0,
+          "avg_graph_notes": 3
+        },
+        "two_hop": {
+          "queries": 10,
+          "flat_rag_f1": 0.76,
+          "zgres_graph_f1": 0.77,
+          "flat_rag_recall": 0.95,
+          "zgres_graph_recall": 1,
+          "relative_f1_lift_pct": 1.32,
+          "avg_graph_notes": 3.3
+        },
+        "three_hop": {
+          "queries": 4,
+          "flat_rag_f1": 0.5834,
+          "zgres_graph_f1": 0.7827,
+          "flat_rag_recall": 0.5834,
+          "zgres_graph_recall": 1,
+          "relative_f1_lift_pct": 34.16,
+          "avg_graph_notes": 4.75
+        }
+      }
+    },
+    "entity_2x2_off": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:entity:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "entity",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 718,
+        "directed_edges": 1731,
+        "avg_out_degree": 2.41,
+        "gold_bridge_edges_total": 65,
+        "gold_bridge_edges_covered": 24,
+        "gold_bridge_coverage_pct": 36.9
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 2,
+        "max_forks": 2
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.3971,
+        "zgres_graph_f1": 0.421,
+        "flat_latency_ms": {
+          "p50": 39.53,
+          "p95": 131.31
+        },
+        "graph_latency_ms": {
+          "p50": 53.83,
+          "p95": 134.73
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.3971,
+        "zgres_graph_f1": 0.421,
+        "flat_rag_recall": 0.4208,
+        "zgres_graph_recall": 0.6167,
+        "absolute_f1_delta_pct_pts": 2.39,
+        "relative_f1_lift_pct": 6.02,
+        "meets_20pct_lift_gate": false,
+        "avg_graph_notes": 5.65
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.42,
+          "zgres_graph_f1": 0.4391,
+          "flat_rag_recall": 0.525,
+          "zgres_graph_recall": 0.725,
+          "relative_f1_lift_pct": 4.55,
+          "avg_graph_notes": 4.75
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.5,
+          "zgres_graph_f1": 0.4596,
+          "flat_rag_recall": 0.5,
+          "zgres_graph_recall": 0.65,
+          "relative_f1_lift_pct": -8.08,
+          "avg_graph_notes": 5.35
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.2714,
+          "zgres_graph_f1": 0.3643,
+          "flat_rag_recall": 0.2375,
+          "zgres_graph_recall": 0.475,
+          "relative_f1_lift_pct": 34.23,
+          "avg_graph_notes": 6.85
+        }
+      }
+    },
+    "entity_2x2_d31": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:entity:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "entity",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 718,
+        "directed_edges": 1731,
+        "avg_out_degree": 2.41,
+        "gold_bridge_edges_total": 65,
+        "gold_bridge_edges_covered": 24,
+        "gold_bridge_coverage_pct": 36.9
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 2,
+        "max_forks": 2
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.4019,
+        "zgres_graph_f1": 0.5015,
+        "flat_latency_ms": {
+          "p50": 17.46,
+          "p95": 27.19
+        },
+        "graph_latency_ms": {
+          "p50": 23.23,
+          "p95": 32.14
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.4019,
+        "zgres_graph_f1": 0.5015,
+        "flat_rag_recall": 0.425,
+        "zgres_graph_recall": 0.6208,
+        "absolute_f1_delta_pct_pts": 9.96,
+        "relative_f1_lift_pct": 24.78,
+        "meets_20pct_lift_gate": true,
+        "flat_trim_ratio": 0.9,
+        "flat_trim_f1": 0.4553,
+        "flat_trim_recall": 0.3861,
+        "relative_f1_lift_vs_flat_trim_pct": 10.15,
+        "avg_graph_notes": 4.6667
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.42,
+          "zgres_graph_f1": 0.5811,
+          "flat_rag_recall": 0.525,
+          "zgres_graph_recall": 0.725,
+          "relative_f1_lift_pct": 38.36,
+          "avg_graph_notes": 3.4
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.5,
+          "zgres_graph_f1": 0.5033,
+          "flat_rag_recall": 0.5,
+          "zgres_graph_recall": 0.65,
+          "relative_f1_lift_pct": 0.66,
+          "avg_graph_notes": 4.6
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.2857,
+          "zgres_graph_f1": 0.42,
+          "flat_rag_recall": 0.25,
+          "zgres_graph_recall": 0.4875,
+          "relative_f1_lift_pct": 47.01,
+          "avg_graph_notes": 6
+        }
+      }
+    },
+    "entity_2x2_heldout_off": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:entity:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "entity",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 598,
+        "directed_edges": 1069,
+        "avg_out_degree": 1.79,
+        "gold_bridge_edges_total": 60,
+        "gold_bridge_edges_covered": 24,
+        "gold_bridge_coverage_pct": 40
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 2,
+        "max_forks": 2
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.3846,
+        "zgres_graph_f1": 0.4291,
+        "flat_latency_ms": {
+          "p50": 53.2,
+          "p95": 71.44
+        },
+        "graph_latency_ms": {
+          "p50": 57.16,
+          "p95": 82.55
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.3846,
+        "zgres_graph_f1": 0.4291,
+        "flat_rag_recall": 0.4097,
+        "zgres_graph_recall": 0.6306,
+        "absolute_f1_delta_pct_pts": 4.45,
+        "relative_f1_lift_pct": 11.57,
+        "meets_20pct_lift_gate": false,
+        "avg_graph_notes": 5.8
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.48,
+          "zgres_graph_f1": 0.5731,
+          "flat_rag_recall": 0.6,
+          "zgres_graph_recall": 0.9,
+          "relative_f1_lift_pct": 19.4,
+          "avg_graph_notes": 4.5
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.3167,
+          "zgres_graph_f1": 0.39,
+          "flat_rag_recall": 0.3167,
+          "zgres_graph_recall": 0.5667,
+          "relative_f1_lift_pct": 23.14,
+          "avg_graph_notes": 6.35
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.3571,
+          "zgres_graph_f1": 0.3242,
+          "flat_rag_recall": 0.3125,
+          "zgres_graph_recall": 0.425,
+          "relative_f1_lift_pct": -9.21,
+          "avg_graph_notes": 6.55
+        }
+      }
+    },
+    "entity_2x2_heldout_d31": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:entity:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "entity",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 598,
+        "directed_edges": 1069,
+        "avg_out_degree": 1.79,
+        "gold_bridge_edges_total": 60,
+        "gold_bridge_edges_covered": 24,
+        "gold_bridge_coverage_pct": 40
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 2,
+        "max_forks": 2
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.3846,
+        "zgres_graph_f1": 0.472,
+        "flat_latency_ms": {
+          "p50": 39.3,
+          "p95": 52.64
+        },
+        "graph_latency_ms": {
+          "p50": 44.86,
+          "p95": 61.98
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.3846,
+        "zgres_graph_f1": 0.472,
+        "flat_rag_recall": 0.4097,
+        "zgres_graph_recall": 0.5806,
+        "absolute_f1_delta_pct_pts": 8.74,
+        "relative_f1_lift_pct": 22.72,
+        "meets_20pct_lift_gate": true,
+        "flat_trim_ratio": 0.9,
+        "flat_trim_f1": 0.4433,
+        "flat_trim_recall": 0.3764,
+        "relative_f1_lift_vs_flat_trim_pct": 6.47,
+        "avg_graph_notes": 4.6333
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.48,
+          "zgres_graph_f1": 0.6797,
+          "flat_rag_recall": 0.6,
+          "zgres_graph_recall": 0.875,
+          "relative_f1_lift_pct": 41.6,
+          "avg_graph_notes": 3.65
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.3167,
+          "zgres_graph_f1": 0.3781,
+          "flat_rag_recall": 0.3167,
+          "zgres_graph_recall": 0.4667,
+          "relative_f1_lift_pct": 19.39,
+          "avg_graph_notes": 5.05
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.3571,
+          "zgres_graph_f1": 0.3583,
+          "flat_rag_recall": 0.3125,
+          "zgres_graph_recall": 0.4,
+          "relative_f1_lift_pct": 0.34,
+          "avg_graph_notes": 5.2
+        }
+      }
+    },
+    "entity_3x3_off": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:entity:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "entity",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 718,
+        "directed_edges": 1731,
+        "avg_out_degree": 2.41,
+        "gold_bridge_edges_total": 65,
+        "gold_bridge_edges_covered": 24,
+        "gold_bridge_coverage_pct": 36.9
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 3,
+        "max_forks": 3
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.4019,
+        "zgres_graph_f1": 0.4206,
+        "flat_latency_ms": {
+          "p50": 44.26,
+          "p95": 84.69
+        },
+        "graph_latency_ms": {
+          "p50": 50.64,
+          "p95": 74.16
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.4019,
+        "zgres_graph_f1": 0.4206,
+        "flat_rag_recall": 0.425,
+        "zgres_graph_recall": 0.6278,
+        "absolute_f1_delta_pct_pts": 1.87,
+        "relative_f1_lift_pct": 4.65,
+        "meets_20pct_lift_gate": false,
+        "avg_graph_notes": 5.9333
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.42,
+          "zgres_graph_f1": 0.439,
+          "flat_rag_recall": 0.525,
+          "zgres_graph_recall": 0.75,
+          "relative_f1_lift_pct": 4.52,
+          "avg_graph_notes": 4.95
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.5,
+          "zgres_graph_f1": 0.4723,
+          "flat_rag_recall": 0.5,
+          "zgres_graph_recall": 0.6833,
+          "relative_f1_lift_pct": -5.54,
+          "avg_graph_notes": 5.9
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.2857,
+          "zgres_graph_f1": 0.3505,
+          "flat_rag_recall": 0.25,
+          "zgres_graph_recall": 0.45,
+          "relative_f1_lift_pct": 22.68,
+          "avg_graph_notes": 6.95
+        }
+      }
+    },
+    "entity_3x3_d31": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:entity:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "entity",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 718,
+        "directed_edges": 1731,
+        "avg_out_degree": 2.41,
+        "gold_bridge_edges_total": 65,
+        "gold_bridge_edges_covered": 24,
+        "gold_bridge_coverage_pct": 36.9
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 3,
+        "max_forks": 3
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.3963,
+        "zgres_graph_f1": 0.4581,
+        "flat_latency_ms": {
+          "p50": 36.13,
+          "p95": 49.47
+        },
+        "graph_latency_ms": {
+          "p50": 42.23,
+          "p95": 56.61
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.3963,
+        "zgres_graph_f1": 0.4581,
+        "flat_rag_recall": 0.4194,
+        "zgres_graph_recall": 0.6056,
+        "absolute_f1_delta_pct_pts": 6.18,
+        "relative_f1_lift_pct": 15.59,
+        "meets_20pct_lift_gate": false,
+        "flat_trim_ratio": 0.9,
+        "flat_trim_f1": 0.4441,
+        "flat_trim_recall": 0.3722,
+        "relative_f1_lift_vs_flat_trim_pct": 3.15,
+        "avg_graph_notes": 6.05
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.42,
+          "zgres_graph_f1": 0.5656,
+          "flat_rag_recall": 0.525,
+          "zgres_graph_recall": 0.725,
+          "relative_f1_lift_pct": 34.67,
+          "avg_graph_notes": 4.15
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.4833,
+          "zgres_graph_f1": 0.4683,
+          "flat_rag_recall": 0.4833,
+          "zgres_graph_recall": 0.6167,
+          "relative_f1_lift_pct": -3.1,
+          "avg_graph_notes": 6.15
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.2857,
+          "zgres_graph_f1": 0.3406,
+          "flat_rag_recall": 0.25,
+          "zgres_graph_recall": 0.475,
+          "relative_f1_lift_pct": 19.22,
+          "avg_graph_notes": 7.85
+        }
+      }
+    },
+    "entity_3x3_heldout_off": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:entity:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "entity",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 598,
+        "directed_edges": 1069,
+        "avg_out_degree": 1.79,
+        "gold_bridge_edges_total": 60,
+        "gold_bridge_edges_covered": 24,
+        "gold_bridge_coverage_pct": 40
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 3,
+        "max_forks": 3
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.396,
+        "zgres_graph_f1": 0.4329,
+        "flat_latency_ms": {
+          "p50": 107.4,
+          "p95": 165.74
+        },
+        "graph_latency_ms": {
+          "p50": 113.16,
+          "p95": 181.53
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.396,
+        "zgres_graph_f1": 0.4329,
+        "flat_rag_recall": 0.4222,
+        "zgres_graph_recall": 0.6653,
+        "absolute_f1_delta_pct_pts": 3.69,
+        "relative_f1_lift_pct": 9.32,
+        "meets_20pct_lift_gate": false,
+        "avg_graph_notes": 6.7
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.5,
+          "zgres_graph_f1": 0.5949,
+          "flat_rag_recall": 0.625,
+          "zgres_graph_recall": 0.95,
+          "relative_f1_lift_pct": 18.98,
+          "avg_graph_notes": 4.8
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.3167,
+          "zgres_graph_f1": 0.3752,
+          "flat_rag_recall": 0.3167,
+          "zgres_graph_recall": 0.5333,
+          "relative_f1_lift_pct": 18.47,
+          "avg_graph_notes": 6.45
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.3714,
+          "zgres_graph_f1": 0.3285,
+          "flat_rag_recall": 0.325,
+          "zgres_graph_recall": 0.5125,
+          "relative_f1_lift_pct": -11.55,
+          "avg_graph_notes": 8.85
+        }
+      }
+    },
+    "entity_3x3_heldout_d31": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:entity:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "entity",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 598,
+        "directed_edges": 1069,
+        "avg_out_degree": 1.79,
+        "gold_bridge_edges_total": 60,
+        "gold_bridge_edges_covered": 24,
+        "gold_bridge_coverage_pct": 40
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 3,
+        "max_forks": 3
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.3894,
+        "zgres_graph_f1": 0.4623,
+        "flat_latency_ms": {
+          "p50": 39.98,
+          "p95": 56.15
+        },
+        "graph_latency_ms": {
+          "p50": 44.98,
+          "p95": 64.45
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.3894,
+        "zgres_graph_f1": 0.4623,
+        "flat_rag_recall": 0.4139,
+        "zgres_graph_recall": 0.6097,
+        "absolute_f1_delta_pct_pts": 7.29,
+        "relative_f1_lift_pct": 18.72,
+        "meets_20pct_lift_gate": false,
+        "flat_trim_ratio": 0.9,
+        "flat_trim_f1": 0.4436,
+        "flat_trim_recall": 0.3764,
+        "relative_f1_lift_vs_flat_trim_pct": 4.22,
+        "avg_graph_notes": 5.7833
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.48,
+          "zgres_graph_f1": 0.6657,
+          "flat_rag_recall": 0.6,
+          "zgres_graph_recall": 0.875,
+          "relative_f1_lift_pct": 38.69,
+          "avg_graph_notes": 4
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.3167,
+          "zgres_graph_f1": 0.3634,
+          "flat_rag_recall": 0.3167,
+          "zgres_graph_recall": 0.4667,
+          "relative_f1_lift_pct": 14.75,
+          "avg_graph_notes": 5.65
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.3714,
+          "zgres_graph_f1": 0.3578,
+          "flat_rag_recall": 0.325,
+          "zgres_graph_recall": 0.4875,
+          "relative_f1_lift_pct": -3.66,
+          "avg_graph_notes": 7.7
+        }
+      }
+    },
+    "oracle_3x3_off": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:oracle:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "oracle",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 718,
+        "directed_edges": 65,
+        "avg_out_degree": 0.09,
+        "gold_bridge_edges_total": 65,
+        "gold_bridge_edges_covered": 65,
+        "gold_bridge_coverage_pct": 100
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 3,
+        "max_forks": 3
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.386,
+        "zgres_graph_f1": 0.5923,
+        "flat_latency_ms": {
+          "p50": 29.79,
+          "p95": 68.96
+        },
+        "graph_latency_ms": {
+          "p50": 32.88,
+          "p95": 68.55
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.386,
+        "zgres_graph_f1": 0.5923,
+        "flat_rag_recall": 0.4097,
+        "zgres_graph_recall": 0.7583,
+        "absolute_f1_delta_pct_pts": 20.63,
+        "relative_f1_lift_pct": 53.45,
+        "meets_20pct_lift_gate": true,
+        "avg_graph_notes": 4.0833
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.42,
+          "zgres_graph_f1": 0.6553,
+          "flat_rag_recall": 0.525,
+          "zgres_graph_recall": 0.975,
+          "relative_f1_lift_pct": 56.02,
+          "avg_graph_notes": 3.95
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.4667,
+          "zgres_graph_f1": 0.644,
+          "flat_rag_recall": 0.4667,
+          "zgres_graph_recall": 0.75,
+          "relative_f1_lift_pct": 37.99,
+          "avg_graph_notes": 3.85
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.2714,
+          "zgres_graph_f1": 0.4776,
+          "flat_rag_recall": 0.2375,
+          "zgres_graph_recall": 0.55,
+          "relative_f1_lift_pct": 75.98,
+          "avg_graph_notes": 4.45
+        }
+      }
+    },
+    "oracle_3x3_d31": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:oracle:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "oracle",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 718,
+        "directed_edges": 65,
+        "avg_out_degree": 0.09,
+        "gold_bridge_edges_total": 65,
+        "gold_bridge_edges_covered": 65,
+        "gold_bridge_coverage_pct": 100
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 3,
+        "max_forks": 3
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.3916,
+        "zgres_graph_f1": 0.682,
+        "flat_latency_ms": {
+          "p50": 35.59,
+          "p95": 53.47
+        },
+        "graph_latency_ms": {
+          "p50": 40.43,
+          "p95": 54.73
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.3916,
+        "zgres_graph_f1": 0.682,
+        "flat_rag_recall": 0.4153,
+        "zgres_graph_recall": 0.7417,
+        "absolute_f1_delta_pct_pts": 29.04,
+        "relative_f1_lift_pct": 74.16,
+        "meets_20pct_lift_gate": true,
+        "flat_trim_ratio": 0.9,
+        "flat_trim_f1": 0.435,
+        "flat_trim_recall": 0.3653,
+        "relative_f1_lift_vs_flat_trim_pct": 56.78,
+        "avg_graph_notes": 3.2
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.42,
+          "zgres_graph_f1": 0.86,
+          "flat_rag_recall": 0.525,
+          "zgres_graph_recall": 0.975,
+          "relative_f1_lift_pct": 104.76,
+          "avg_graph_notes": 2.65
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.4833,
+          "zgres_graph_f1": 0.6856,
+          "flat_rag_recall": 0.4833,
+          "zgres_graph_recall": 0.7,
+          "relative_f1_lift_pct": 41.86,
+          "avg_graph_notes": 2.85
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.2714,
+          "zgres_graph_f1": 0.5004,
+          "flat_rag_recall": 0.2375,
+          "zgres_graph_recall": 0.55,
+          "relative_f1_lift_pct": 84.38,
+          "avg_graph_notes": 4.1
+        }
+      }
+    },
+    "oracle_3x3_heldout_off": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:oracle:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "oracle",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 598,
+        "directed_edges": 60,
+        "avg_out_degree": 0.1,
+        "gold_bridge_edges_total": 60,
+        "gold_bridge_edges_covered": 60,
+        "gold_bridge_coverage_pct": 100
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 3,
+        "max_forks": 3
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.3846,
+        "zgres_graph_f1": 0.5006,
+        "flat_latency_ms": {
+          "p50": 48.36,
+          "p95": 109.2
+        },
+        "graph_latency_ms": {
+          "p50": 55.75,
+          "p95": 115.8
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.3846,
+        "zgres_graph_f1": 0.5006,
+        "flat_rag_recall": 0.4097,
+        "zgres_graph_recall": 0.6208,
+        "absolute_f1_delta_pct_pts": 11.6,
+        "relative_f1_lift_pct": 30.16,
+        "meets_20pct_lift_gate": true,
+        "avg_graph_notes": 3.6667
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.48,
+          "zgres_graph_f1": 0.6934,
+          "flat_rag_recall": 0.6,
+          "zgres_graph_recall": 1,
+          "relative_f1_lift_pct": 44.46,
+          "avg_graph_notes": 3.8
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.3167,
+          "zgres_graph_f1": 0.369,
+          "flat_rag_recall": 0.3167,
+          "zgres_graph_recall": 0.4,
+          "relative_f1_lift_pct": 16.51,
+          "avg_graph_notes": 3.25
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.3571,
+          "zgres_graph_f1": 0.4395,
+          "flat_rag_recall": 0.3125,
+          "zgres_graph_recall": 0.4625,
+          "relative_f1_lift_pct": 23.07,
+          "avg_graph_notes": 3.95
+        }
+      }
+    },
+    "oracle_3x3_heldout_d31": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:oracle:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "oracle",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 598,
+        "directed_edges": 60,
+        "avg_out_degree": 0.1,
+        "gold_bridge_edges_total": 60,
+        "gold_bridge_edges_covered": 60,
+        "gold_bridge_coverage_pct": 100
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 3,
+        "max_forks": 3
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.396,
+        "zgres_graph_f1": 0.5925,
+        "flat_latency_ms": {
+          "p50": 38.25,
+          "p95": 51.63
+        },
+        "graph_latency_ms": {
+          "p50": 41.14,
+          "p95": 57.59
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.396,
+        "zgres_graph_f1": 0.5925,
+        "flat_rag_recall": 0.4222,
+        "zgres_graph_recall": 0.6153,
+        "absolute_f1_delta_pct_pts": 19.65,
+        "relative_f1_lift_pct": 49.62,
+        "meets_20pct_lift_gate": true,
+        "flat_trim_ratio": 0.9,
+        "flat_trim_f1": 0.4439,
+        "flat_trim_recall": 0.3764,
+        "relative_f1_lift_vs_flat_trim_pct": 33.48,
+        "avg_graph_notes": 2.6833
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.5,
+          "zgres_graph_f1": 0.87,
+          "flat_rag_recall": 0.625,
+          "zgres_graph_recall": 1,
+          "relative_f1_lift_pct": 74,
+          "avg_graph_notes": 2.7
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.3167,
+          "zgres_graph_f1": 0.4,
+          "flat_rag_recall": 0.3167,
+          "zgres_graph_recall": 0.3833,
+          "relative_f1_lift_pct": 26.3,
+          "avg_graph_notes": 2.4
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.3714,
+          "zgres_graph_f1": 0.5074,
+          "flat_rag_recall": 0.325,
+          "zgres_graph_recall": 0.4625,
+          "relative_f1_lift_pct": 36.62,
+          "avg_graph_notes": 2.95
+        }
+      }
+    },
+    "rejected_post_entity_2x2_0.9": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:entity:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "entity",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 718,
+        "directed_edges": 1731,
+        "avg_out_degree": 2.41,
+        "gold_bridge_edges_total": 65,
+        "gold_bridge_edges_covered": 24,
+        "gold_bridge_coverage_pct": 36.9
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 2,
+        "max_forks": 2,
+        "anchor_min_sim_ratio": 0.9,
+        "anchor_gate_mode": "post"
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.3916,
+        "zgres_graph_f1": 0.4573,
+        "flat_latency_ms": {
+          "p50": 38.83,
+          "p95": 85.12
+        },
+        "graph_latency_ms": {
+          "p50": 58.68,
+          "p95": 103.21
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.3916,
+        "zgres_graph_f1": 0.4573,
+        "flat_rag_recall": 0.4153,
+        "zgres_graph_recall": 0.5694,
+        "absolute_f1_delta_pct_pts": 6.57,
+        "relative_f1_lift_pct": 16.78,
+        "meets_20pct_lift_gate": false,
+        "flat_trim_f1": 0.4389,
+        "flat_trim_recall": 0.3708,
+        "relative_f1_lift_vs_flat_trim_pct": 4.19,
+        "avg_graph_notes": 4.45
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.42,
+          "zgres_graph_f1": 0.529,
+          "flat_rag_recall": 0.525,
+          "zgres_graph_recall": 0.7,
+          "relative_f1_lift_pct": 25.95,
+          "avg_graph_notes": 3.4
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.4833,
+          "zgres_graph_f1": 0.4795,
+          "flat_rag_recall": 0.4833,
+          "zgres_graph_recall": 0.5833,
+          "relative_f1_lift_pct": -0.79,
+          "avg_graph_notes": 4.25
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.2714,
+          "zgres_graph_f1": 0.3635,
+          "flat_rag_recall": 0.2375,
+          "zgres_graph_recall": 0.425,
+          "relative_f1_lift_pct": 33.94,
+          "avg_graph_notes": 5.7
+        }
+      }
+    },
+    "rejected_post_entity_3x3_0.9": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:entity:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "entity",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 718,
+        "directed_edges": 1731,
+        "avg_out_degree": 2.41,
+        "gold_bridge_edges_total": 65,
+        "gold_bridge_edges_covered": 24,
+        "gold_bridge_coverage_pct": 36.9
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 3,
+        "max_forks": 3,
+        "anchor_min_sim_ratio": 0.9,
+        "anchor_gate_mode": "post"
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.3924,
+        "zgres_graph_f1": 0.4604,
+        "flat_latency_ms": {
+          "p50": 45.54,
+          "p95": 89.96
+        },
+        "graph_latency_ms": {
+          "p50": 62.16,
+          "p95": 110.06
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.3924,
+        "zgres_graph_f1": 0.4604,
+        "flat_rag_recall": 0.4167,
+        "zgres_graph_recall": 0.5889,
+        "absolute_f1_delta_pct_pts": 6.8,
+        "relative_f1_lift_pct": 17.33,
+        "meets_20pct_lift_gate": false,
+        "flat_trim_f1": 0.4429,
+        "flat_trim_recall": 0.3736,
+        "relative_f1_lift_vs_flat_trim_pct": 3.95,
+        "avg_graph_notes": 5.0667
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.42,
+          "zgres_graph_f1": 0.5588,
+          "flat_rag_recall": 0.525,
+          "zgres_graph_recall": 0.725,
+          "relative_f1_lift_pct": 33.05,
+          "avg_graph_notes": 3.35
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.5,
+          "zgres_graph_f1": 0.5013,
+          "flat_rag_recall": 0.5,
+          "zgres_graph_recall": 0.6167,
+          "relative_f1_lift_pct": 0.26,
+          "avg_graph_notes": 4.55
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.2571,
+          "zgres_graph_f1": 0.3212,
+          "flat_rag_recall": 0.225,
+          "zgres_graph_recall": 0.425,
+          "relative_f1_lift_pct": 24.93,
+          "avg_graph_notes": 7.3
+        }
+      }
+    },
+    "rejected_post_builtin_qwen3_0.9": {
+      "dataset": "zgres-multihop-v1",
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 3,
+        "max_forks": 3,
+        "anchor_min_sim_ratio": 0.9,
+        "anchor_gate_mode": "post"
+      },
+      "queries_total": 20,
+      "multihop_queries": 14,
+      "overall": {
+        "flat_rag_f1": 0.6667,
+        "zgres_graph_f1": 0.7174,
+        "flat_latency_ms": {
+          "p50": 5.5,
+          "p95": 7.12
+        },
+        "graph_latency_ms": {
+          "p50": 9.16,
+          "p95": 14.66
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.7381,
+        "zgres_graph_f1": 0.7391,
+        "flat_rag_recall": 0.881,
+        "zgres_graph_recall": 0.7024,
+        "absolute_f1_delta_pct_pts": 0.1,
+        "relative_f1_lift_pct": 0.14,
+        "meets_20pct_lift_gate": false,
+        "flat_trim_f1": 0.681,
+        "flat_trim_recall": 0.5833,
+        "relative_f1_lift_vs_flat_trim_pct": 8.53,
+        "avg_graph_notes": 2.1429
+      },
+      "by_kind": {
+        "direct": {
+          "queries": 6,
+          "flat_rag_f1": 0.5,
+          "zgres_graph_f1": 0.6667,
+          "flat_rag_recall": 1,
+          "zgres_graph_recall": 1,
+          "relative_f1_lift_pct": 33.34,
+          "avg_graph_notes": 2.17
+        },
+        "two_hop": {
+          "queries": 10,
+          "flat_rag_f1": 0.8,
+          "zgres_graph_f1": 0.7167,
+          "flat_rag_recall": 1,
+          "zgres_graph_recall": 0.65,
+          "relative_f1_lift_pct": -10.41,
+          "avg_graph_notes": 1.7
+        },
+        "three_hop": {
+          "queries": 4,
+          "flat_rag_f1": 0.5834,
+          "zgres_graph_f1": 0.7952,
+          "flat_rag_recall": 0.5834,
+          "zgres_graph_recall": 0.8334,
+          "relative_f1_lift_pct": 36.3,
+          "avg_graph_notes": 3.25
+        }
+      }
+    },
+    "rejected_post_entity_3x3_heldout_0.9": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:entity:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "entity",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 598,
+        "directed_edges": 1069,
+        "avg_out_degree": 1.79,
+        "gold_bridge_edges_total": 60,
+        "gold_bridge_edges_covered": 24,
+        "gold_bridge_coverage_pct": 40
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 3,
+        "max_forks": 3,
+        "anchor_min_sim_ratio": 0.9,
+        "anchor_gate_mode": "post"
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.3846,
+        "zgres_graph_f1": 0.4773,
+        "flat_latency_ms": {
+          "p50": 116.8,
+          "p95": 195.88
+        },
+        "graph_latency_ms": {
+          "p50": 118.94,
+          "p95": 208.49
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.3846,
+        "zgres_graph_f1": 0.4773,
+        "flat_rag_recall": 0.4097,
+        "zgres_graph_recall": 0.6403,
+        "absolute_f1_delta_pct_pts": 9.27,
+        "relative_f1_lift_pct": 24.1,
+        "meets_20pct_lift_gate": true,
+        "flat_trim_f1": 0.4436,
+        "flat_trim_recall": 0.3764,
+        "relative_f1_lift_vs_flat_trim_pct": 7.6,
+        "avg_graph_notes": 5.9
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.48,
+          "zgres_graph_f1": 0.6954,
+          "flat_rag_recall": 0.6,
+          "zgres_graph_recall": 0.875,
+          "relative_f1_lift_pct": 44.88,
+          "avg_graph_notes": 3.5
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.3167,
+          "zgres_graph_f1": 0.3798,
+          "flat_rag_recall": 0.3167,
+          "zgres_graph_recall": 0.4833,
+          "relative_f1_lift_pct": 19.92,
+          "avg_graph_notes": 5.45
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.3571,
+          "zgres_graph_f1": 0.3568,
+          "flat_rag_recall": 0.3125,
+          "zgres_graph_recall": 0.5625,
+          "relative_f1_lift_pct": -0.08,
+          "avg_graph_notes": 8.75
+        }
+      }
+    },
+    "rejected_post_oracle_3x3_0.9": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:oracle:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "oracle",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 718,
+        "directed_edges": 65,
+        "avg_out_degree": 0.09,
+        "gold_bridge_edges_total": 65,
+        "gold_bridge_edges_covered": 65,
+        "gold_bridge_coverage_pct": 100
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 3,
+        "max_forks": 3,
+        "anchor_min_sim_ratio": 0.9,
+        "anchor_gate_mode": "post"
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.4067,
+        "zgres_graph_f1": 0.6886,
+        "flat_latency_ms": {
+          "p50": 28.57,
+          "p95": 75.14
+        },
+        "graph_latency_ms": {
+          "p50": 31.03,
+          "p95": 67.93
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.4067,
+        "zgres_graph_f1": 0.6886,
+        "flat_rag_recall": 0.4292,
+        "zgres_graph_recall": 0.7347,
+        "absolute_f1_delta_pct_pts": 28.19,
+        "relative_f1_lift_pct": 69.31,
+        "meets_20pct_lift_gate": true,
+        "flat_trim_f1": 0.4548,
+        "flat_trim_recall": 0.3861,
+        "relative_f1_lift_vs_flat_trim_pct": 51.41,
+        "avg_graph_notes": 3.0667
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.42,
+          "zgres_graph_f1": 0.8233,
+          "flat_rag_recall": 0.525,
+          "zgres_graph_recall": 0.95,
+          "relative_f1_lift_pct": 96.02,
+          "avg_graph_notes": 2.7
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.5,
+          "zgres_graph_f1": 0.7039,
+          "flat_rag_recall": 0.5,
+          "zgres_graph_recall": 0.7167,
+          "relative_f1_lift_pct": 40.78,
+          "avg_graph_notes": 2.85
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.3,
+          "zgres_graph_f1": 0.5386,
+          "flat_rag_recall": 0.2625,
+          "zgres_graph_recall": 0.5375,
+          "relative_f1_lift_pct": 79.53,
+          "avg_graph_notes": 3.65
+        }
+      }
+    },
+    "unlinked_pre_entity_2x2_0.85": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:entity:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "entity",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 718,
+        "directed_edges": 1731,
+        "avg_out_degree": 2.41,
+        "gold_bridge_edges_total": 65,
+        "gold_bridge_edges_covered": 24,
+        "gold_bridge_coverage_pct": 36.9
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 2,
+        "max_forks": 2,
+        "anchor_min_sim_ratio": 0.85,
+        "anchor_gate_mode": "pre"
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.3971,
+        "zgres_graph_f1": 0.4768,
+        "flat_latency_ms": {
+          "p50": 27.51,
+          "p95": 47.82
+        },
+        "graph_latency_ms": {
+          "p50": 35.88,
+          "p95": 51.09
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.3971,
+        "zgres_graph_f1": 0.4768,
+        "flat_rag_recall": 0.4208,
+        "zgres_graph_recall": 0.5764,
+        "absolute_f1_delta_pct_pts": 7.97,
+        "relative_f1_lift_pct": 20.07,
+        "meets_20pct_lift_gate": true,
+        "flat_trim_f1": 0.4482,
+        "flat_trim_recall": 0.3903,
+        "relative_f1_lift_vs_flat_trim_pct": 6.38,
+        "avg_graph_notes": 4.5167
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.42,
+          "zgres_graph_f1": 0.5695,
+          "flat_rag_recall": 0.525,
+          "zgres_graph_recall": 0.725,
+          "relative_f1_lift_pct": 35.6,
+          "avg_graph_notes": 3.45
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.5,
+          "zgres_graph_f1": 0.5195,
+          "flat_rag_recall": 0.5,
+          "zgres_graph_recall": 0.6167,
+          "relative_f1_lift_pct": 3.9,
+          "avg_graph_notes": 4.2
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.2714,
+          "zgres_graph_f1": 0.3415,
+          "flat_rag_recall": 0.2375,
+          "zgres_graph_recall": 0.3875,
+          "relative_f1_lift_pct": 25.83,
+          "avg_graph_notes": 5.9
+        }
+      }
+    },
+    "unlinked_pre_entity_3x3_0.85": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:entity:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "entity",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 718,
+        "directed_edges": 1731,
+        "avg_out_degree": 2.41,
+        "gold_bridge_edges_total": 65,
+        "gold_bridge_edges_covered": 24,
+        "gold_bridge_coverage_pct": 36.9
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 3,
+        "max_forks": 3,
+        "anchor_min_sim_ratio": 0.85,
+        "anchor_gate_mode": "pre"
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.3971,
+        "zgres_graph_f1": 0.4474,
+        "flat_latency_ms": {
+          "p50": 27.35,
+          "p95": 51.38
+        },
+        "graph_latency_ms": {
+          "p50": 32.84,
+          "p95": 59.18
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.3971,
+        "zgres_graph_f1": 0.4474,
+        "flat_rag_recall": 0.4208,
+        "zgres_graph_recall": 0.5917,
+        "absolute_f1_delta_pct_pts": 5.03,
+        "relative_f1_lift_pct": 12.67,
+        "meets_20pct_lift_gate": false,
+        "flat_trim_f1": 0.4456,
+        "flat_trim_recall": 0.3903,
+        "relative_f1_lift_vs_flat_trim_pct": 0.4,
+        "avg_graph_notes": 5.6667
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.42,
+          "zgres_graph_f1": 0.5629,
+          "flat_rag_recall": 0.525,
+          "zgres_graph_recall": 0.75,
+          "relative_f1_lift_pct": 34.02,
+          "avg_graph_notes": 4.3
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.5,
+          "zgres_graph_f1": 0.4327,
+          "flat_rag_recall": 0.5,
+          "zgres_graph_recall": 0.6,
+          "relative_f1_lift_pct": -13.46,
+          "avg_graph_notes": 6.3
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.2714,
+          "zgres_graph_f1": 0.3465,
+          "flat_rag_recall": 0.2375,
+          "zgres_graph_recall": 0.425,
+          "relative_f1_lift_pct": 27.67,
+          "avg_graph_notes": 6.4
+        }
+      }
+    },
+    "unlinked_pre_entity_3x3_0.95": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:entity:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "entity",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 718,
+        "directed_edges": 1731,
+        "avg_out_degree": 2.41,
+        "gold_bridge_edges_total": 65,
+        "gold_bridge_edges_covered": 24,
+        "gold_bridge_coverage_pct": 36.9
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 3,
+        "max_forks": 3,
+        "anchor_min_sim_ratio": 0.95
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.4,
+        "zgres_graph_f1": 0.4369,
+        "flat_latency_ms": {
+          "p50": 32.79,
+          "p95": 48.74
+        },
+        "graph_latency_ms": {
+          "p50": 37.3,
+          "p95": 55.37
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.4,
+        "zgres_graph_f1": 0.4369,
+        "flat_rag_recall": 0.4208,
+        "zgres_graph_recall": 0.5958,
+        "absolute_f1_delta_pct_pts": 3.69,
+        "relative_f1_lift_pct": 9.22,
+        "meets_20pct_lift_gate": false,
+        "flat_trim_ratio": 0.95,
+        "flat_trim_f1": 0.4323,
+        "flat_trim_recall": 0.3528,
+        "relative_f1_lift_vs_flat_trim_pct": 1.06,
+        "avg_graph_notes": 6.6333
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.4,
+          "zgres_graph_f1": 0.5252,
+          "flat_rag_recall": 0.5,
+          "zgres_graph_recall": 0.725,
+          "relative_f1_lift_pct": 31.3,
+          "avg_graph_notes": 5.9
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.5,
+          "zgres_graph_f1": 0.4019,
+          "flat_rag_recall": 0.5,
+          "zgres_graph_recall": 0.55,
+          "relative_f1_lift_pct": -19.62,
+          "avg_graph_notes": 7.15
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.3,
+          "zgres_graph_f1": 0.3835,
+          "flat_rag_recall": 0.2625,
+          "zgres_graph_recall": 0.5125,
+          "relative_f1_lift_pct": 27.83,
+          "avg_graph_notes": 6.85
+        }
+      }
+    },
+    "unlinked_pre_entity_3x3_0.9_rep": {
+      "dataset": "musique_ans_v1.0_dev.jsonl:entity:n60",
+      "dataset_meta": {
+        "source": "musique_ans_v1.0_dev.jsonl",
+        "edge_mode": "entity",
+        "hops_included": [2, 3, 4],
+        "unique_docs": 718,
+        "directed_edges": 1731,
+        "avg_out_degree": 2.41,
+        "gold_bridge_edges_total": 65,
+        "gold_bridge_edges_covered": 24,
+        "gold_bridge_coverage_pct": 36.9
+      },
+      "embedder": "Qwen3-Embedding-0.6B",
+      "params": {
+        "anchors": 3,
+        "max_hops": 3,
+        "max_forks": 3,
+        "anchor_min_sim_ratio": 0.9
+      },
+      "queries_total": 60,
+      "multihop_queries": 60,
+      "overall": {
+        "flat_rag_f1": 0.4067,
+        "zgres_graph_f1": 0.4539,
+        "flat_latency_ms": {
+          "p50": 17.18,
+          "p95": 30.28
+        },
+        "graph_latency_ms": {
+          "p50": 22.56,
+          "p95": 33.16
+        }
+      },
+      "multihop": {
+        "flat_rag_f1": 0.4067,
+        "zgres_graph_f1": 0.4539,
+        "flat_rag_recall": 0.4292,
+        "zgres_graph_recall": 0.6125,
+        "absolute_f1_delta_pct_pts": 4.72,
+        "relative_f1_lift_pct": 11.61,
+        "meets_20pct_lift_gate": false,
+        "flat_trim_ratio": 0.9,
+        "flat_trim_f1": 0.44,
+        "flat_trim_recall": 0.3708,
+        "relative_f1_lift_vs_flat_trim_pct": 3.16,
+        "avg_graph_notes": 5.9833
+      },
+      "by_kind": {
+        "two_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.42,
+          "zgres_graph_f1": 0.547,
+          "flat_rag_recall": 0.525,
+          "zgres_graph_recall": 0.75,
+          "relative_f1_lift_pct": 30.24,
+          "avg_graph_notes": 4.8
+        },
+        "three_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.5,
+          "zgres_graph_f1": 0.4113,
+          "flat_rag_recall": 0.5,
+          "zgres_graph_recall": 0.55,
+          "relative_f1_lift_pct": -17.74,
+          "avg_graph_notes": 6.25
+        },
+        "four_hop": {
+          "queries": 20,
+          "flat_rag_f1": 0.3,
+          "zgres_graph_f1": 0.4034,
+          "flat_rag_recall": 0.2625,
+          "zgres_graph_recall": 0.5375,
+          "relative_f1_lift_pct": 34.47,
+          "avg_graph_notes": 6.9
+        }
+      }
+    }
+  }
+}
