@@ -20,6 +20,69 @@ export const TRAVERSAL_WEIGHT_FLOOR = 0.05;
  * notes (docs/bench/M8.md 1b). 0 = expand every anchor.
  */
 export const TRAVERSAL_SEED_MIN_RATIO = 0.7;
+/**
+ * ADR-0001 D30 query-similarity gate on walked notes. Where a seed's walk
+ * forked (more than one walked note at the same depth under the same seed),
+ * a walked note is returned only if its cosine to the query is at least this
+ * share of the weakest anchor's cosine. A seed's walk that holds a single
+ * note at a depth is one step of a chain and is left alone, and so is a
+ * recall with fewer than two anchor cosines (a lookup of one note, whose
+ * neighbours rarely restate the query).
+ *
+ * The fork cap bounds how many notes the walk reaches, not whether they are
+ * on topic: on a dense automatic graph (MuSiQue entity edges, out-degree 2.4)
+ * the walk returned 8 to 17 notes where 2 to 4 were needed, and walked
+ * distractors sat at a median cosine of 0.32 against 0.42 for the needed
+ * ones. On a clean graph (MuSiQue oracle edges, the bench:multihop chains)
+ * each seed walks a chain and the true bridge notes are often far from the
+ * question, which a plain cosine gate would drop (M8.md 1e). Relative to the anchors, so it carries across
+ * embedders. Exempt: notes reached over a contradicts edge, Tier 0/1 notes,
+ * notes with no embedding, and recalls without a query vector. The install
+ * value lives in system_config (recall_walk_min_sim_ratio, per-tenant
+ * overridable); this constant is the fallback. 0 = off.
+ */
+export const TRAVERSAL_WALK_MIN_SIM_RATIO = 0.9;
+/** Anchor cosines the D30 floor needs before it applies. */
+export const WALK_GATE_MIN_ANCHORS = 2;
+
+/**
+ * The rows that pass the D30 gate, in input order. `seed` is the anchor the
+ * row's walk path starts from, `sim` the note's cosine to the query (null
+ * without an embedding), `tier` its effective tier. Anchors (depth 0) always
+ * pass, and so does a walked note alone at its depth under its seed; the
+ * floor is the lowest anchor cosine times the ratio; with fewer than
+ * WALK_GATE_MIN_ANCHORS anchor cosines nothing is dropped.
+ */
+export function walkGateKeeps<
+  T extends {
+    seed: string;
+    depth: number;
+    relation_type: string | null;
+    sim: number | null;
+    tier: number;
+  },
+>(rows: readonly T[], ratio: number = TRAVERSAL_WALK_MIN_SIM_RATIO): T[] {
+  if (!(ratio > 0)) return [...rows];
+  const anchorSims = rows
+    .filter((r) => r.depth === 0 && r.sim !== null)
+    .map((r) => r.sim as number);
+  // One anchor is a lookup of one note's neighbourhood: its own cosine
+  // would set the bar, and its neighbours rarely restate the query.
+  if (anchorSims.length < WALK_GATE_MIN_ANCHORS) return [...rows];
+  const floor = Math.min(...anchorSims) * ratio;
+  const group = (r: T) => `${r.seed}:${r.depth}`;
+  const size = new Map<string, number>();
+  for (const r of rows) size.set(group(r), (size.get(group(r)) ?? 0) + 1);
+  return rows.filter(
+    (r) =>
+      r.depth === 0 ||
+      size.get(group(r)) === 1 ||
+      r.relation_type === "contradicts" ||
+      r.tier <= 1 ||
+      r.sim === null ||
+      r.sim >= floor,
+  );
+}
 
 export interface Bounds {
   min: number;

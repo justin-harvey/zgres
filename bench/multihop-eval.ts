@@ -11,11 +11,15 @@
  *     --dataset <file.json|musique.jsonl>  Custom EvalDataset JSON or MuSiQue JSONL
  *     --edges <entity|oracle>              MuSiQue edge mode (default: entity)
  *     --limit <N>                          MuSiQue max queries, balanced across hops (default: 60)
+ *     --offset <N>                         MuSiQue questions skipped per hop bucket (held-out sets)
  *     --hops <2,3,4>                       MuSiQue hop counts to include (default: 2,3,4)
  *     --max-hops <N>                       Traversal maxHops (default: 3)
  *     --max-forks <N>                      Traversal maxForks (default: 3)
  *     --anchors <N>                        Anchor count for both flat & graph (default: 3)
  *     --seed-ratio <R>                     Override TRAVERSAL_SEED_MIN_RATIO
+ *     --walk-ratio <R>                     Override recall_walk_min_sim_ratio (D30; 0 = gate off)
+ *     --max-out-degree <N>                 MuSiQue entity mode: outgoing edges per note (default 12)
+ *     --max-entity-df <N>                  MuSiQue entity mode: max paragraphs sharing an entity (default 8)
  *     --batch-size <N>                     Embedding batch size (default: 4)
  *     --embed-cache <file.json>            Read/write doc embedding cache keyed by model+content
  *     --export-dataset <out.json>          Save converted EvalDataset JSON
@@ -412,6 +416,12 @@ async function main() {
   const debug = args.includes("--debug");
   const seedRaw = argValue(args, "--seed-ratio");
   const seedMinRatio = seedRaw !== undefined ? Number(seedRaw) : undefined;
+  const walkRaw = argValue(args, "--walk-ratio");
+  const walkMinSimRatio = walkRaw !== undefined ? Number(walkRaw) : undefined;
+  const degRaw = argValue(args, "--max-out-degree");
+  const maxOutDegree = degRaw !== undefined ? Number(degRaw) : undefined;
+  const dfRaw = argValue(args, "--max-entity-df");
+  const maxEntityDf = dfRaw !== undefined ? Number(dfRaw) : undefined;
   const maxHops = Number(argValue(args, "--max-hops") ?? 3);
   const maxForks = Number(argValue(args, "--max-forks") ?? 3);
   const anchors = Number(argValue(args, "--anchors") ?? 3);
@@ -419,6 +429,8 @@ async function main() {
   const embedCachePath = argValue(args, "--embed-cache");
   const limitRaw = argValue(args, "--limit");
   const limit = limitRaw !== undefined ? Number(limitRaw) : undefined;
+  const offsetRaw = argValue(args, "--offset");
+  const offset = offsetRaw !== undefined ? Number(offsetRaw) : undefined;
   const hopsRaw = argValue(args, "--hops");
   const hops = hopsRaw
     ? hopsRaw
@@ -432,7 +444,7 @@ async function main() {
 
   const dsPath = argValue(args, "--dataset");
   const dataset: EvalDataset = dsPath
-    ? loadEvalDataset(dsPath, { limit, hops, edges: edgesMode })
+    ? loadEvalDataset(dsPath, { limit, offset, hops, edges: edgesMode, maxOutDegree, maxEntityDf })
     : buildDefaultDataset();
 
   if (exportDatasetOut) {
@@ -507,6 +519,10 @@ async function main() {
         );
       }
     });
+    // Fresh statistics after the bulk insert, so the planner sees the real
+    // table sizes (HNSW vs seq scan, edge join order) instead of empty tables.
+    await pool.query("ANALYZE atomic_notes");
+    await pool.query("ANALYZE memory_edges");
 
     // 2. Evaluate Flat RAG (0-hop hybrid anchors only) vs Zettel-Gres (multi-hop traversal)
     const flatLatencies: number[] = [];
@@ -519,6 +535,7 @@ async function main() {
       graph_f1: number;
       graph_recall: number;
       traversed_nodes: number;
+      walk_gated: number;
       graph_notes: number;
     }> = [];
 
@@ -540,7 +557,14 @@ async function main() {
       const graphRes = await recall(
         { tx, embedder },
         { tenant, actor: "bench:multihop" },
-        { query: q.question, anchors, maxHops, maxForks, seedMinRatio },
+        {
+          query: q.question,
+          anchors,
+          maxHops,
+          maxForks,
+          seedMinRatio,
+          walkMinSimRatio,
+        },
       );
       // recall() embeds the query itself; the flat path reuses qVec, so exclude
       // embed time to compare retrieval latency on equal terms.
@@ -579,6 +603,7 @@ async function main() {
         graph_f1: Number(graphScore.f1.toFixed(4)),
         graph_recall: Number(graphScore.recall.toFixed(4)),
         traversed_nodes: graphRes.trace.traversed_nodes,
+        walk_gated: graphRes.trace.walk_gated ?? 0,
         graph_notes: graphIds.size,
       });
     }
@@ -630,7 +655,15 @@ async function main() {
       ...(dataset.meta ? { dataset_meta: dataset.meta } : {}),
       embedder: embedder.model,
       tenant_id: tenant,
-      params: { anchors, max_hops: maxHops, max_forks: maxForks, seed_min_ratio: seedMinRatio },
+      params: {
+        anchors,
+        max_hops: maxHops,
+        max_forks: maxForks,
+        seed_min_ratio: seedMinRatio,
+        walk_min_sim_ratio: walkMinSimRatio,
+        ...(maxOutDegree !== undefined ? { max_out_degree: maxOutDegree } : {}),
+        ...(maxEntityDf !== undefined ? { max_entity_df: maxEntityDf } : {}),
+      },
       queries_total: results.length,
       multihop_queries: multiOnly.length,
       overall: {
