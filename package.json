@@ -12,7 +12,7 @@
     "typecheck": "tsc -b",
     "lint": "biome check .",
     "format": "biome format --write .",
-    "test": "node --test \"packages/*/test/**/*.test.ts\" \"bench/test/**/*.test.ts\"",
+    "test": "node --test \"packages/*/test/**/*.test.ts\" \"bench/test/**/*.test.ts\" \"netlify/test/**/*.test.ts\"",
     "db:migrate": "node scripts/migrate.ts",
     "test:db": "node --test --test-concurrency=1 \"db/tests/**/*.test.ts\"",
     "db:embed-seed": "node scripts/embed-seed.ts",
