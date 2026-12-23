@@ -1,8 +1,10 @@
 /**
  * Netlify Function v2 adapter for zettel-api + Multi-Channel SME routes.
  * Routes /api/v1/*, /v1/memories/* (ingest + recall, used by the Control Center
- * setup wizard and Ask page) and /healthz directly into the Fastify server via app.inject(),
- * backed by Supabase Postgres (Supavisor transaction pooler on port 6543).
+ * setup wizard and Ask page), /v1/metrics/context-efficiency (LFC-5),
+ * /v1/graph/neighborhood/* and /healthz directly into the Fastify server via
+ * app.inject(), backed by Supabase Postgres (Supavisor transaction pooler on
+ * port 6543). Any other /v1/* path gets a JSON 404 (see routes.ts).
  *
  * Public visitors (no Authorization header, or the demo token itself) get a
  * read-only app: every transaction is BEGIN READ ONLY, only GETs and recall
@@ -15,9 +17,10 @@ import { chatFromEnv, embedderFromEnv } from "@zgres/llm";
 import { poolTx } from "@zgres/store";
 import type { FastifyInstance } from "fastify";
 import pg from "pg";
+import { isRoutedPath } from "./routes.ts";
 
 export const config = {
-  path: ["/api/v1/*", "/v1/memories/*", "/healthz"],
+  path: ["/api/v1/*", "/v1/*", "/healthz"],
 };
 
 const apps: { demo?: FastifyInstance; full?: FastifyInstance } = {};
@@ -78,6 +81,21 @@ function getApp(mode: "demo" | "full"): FastifyInstance {
 export default async function handler(req: Request): Promise<Response> {
   try {
     const url = new URL(req.url);
+    if (!isRoutedPath(url.pathname)) {
+      return new Response(
+        JSON.stringify({
+          error: "not_routed",
+          message: "This endpoint is not available on the hosted demo.",
+        }),
+        {
+          status: 404,
+          headers: {
+            "content-type": "application/json; charset=utf-8",
+            "cache-control": "no-store",
+          },
+        },
+      );
+    }
     const targetUrl = `${url.pathname}${url.search}`;
 
     const headers: Record<string, string> = {};

@@ -1,6 +1,7 @@
 # Netlify deployment configuration for the Zettel-Gres SME Control Center + Serverless API.
 # Static site is served from packages/control-center/public: landing page at /, Control Center at /app.
-# /api/v1/* and /healthz are handled by netlify/functions/api.mjs backed by Supabase Postgres.
+# /api/v1/*, /v1/* and /healthz are handled by netlify/functions/api.mjs backed by Supabase Postgres;
+# netlify/src/routes.ts lists the /v1 paths it serves (others get a JSON 404).
 
 [build]
   command = "npx -y esbuild netlify/src/api.ts --bundle --platform=node --format=esm --target=node22 --external:pg-native --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --alias:@zgres/api=./packages/api/src/server.ts --alias:@zgres/core=./packages/core/src/index.ts --alias:@zgres/llm=./packages/llm/src/index.ts --alias:@zgres/sme=./packages/sme/src/index.ts --alias:@zgres/store=./packages/store/src/index.ts --outfile=netlify/functions/api.mjs"
