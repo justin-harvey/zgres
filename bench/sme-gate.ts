@@ -15,9 +15,18 @@
  * Only the deterministic match + traversal + gate run (no chat model, no
  * touches), so it takes seconds with a real embedder.
  *
+ * --seed-sweep (BACKLOG P4, P2 6 follow-up a; ADR-0003 D10) then adds the
+ * contradiction clean-up flags in the corpus (the 30 day trial wiki page
+ * `contradicts` the 14 day trial note) and replays every question through the
+ * router's seed rule under each candidate: the old `final_score >= 0.75`, a
+ * cosine floor (selectGraphSeeds) at several values, and the top match only.
+ * It reports how many answerable questions each rule escalates because a
+ * seed's 1-2 hop walk reached the conflict, and how many of the labelled
+ * notes the walk reaches.
+ *
  * Usage:
  *   DATABASE_URL=<superuser, scratch db> [ZG_EMBED_URL=...] \
- *     node bench/sme-gate.ts [--json out.json]
+ *     node bench/sme-gate.ts [--json out.json] [--seed-sweep]
  */
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
@@ -28,6 +37,7 @@ import {
   evaluateConfidenceGate,
   type MatchedMemoryNode,
   matchSmeMemory,
+  selectGraphSeeds,
   traverseSmeEdges,
 } from "@zgres/sme";
 import { poolTx } from "@zgres/store";
@@ -141,6 +151,40 @@ export const ESCALATE: string[] = [
 
 export const SCORE_MAX = 1.5 * 1.3;
 
+/** Cosine floors the seed sweep tries (ADR-0003 D10). */
+export const SEED_COSINES = [0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8];
+
+/** The seed rule before ADR-0003 D10: rank 1 plus matches with final_score >= t, at most 5. */
+export function legacySeeds(matches: readonly MatchedMemoryNode[], t: number): string[] {
+  return matches
+    .filter((m, idx) => idx === 0 || m.final_score >= t)
+    .slice(0, 5)
+    .map((m) => m.id);
+}
+
+interface SeedQuestion {
+  q: string;
+  expect: string[];
+  matches: MatchedMemoryNode[];
+}
+
+interface SeedRule {
+  name: string;
+  seeds: (m: MatchedMemoryNode[]) => string[];
+}
+
+interface SeedRuleResult {
+  rule: string;
+  seeds_mean: number;
+  walked_mean: number;
+  answered: number;
+  /** Answerable questions escalated because the walk reached a `contradicts` edge. */
+  conflict_escalations: string[];
+  /** Labelled notes among the seeds and walked notes. */
+  expected_reached: number;
+  expected_total: number;
+}
+
 interface Row {
   q: string;
   label: "answer" | "escalate";
@@ -177,7 +221,9 @@ export function sweep(
 }
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({ options: { json: { type: "string" } } });
+  const { values } = parseArgs({
+    options: { json: { type: "string" }, "seed-sweep": { type: "boolean" } },
+  });
   const dbUrl = process.env.DATABASE_URL;
   if (!dbUrl) throw new Error("DATABASE_URL is required");
   const pool = new pg.Pool({ connectionString: dbUrl, max: 4 });
@@ -313,10 +359,74 @@ async function main(): Promise<void> {
     );
   console.log(`\npositives ${pos(scores.cosine).length}, negatives ${neg(scores.cosine).length}`);
   console.log(JSON.stringify(summary, null, 1));
+  let seedSweep: SeedRuleResult[] | undefined;
+  if (values["seed-sweep"]) {
+    // What clean-up records for the corpus conflict (a contradicts edge between the two trial notes).
+    await link("trial_old", "trial", "contradicts");
+    const asked: SeedQuestion[] = [];
+    for (const a of ANSWERABLE) {
+      const emb = await embedQuery(embedder, a.q);
+      const matches = await tx(ctx, (db) => matchSmeMemory(db, emb, { matchCount: 10 }));
+      asked.push({ q: a.q, expect: a.expect, matches });
+    }
+    const rules: SeedRule[] = [
+      { name: "final_score >= 0.75 (before D10)", seeds: (m) => legacySeeds(m, 0.75) },
+      ...SEED_COSINES.map((t) => ({
+        name: `cosine >= ${t.toFixed(2)}`,
+        seeds: (m: MatchedMemoryNode[]) => selectGraphSeeds(m, t),
+      })),
+      { name: "top match only", seeds: (m) => m.slice(0, 1).map((x) => x.id) },
+    ];
+    seedSweep = [];
+    for (const rule of rules) {
+      const r: SeedRuleResult = {
+        rule: rule.name,
+        seeds_mean: 0,
+        walked_mean: 0,
+        answered: 0,
+        conflict_escalations: [],
+        expected_reached: 0,
+        expected_total: 0,
+      };
+      for (const a of asked) {
+        const top = a.matches[0] as MatchedMemoryNode;
+        if (!a.expect.includes(keyOf.get(top.id) ?? "")) continue; // wrong top: the gate story, not seeding
+        const seeds = rule.seeds(a.matches);
+        const walked = await tx(ctx, (db) => traverseSmeEdges(db, seeds, { maxHops: 2 }));
+        const gate = evaluateConfidenceGate(a.matches, walked);
+        r.seeds_mean += seeds.length;
+        r.walked_mean += walked.length;
+        if (gate.pass) r.answered += 1;
+        else if (gate.reason === "contradiction_detected")
+          r.conflict_escalations.push(`${keyOf.get(top.id)} / ${a.q}`);
+        const reached = new Set([...seeds, ...walked.map((w) => w.note_id)]);
+        r.expected_total += a.expect.length;
+        r.expected_reached += a.expect.filter((k) => reached.has(idOf.get(k) ?? "")).length;
+      }
+      const n = asked.filter((a) =>
+        a.expect.includes(keyOf.get((a.matches[0] as MatchedMemoryNode).id) ?? ""),
+      ).length;
+      r.seeds_mean /= n;
+      r.walked_mean /= n;
+      seedSweep.push(r);
+    }
+    console.log("\nseed sweep (answerable, correct top match, trial conflict recorded):");
+    console.log(
+      "rule                              seeds  walked  answered  conflict-esc  expected reached",
+    );
+    for (const r of seedSweep)
+      console.log(
+        `${r.rule.padEnd(33)} ${r.seeds_mean.toFixed(2).padStart(5)}  ${r.walked_mean.toFixed(2).padStart(6)}  ${String(r.answered).padStart(8)}  ${String(r.conflict_escalations.length).padStart(12)}  ${r.expected_reached}/${r.expected_total}`,
+      );
+    for (const r of seedSweep)
+      if (r.conflict_escalations.length)
+        console.log(`  ${r.rule}: ${r.conflict_escalations.join("; ")}`);
+  }
+
   if (values.json)
     await writeFile(
       values.json,
-      `${JSON.stringify({ embedder: embedder.model, recorded_at: new Date().toISOString(), summary, rows }, null, 2)}\n`,
+      `${JSON.stringify({ embedder: embedder.model, recorded_at: new Date().toISOString(), summary, rows, seed_sweep: seedSweep }, null, 2)}\n`,
     );
   await app.close();
   await pool.end();
