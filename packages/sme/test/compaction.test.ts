@@ -4,6 +4,8 @@ import {
   clusterByCosineDistance,
   compileSopMarkdown,
   cosineDistance,
+  DEFAULT_DEDUPE_DISTANCE,
+  detectClusterContradiction,
   detectDeterministicContradiction,
   detectNumericConflict,
   normalizeTagName,
@@ -80,6 +82,33 @@ describe("SME-4 Flow D compaction pure helpers", () => {
     );
     assert.equal(detectNumericConflict("The free trial lasts 14 days.", established), false);
     assert.equal(detectNumericConflict("Trials need no card.", established), false);
+  });
+
+  it("flags a number swap between two perimeter notes, not a number one of them adds", () => {
+    const trial = "New workspaces get a 14 day free trial of the Team plan.";
+    assert.equal(
+      detectClusterContradiction(trial, "New workspaces get a 30 day free trial of the Team plan."),
+      true,
+    );
+    assert.equal(
+      detectClusterContradiction(
+        "Refunds above 500 dollars must be approved by the billing lead.",
+        "Ticket 4512 confirmed it: a refund over 500 dollars needs the billing lead's approval.",
+      ),
+      false,
+    );
+    assert.equal(
+      detectClusterContradiction(trial, "New workspaces can try the Team plan free for 14 days."),
+      false,
+    );
+    assert.equal(
+      detectClusterContradiction(
+        "Guests are never billed as seats.",
+        "Guests are billed as seats.",
+      ),
+      true,
+    );
+    assert.equal(DEFAULT_DEDUPE_DISTANCE, 0.14);
   });
 
   it("detects negation asymmetry deterministically", () => {

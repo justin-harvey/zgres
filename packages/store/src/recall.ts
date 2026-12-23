@@ -64,7 +64,8 @@ export async function hybridSearch(
   opts: { anchors?: number; candidates?: number; minSimilarity?: number } = {},
 ): Promise<Anchor[]> {
   const anchors = opts.anchors ?? RECALL_ANCHORS;
-  const minSimilarity = opts.minSimilarity ?? RECALL_MIN_SIMILARITY;
+  // null reads system_config.recall_min_similarity (tenant override first, D27).
+  const minSimilarity = opts.minSimilarity ?? null;
   const candidates = opts.candidates ?? RECALL_CANDIDATES;
   await db.query("SET LOCAL hnsw.iterative_scan = 'relaxed_order'");
   await db.query("SET LOCAL hnsw.ef_search = 100");
@@ -75,8 +76,8 @@ export async function hybridSearch(
          WHERE status = 'active' AND embedding IS NOT NULL
          ORDER BY embedding <=> $1::vector
          LIMIT $3) s
-       WHERE sim >= $6`
-    : "SELECT NULL::uuid AS id, NULL::float8 AS sim, NULL::bigint AS r WHERE $1::text IS NULL AND $6::float8 IS NULL AND false";
+       WHERE sim >= coalesce($6::float8, (SELECT zg_config_num('recall_min_similarity', $7)::float8))`
+    : "SELECT NULL::uuid AS id, NULL::float8 AS sim, NULL::bigint AS r WHERE $1::text IS NULL AND $6::float8 IS NULL AND $7::numeric IS NULL AND false";
   const { rows } = await db.query<Anchor>(
     `WITH semantic AS (${semantic}),
      lexical AS (
@@ -89,7 +90,15 @@ export async function hybridSearch(
      FROM semantic s FULL OUTER JOIN lexical l ON s.id = l.id
      ORDER BY rrf_score DESC, coalesce(s.r, 1e9), coalesce(l.r, 1e9), id
      LIMIT $4`,
-    [vector ? toVectorLiteral(vector) : null, query, candidates, anchors, RRF_K, minSimilarity],
+    [
+      vector ? toVectorLiteral(vector) : null,
+      query,
+      candidates,
+      anchors,
+      RRF_K,
+      minSimilarity,
+      RECALL_MIN_SIMILARITY,
+    ],
   );
   return rows.map((r) => ({
     id: r.id,
@@ -422,7 +431,7 @@ export interface RecallParams {
   /**
    * LFC-5 Tier 1 rule rail: up to this many extra depth-0 notes drawn only
    * from the tenant's own Tier 0/1 notes that match the query (lexical hit or
-   * similarity >= RECALL_MIN_SIMILARITY) and the walk did not reach. 0/unset
+   * similarity >= recall_min_similarity) and the walk did not reach. 0/unset
    * = off. The API turns it on for fidelity "index" (ADR-0006 LFC-5 decision 2).
    */
   ruleRail?: number;
@@ -483,7 +492,7 @@ export async function ruleRailSearch(
               CASE WHEN sim IS NOT NULL THEN row_number() OVER (ORDER BY sim DESC NULLS LAST, id) END AS sr,
               CASE WHEN lex IS NOT NULL THEN row_number() OVER (ORDER BY lex DESC NULLS LAST, id) END AS lr
        FROM rules
-       WHERE lex IS NOT NULL OR sim >= $4)
+       WHERE lex IS NOT NULL OR sim >= (SELECT zg_config_num('recall_min_similarity', $4)::float8))
      SELECT id, sim::float8 AS sim, lex::float8 AS lex
      FROM ranked
      ORDER BY coalesce(1.0 / ($5 + sr), 0) + coalesce(1.0 / ($5 + lr), 0) DESC, id
