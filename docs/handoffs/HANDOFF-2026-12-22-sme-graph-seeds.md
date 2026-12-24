@@ -1,6 +1,6 @@
 # HANDOFF 2026-12-22: SME graph seeds on cosine (BACKLOG P2 6 follow-up a)
 
-**Branch:** `p2-6a-seed-cosine`, pushed, NOT merged (decision 20 in BACKLOG P3). Base `main` @ `215ddef` (P0 2 and P2 7 / 8 merged earlier the same day, demo deployed).
+**Branch:** `p2-6a-seed-cosine`, merged to `main` as `2ab841d` on 2026-12-23 (decision 20: Justin chose 0.70). Base `main` @ `215ddef` (P0 2 and P2 7 / 8 merged earlier the same day, demo deployed).
 
 **What changed**
 - `db/migrations/0043_sme_graph_seed_cosine.sql`: `sme_graph_seed_min_cosine` 0.70, on the D27 per-tenant allow-list [0, 1].
@@ -17,4 +17,4 @@
 
 **Gates:** typecheck, lint 0 errors, 207/207 unit, 174/174 DB (fresh scratch database at 0043), `bench:tokens` PASS (stub 94.3%, unchanged).
 
-**Needs Justin:** decision 20 (merge at 0.70). Then the database migrations (dev DB `zettel_gres` and demo Supabase, both at 0041) go to 0043 instead of 0042, in one pass (OK + a fresh management token, P0 1 pattern). Decision 18 still open.
+**Needs Justin:** decision 20 resolved (merged at 0.70). The database migrations (dev DB `zettel_gres` and demo Supabase, both at 0041) go to 0043 instead of 0042, in one pass (OK + a fresh management token, P0 1 pattern). Decision 18 still open.
