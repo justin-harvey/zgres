@@ -21,7 +21,33 @@ import {
 export const DEFAULT_CONFIDENCE_THRESHOLD = 0.7;
 /** Upper bound of `final_score`: core ring 1.5 x importance multiplier 1.30. */
 export const MAX_FINAL_SCORE = 1.95;
-export const DEFAULT_GRAPH_SEED_THRESHOLD = 0.75;
+/**
+ * Minimum cosine similarity for a match below rank 1 to seed the 1-2 hop
+ * traversal (ADR-0003 D10, migration 0043). The install value lives in
+ * system_config `sme_graph_seed_min_cosine` (per-tenant overridable); this
+ * constant is the fallback when the key cannot be read. Before D10 the rule
+ * read `final_score >= 0.75`, so a core note seeded at cosine 0.50 and an
+ * exterior one needed 0.75.
+ */
+export const DEFAULT_GRAPH_SEED_THRESHOLD = 0.7;
+/** At most this many seeds (rank 1 plus the matches over the seed threshold). */
+export const MAX_GRAPH_SEEDS = 5;
+
+/**
+ * Seeds for traverseSmeEdges: the top match always, plus every other match
+ * whose cosine reaches `minCosine`, in rank order, capped at MAX_GRAPH_SEEDS.
+ * The rank score orders the matches but no threshold reads it (ADR-0003 D9, D10).
+ */
+export function selectGraphSeeds(
+  matches: readonly MatchedMemoryNode[],
+  minCosine: number,
+  max = MAX_GRAPH_SEEDS,
+): string[] {
+  return matches
+    .filter((m, idx) => idx === 0 || m.cosine_similarity >= minCosine)
+    .slice(0, max)
+    .map((m) => m.id);
+}
 
 export interface MatchedMemoryNode {
   id: string;
@@ -216,6 +242,19 @@ export async function readGateMinCosine(db: Db): Promise<number> {
   return Number.isFinite(v) ? v : DEFAULT_CONFIDENCE_THRESHOLD;
 }
 
+/**
+ * The tenant's graph-seed cosine: `sme_graph_seed_min_cosine` (migration
+ * 0043, per-tenant override first, ADR-0001 D27), else the default.
+ */
+export async function readGraphSeedMinCosine(db: Db): Promise<number> {
+  const { rows } = await db.query<{ v: string | null }>(
+    "SELECT zg_config_num('sme_graph_seed_min_cosine', $1) AS v",
+    [DEFAULT_GRAPH_SEED_THRESHOLD],
+  );
+  const v = Number(rows[0]?.v);
+  return Number.isFinite(v) ? v : DEFAULT_GRAPH_SEED_THRESHOLD;
+}
+
 /** Executes ring-weighted vector search via zg_sme_match_memory. */
 export async function matchSmeMemory(
   db: Db,
@@ -394,7 +433,8 @@ export type DirectQueryRouteResult =
 /**
  * Executes Flow B online recall:
  * 1. Embed query -> ring-weighted search (zg_sme_match_memory)
- * 2. Traverse 1-2 hops over memory_edges for seed nodes >= 0.75 (plus top node)
+ * 2. Traverse 1-2 hops over memory_edges from the top node plus matches whose
+ *    cosine reaches sme_graph_seed_min_cosine (selectGraphSeeds, ADR-0003 D10)
  * 3. Evaluate deterministic confidence gate (top cosine >= sme_gate_min_cosine,
  *    unless deps.confidenceThreshold overrides it)
  * 4. On pass: increment touch_count/last_touched_at and synthesize cited thread_reply
@@ -408,16 +448,13 @@ export async function routeDirectQuery(
 ): Promise<DirectQueryRouteResult> {
   const queryEmbedding = await embedQuery(deps.embedder, event.text);
 
-  const seedThreshold = deps.graphSeedThreshold ?? DEFAULT_GRAPH_SEED_THRESHOLD;
   const maxHops = deps.maxHops ?? 2;
 
   const { matches, traversed, threshold } = await deps.tx(ctx, async (db) => {
     const gateCosine = deps.confidenceThreshold ?? (await readGateMinCosine(db));
+    const seedCosine = deps.graphSeedThreshold ?? (await readGraphSeedMinCosine(db));
     const matched = await matchSmeMemory(db, queryEmbedding, { matchCount: 10 });
-    const seedIds = matched
-      .filter((m, idx) => idx === 0 || m.final_score >= seedThreshold)
-      .slice(0, 5)
-      .map((m) => m.id);
+    const seedIds = selectGraphSeeds(matched, seedCosine);
     const edges = await traverseSmeEdges(db, seedIds, { maxHops });
     return { matches: matched, traversed: edges, threshold: gateCosine };
   });

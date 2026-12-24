@@ -6,10 +6,12 @@ import {
   ChannelOutboundAction,
   evaluateConfidenceGate,
   evaluatePassiveMessage,
+  MAX_GRAPH_SEEDS,
   type MatchedMemoryNode,
   normalizeExplicitPriority,
   ringToSmeTier,
   SimulatorAdapter,
+  selectGraphSeeds,
   smeTierToRing,
   synthesizeSmeAnswer,
   type TraversedEdgeNode,
@@ -320,5 +322,38 @@ describe("SME-2 deterministic confidence gate and synthesis", () => {
     assert.match(res.bodyMarkdown, /\[1\]/);
     assert.match(res.bodyMarkdown, /\*\*Sources:\*\*/);
     assert.match(res.bodyMarkdown, /11111111-0000-4000-8000-000000000001/);
+  });
+});
+
+describe("ADR-0003 D10 graph seeds", () => {
+  const m = (id: string, cosine: number, final: number): MatchedMemoryNode => ({
+    id,
+    title: id,
+    content: id,
+    ring_tier: "core",
+    effective_tier: 2,
+    human_verified: false,
+    confidence: 1,
+    touch_count: 0,
+    mention_count: 0,
+    explicit_priority: null,
+    cosine_similarity: cosine,
+    final_score: final,
+    has_contradiction: false,
+  });
+
+  it("seeds the top match plus matches whose cosine reaches the floor; the rank score is ignored", () => {
+    // b: core note at cosine 0.55, rank score 0.83, seeded under the old final_score >= 0.75.
+    const matches = [m("a", 0.62, 0.93), m("b", 0.55, 0.83), m("c", 0.72, 0.72), m("d", 0.7, 0.7)];
+    assert.deepEqual(selectGraphSeeds(matches, 0.7), ["a", "c", "d"]);
+    assert.deepEqual(selectGraphSeeds(matches, 0.5), ["a", "b", "c", "d"]);
+    assert.deepEqual(selectGraphSeeds(matches, 1), ["a"], "the top match always seeds");
+    assert.deepEqual(selectGraphSeeds([], 0.7), []);
+  });
+
+  it("caps the seeds at MAX_GRAPH_SEEDS in rank order", () => {
+    const many = Array.from({ length: 8 }, (_, i) => m(`n${i}`, 0.9, 1.3));
+    assert.equal(MAX_GRAPH_SEEDS, 5);
+    assert.deepEqual(selectGraphSeeds(many, 0.7), ["n0", "n1", "n2", "n3", "n4"]);
   });
 });
